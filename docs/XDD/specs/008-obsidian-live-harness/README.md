@@ -6,8 +6,8 @@
 |-------|-------|
 | **Created** | 2026-12-09 |
 | **Current Phase** | PLAN |
-| **Decomposition tier** | {{DECOMPOSITION_TIER}} |
-| **Model tier** | {{MODEL_TIER}} |
+| **Decomposition tier** | Incremental |
+| **Model tier** | hard |
 | **Last Updated** | 2026-12-09 |
 
 ## Documents
@@ -16,7 +16,7 @@
 |----------|--------|-------|
 | requirements.md | completed | 10 features (8 Must, 2 Should), 30 ACs |
 | solution.md | completed | 11 ADRs confirmed |
-| plan/ | pending | |
+| plan/ | completed | 5 phases, 25 tasks (11 parallel); T5.2 is the owner's host run |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
 
@@ -36,6 +36,9 @@
 | 2026-12-09 | Status-bar images: 友 states staged via CSS, 橋 states real (owner) | 友 connected/reconnecting need Docker; owner accepts a staged strip with a caption saying so |
 | 2026-12-09 | Docs shots byte-stable via frozen clock in executor/run-log scenes (owner) | Summary duration and run-log timestamps otherwise change every run |
 | 2026-12-09 | SDD approved — ADR-1..11 confirmed | Port of the manabi CDP harness into test/obsidian-live/ (jiti runner, vitest-4 one fork, launch per file, TS seeds, row traceability + static coverage gate, console capture + failure evidence, coexistence/isolation fingerprint, docs pipeline, asar pin + open command, discovery self-test). Also: 007 checklist row 4.2 corrected (Container component default is "tomo") |
+| 2026-12-09 | Decomposition tier: Incremental (classifier: Incremental; owner confirmed) | 10 features (8 Must), 30 ACs, ~20 new components, 11 ADRs |
+| 2026-12-09 | Model tier: hard (classifier: frontier; owner override) | Classifier signals novel_pattern=true (cross-window console capture, per-row summary), high_risks=2; owner chose hard — the harness ports a working manabi reference, same Opus-implementer pattern as spec 007 |
+| 2026-12-09 | Plan written: 5 phases | P1 foundation (container-testable), P2 launch/driving, P3 007 suites (89 rows over 8 files + coverage gate), P4 docs shots/version pin/open, P5 guide + owner host run |
 
 ## Context
 
