@@ -52,7 +52,7 @@ Brings the user docs in line with the new tab and proves the release in real Obs
      - existing data.json values carried over; defaults on a fresh install; unsafe path / bad port show inline messages `[ref: PRD/F4 AC1-AC7]`
      - connect/disconnect, Enable start/stop with live status, port locked while running, Copy/Regenerate `[ref: PRD/F5 AC1-AC7]`
      - settings search: each of the 13 settings and 3 live rows by name; each PRD F6 AC2 alias; list entries not listed `[ref: PRD/F6 AC1-AC3]`
-     - lists: add/delete/reorder redraw the open tab at once (confirms `update()` re-renders), empty state, previous one-per-line values shown as entries `[ref: PRD/F7 AC1-AC6; F10 AC1, AC2]`
+     - lists: the desktop `+` add button shows although the lists have no heading; add/delete/reorder redraw the open tab at once (confirms `update()` re-renders), empty state, previous one-per-line values shown as entries `[ref: PRD/F7 AC1-AC6; F10 AC1, AC2]`
      - folder controls: type a path, clear the field to empty, pick from suggestions — for Tomo inbox folder, Hooks directory, Template folder `[ref: PRD/F4 AC4, AC7]`
      - Enable on a fresh install shows the newly created token without reopening the tab `[ref: PRD/F5 AC3]`
      - manifest `minAppVersion` 1.14.4 in the built plugin `[ref: PRD/F8 AC1]`; installer withholding on older Obsidian noted as Obsidian behaviour, not re-tested `[ref: PRD/F8 AC2]`

@@ -55,7 +55,8 @@ Assembles the definition tree, swaps the imperative tab for the declarative adap
 
   1. Prime: SDD write-path trace; `main.ts:273` (addSettingTab), status-bar "Go to settings" (`main.ts:333-342`); token-persistence test `[ref: SDD/Architecture Decisions; ADR-1, ADR-2, ADR-8]`
   2. Test (RED):
-     - `getSettingDefinitions()` returns `buildSettingDefinitions` output wired to real rows/lists
+     - `getSettingDefinitions()` returns `buildSettingDefinitions` output wired to real rows/lists, rebuilt on EVERY call (lists snapshot their entries at call time): after a list mutation + `update()`, `getSettingDefinitions()` shows the new entries
+     - wiring: `RowDeps.refresh` and `ListDeps.refresh` = `() => this.update()`; `notice` = `(m) => new Notice(m)`; `ListDeps.persistence` reads `plugin.settings` live (same object the plugin saves)
      - `getControlValue(key)` returns the stored value (fresh install → `DEFAULT_SETTINGS` values) `[ref: PRD/F4 AC1, AC2]`
      - `setControlValue`: accepted → settings updated + `plugin.saveSettings()` called once `[ref: PRD/F4 AC3]`; rejected (unsafe path, bad port, bad enum) → no save, value unchanged `[ref: PRD/F4 AC4-AC6]`
      - `ideBridgeEnabled` true/false → save, then `start()`/`stop()`, then `update()` (not `refreshDomState()` — the token row must re-render; a first `start()` creates the token) `[ref: PRD/F5 AC3]`
@@ -63,6 +64,7 @@ Assembles the definition tree, swaps the imperative tab for the declarative adap
      - the class has no `display()`/`hide()` override; constructor signature unchanged (`main.test.ts` still passes)
      - `token-persistence.test.ts` drives port + enable through `SettingsTab.setControlValue` (it never tested regenerate) and imports `SettingsPersistence` from `settingValues.ts`; token still survives
   3. Implement:
+     - Phase 2 drift carry-overs: `lists.ts` log prefix → `[hashi] …` (repo convention); `rows.ts` header comment: render callbacks return a cleanup function when they subscribe/set timers (header returns `undefined`)
      - rewrite `src/settings/SettingsTab.ts` as the thin adapter; remove its duplicate `SettingsPersistence` (canonical copy lives in `settingValues.ts` since T1.2); delete `display()`, `hide()`, handler factories, `bindPortInput`, test seams
      - `src/main.ts`: `registerHashiIcon()` before `addSettingTab`
      - delete `src/settings/FolderSuggest.ts`; update comments citing it in `LocationPicker.ts`, `FuzzyFieldPicker.ts`, `test/unit/ui/suggestions-view/pickers/LocationPicker.test.ts:3`, `test/__mocks__/obsidian.ts` (~:195, :361, :597; drop the `AbstractInputSuggest` mock if unused); reword the `display()` comment at `src/ide-bridge/IdeBridge.ts:240`
@@ -75,7 +77,7 @@ Assembles the definition tree, swaps the imperative tab for the declarative adap
 
   1. Prime: `styles.css:19-97` (connection + header rules); SDD UI section `[ref: SDD/User Interface & UX]`
   2. Test (RED): CSS guard test (pattern of `styles-tomo-doc-checklist.test.ts`): header rules are scoped under the row class added by the header render callback; the obsolete `.hashi-settings-connection` padding rule is gone
-  3. Implement: scope `.hashi-settings-header` / `.hashi-header-*` rules to the render row (hide the row's info area so the required `name` is not shown twice, keep flex layout and 72×72 hanko); remove dead connection/token-row CSS that no longer matches any element
+  3. Implement: scope `.hashi-settings-header` / `.hashi-header-*` rules to the render row (hide the row's info area so the required `name` is not shown twice, collapse the empty `controlEl` of the header row, keep flex layout and 72×72 hanko); remove dead connection/token-row CSS that no longer matches any element
   4. Validate: tests; `npm run lint` (stylelint); visual check deferred to T4.2
   5. Success: header looks as before at the top of the tab `[ref: PRD/F1 AC1]`
 

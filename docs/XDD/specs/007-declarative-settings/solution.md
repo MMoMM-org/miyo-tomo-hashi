@@ -580,7 +580,7 @@ connection: (setting) => {
 },
 ```
 
-The auth-token row's cleanup also clears the "Copied!" reset timer (`window.clearTimeout`), fixing today's never-cleared timer (PRD F5 AC7).
+The auth-token row's cleanup also clears the "Copied!" reset timer (`window.clearTimeout`), fixing today's never-cleared timer (PRD F5 AC7); a `disposed` flag set in cleanup makes a clipboard promise that settles after teardown a no-op, and a second Copy re-arms (clears) the pending reset timer.
 
 #### Test Examples as Interface Documentation
 
@@ -645,9 +645,10 @@ sequenceDiagram
 | Stored value already invalid (hand-edited data.json) | `validate` on mount | Inline message shown; value not rewritten (Obsidian contract); runtime consumers keep their own guards (unchanged) |
 | Unknown key / wrong type / enum outside allow-list | `applySettingValue` | `ok:false`, no save; `console.warn` only under `debugLogging` |
 | `saveSettings()` throws | `setControlValue` | Propagates (Obsidian awaits the promise); value stays in memory as before the migration — unchanged behaviour |
+| `saveSettings()` throws | lists (`lists.ts` persist) | Logged with `console.error` (settings key only); the in-memory change is kept; `refresh()` (`update()`) still runs so entry indices match the screen; no unhandled rejection |
 | IDE bridge `start()` fails | after-write hook | Error is reflected by `ideBridgeStore` (`error` state) and shown live in the Status row; toggle stays on (unchanged behaviour) |
 | Clipboard write fails | auth-token row | Notice "Failed to copy to clipboard" (unchanged) |
-| Regenerate fails | auth-token row | Error propagates from the ConfirmModal callback as today; no `update()` |
+| Regenerate fails | auth-token row | Caught in the ConfirmModal callback (which runs `void onConfirm()`, so propagating would be an unhandled rejection) and logged with `console.error` — never the token; no success notice, no `update()` |
 | Picker cancelled (list add) | lists | No change, no save |
 | Duplicate / empty tag prefix, duplicate or root folder | lists | Not added; for the tag prompt an inline hint in the modal |
 
@@ -661,6 +662,7 @@ onDelete(index):
   if index < 0 or index >= arr.length: return          // stale index after a concurrent update
   arr.splice(index, 1); await saveSettings(); refresh()
 onReorder(from, to):
+  if from == to or either index out of range: return
   item = arr.splice(from, 1)[0]; arr.splice(to, 0, item); await saveSettings(); refresh()
 addItem (location):
   open LocationPicker(app, onChoose, limit=[])
@@ -706,7 +708,7 @@ None. On release, the Kokoro handoff is set `done` with the version.
 
 **Design System:** Obsidian native rows; only the header row keeps custom CSS (`hashi-header-*`), now scoped under the render row's `settingEl` (header content replaces the row's name/desc area; the row gets `cls`-equivalent class `hashi-settings-header` added in the render callback).
 
-**Interaction Design:** saves on change; inline validation messages; Connect/Disconnect and Copy/Regenerate as row buttons; list add via `+` (desktop header button), delete per entry, drag to reorder.
+**Interaction Design:** saves on change; inline validation messages; Connect/Disconnect and Copy/Regenerate as row buttons; list add via `+` (desktop header button; tooltips "Add folder" / "Add tag filter"), delete per entry, drag to reorder. Tag prompt copy: title "Add tag filter", placeholder "topic/", buttons "Add" / "Cancel"; hints "Enter a value." / "Already in the list.".
 
 **Accessibility:** native controls carry labels; Copy keeps `aria-live="polite"`; the hanko keeps its `alt`; the icon is decorative.
 
@@ -760,7 +762,7 @@ n/a.
   - User confirmed: 2026-12-09
 
 - [x] **ADR-3 Live and custom rows as `render` rows owning their cleanup**
-  - Choice: header, connection, IDE status, auth token are `render` rows in `rows.ts`; each subscribes/sets timers inside the callback and always returns a cleanup function (block-bodied arrows; tsc rejects a returned `Setting`).
+  - Choice: header, connection, IDE status, auth token are `render` rows in `rows.ts`; each subscribes/sets timers inside the callback and returns a cleanup function when it does (the header row, which holds no subscription or timer, returns `undefined`) (block-bodied arrows; tsc rejects a returned `Setting`).
   - Rationale: per-row teardown replaces the tab-level `hide()` unsubscribe; satisfies PRD F5 AC7 (no leaked listeners/timers).
   - Consequence: the IDE Status row subscribes to `ideBridgeStore` and so becomes live — this realises the PRD Could-have "live IDE status" as a by-product (it is also what F5 AC3 needs after Enable without a full re-render).
   - User confirmed: 2026-12-09
@@ -780,7 +782,7 @@ n/a.
 - [x] **ADR-6 Lists: `list` groups built from settings; add via `LocationPicker` / new `TextPromptModal`; every mutation saves + `update()`**
   - Choice: entries are `searchable: false` name-only rows; `addItem` opens `LocationPicker` (no limit; root and duplicates ignored) or `TextPromptModal` (trimmed, non-empty, no duplicates); `onDelete` / `onReorder` splice with bounds checks.
   - Rationale: ADR-032 "editable collections → list"; PRD F7/F10; `update()` is required because definitions are built once (forum #117735).
-  - Trade-offs: a new small modal (~60 LOC); the lists render as their own headed blocks after the Suggestions editor group (a list cannot nest inside a group).
+  - Trade-offs: a new small modal (~60 LOC); the lists render headingless after the Suggestions editor group, each preceded by a headingless group holding its searchable name+desc row (a list cannot nest inside a group).
   - User confirmed: 2026-12-09
 
 - [x] **ADR-7 Sidebar icon: 橋 as a vector path outline from an OFL-licensed font, registered via `addIcon`**
@@ -865,7 +867,7 @@ n/a.
 - The built-in `folder` control does not suggest hidden folders (e.g. the default `.tomo-hashi/hooks`); they are typed, as with today's FolderSuggest.
 - `obsidian.d.ts` says `getSettingDefinitions()` is called on every display() and at registration; a forum report (#117735) says only at registration and on `update()`. Design is safe under both (every structural change calls `update()`); that `update()` re-renders an open tab is verified in manual QA.
 - `onDelete` / `onReorder` / `addItem.action` are sync-typed — wrap async bodies with `void`, no eslint-disable.
-- `action` signature is `(el, index)` since 1.13.1; the public docs still show `(index)` — build to the d.ts.
+- Action rows: `action(el, index)` since 1.13.1; list `addItem.action` is `(el) => void` (d.ts 1.14.4); the public docs still show `(index)` — build to the d.ts.
 - The `ui/sentence-case` lint rule does not check declarative `name`/`heading` strings — review them by hand.
 - `createEl({cls:"a b"})` throws under the obsidian mock — use `cls: ["a","b"]` in render rows.
 - The obsidian mock needs a side-effect `import "obsidian"` in tests that only import types.

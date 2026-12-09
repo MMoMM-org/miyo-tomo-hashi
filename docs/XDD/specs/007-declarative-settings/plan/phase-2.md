@@ -1,6 +1,6 @@
 ---
 title: "Phase 2: Render rows and lists"
-status: pending
+status: completed
 version: "1.0"
 phase: 2
 ---
@@ -32,7 +32,7 @@ phase: 2
 
 Delivers every piece of the tab that needs DOM, live state or user collections â€” as standalone, testable factories not yet wired into the tab.
 
-- [ ] **T2.1 Header and connection rows (`rows.ts`, part 1)** `[activity: frontend-ui]`
+- [x] **T2.1 Header and connection rows (`rows.ts`, part 1)** `[activity: frontend-ui]`
 
   1. Prime: `HeaderSection.ts`; header row needs a `name` â€” hide `setting.infoEl` so the plugin name is not shown twice; connection block `SettingsTab.ts:359-412`; `connectionStore`, `displayInstanceName`; `InstancePickerModal` `[ref: SDD/Implementation Examples/Render row with cleanup (connection)]`
   2. Test (RED):
@@ -42,7 +42,7 @@ Delivers every piece of the tab that needs DOM, live state or user collections â
   4. Validate: scoped tests; `npm run build`; lint
   5. Success: header and live connection work as rows with leak-free teardown `[ref: SDD/Acceptance Criteria/Header and icon; Live controls]`
 
-- [ ] **T2.2 IDE status and auth-token rows (`rows.ts`, part 2)** `[activity: frontend-ui]`
+- [x] **T2.2 IDE status and auth-token rows (`rows.ts`, part 2)** `[activity: frontend-ui]`
 
   1. Prime: `SettingsTab.ts:423-517` (status strings, token span, Copy/Regenerate, ConfirmModal text, notices); `ideBridgeStore` `[ref: SDD/Architecture Decisions; ADR-3]`
   2. Test (RED):
@@ -52,7 +52,7 @@ Delivers every piece of the tab that needs DOM, live state or user collections â
   4. Validate: scoped tests; build; lint
   5. Success: Tomo context live rows match today's behaviour, now with live status and no leaked timers `[ref: SDD/Acceptance Criteria/Live controls]`
 
-- [ ] **T2.3 Location folders and tag filters lists (`lists.ts`)** `[activity: frontend-ui]` `[parallel: true]`
+- [x] **T2.3 Location folders and tag filters lists (`lists.ts`)** `[activity: frontend-ui]` `[parallel: true]`
 
   1. Prime: `SettingDefinitionList` in `obsidian.d.ts` (emptyState, onDelete, onReorder, addItem); `LocationPicker`; old `addStringListSetting` and descriptions `SettingsTab.ts:605-644` `[ref: SDD/Runtime View/Complex Logic]`
   2. Test (RED):
@@ -66,6 +66,6 @@ Delivers every piece of the tab that needs DOM, live state or user collections â
   4. Validate: scoped tests; build; lint
   5. Success: both collections are editable entry by entry with persistence on every change `[ref: SDD/Acceptance Criteria/Lists]`
 
-- [ ] **T2.4 Phase validation** `[activity: validate]`
+- [x] **T2.4 Phase validation** `[activity: validate]`
 
   - `npm test`, `npm run build`, `npm run lint` green. Each render callback is block-bodied and has a test asserting its return is `undefined` or a function. Old tab still wired and unchanged.
