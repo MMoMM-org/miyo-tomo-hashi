@@ -16,7 +16,7 @@
 |----------|--------|-------|
 | requirements.md | completed | 10 features (8 Must, 2 Should), 30 ACs |
 | solution.md | completed | 11 ADRs confirmed |
-| plan/ | completed | 5 phases, 25 tasks (11 parallel); T5.2 is the owner's host run |
+| plan/ | completed | 5 phases, 28 tasks (14 parallel); T5.2 is the owner's host run |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
 
