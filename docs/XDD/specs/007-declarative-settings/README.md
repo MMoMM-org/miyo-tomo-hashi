@@ -1,0 +1,56 @@
+# Specification: 007-declarative-settings
+
+## Status
+
+| Field | Value |
+|-------|-------|
+| **Created** | 2026-12-09 |
+| **Current Phase** | SDD |
+| **Decomposition tier** | {{DECOMPOSITION_TIER}} |
+| **Model tier** | {{MODEL_TIER}} |
+| **Last Updated** | 2026-12-09 |
+
+## Documents
+
+| Document | Status | Notes |
+|----------|--------|-------|
+| requirements.md | completed | 10 features (9 Must, 1 Should), 37 ACs |
+| solution.md | pending | |
+| plan/ | pending | |
+
+**Status values**: `pending` | `in_progress` | `completed` | `skipped`
+
+**Decomposition tier**: `Direct` (no plan) | `Incremental` (phase plan). Set by the classifier at the decomposition step and confirmed by the user; leave the placeholder until then. Read back by `spec.py --read`, which treats anything it does not recognise as absent.
+
+**Model tier**: `routine` | `hard` | `frontier`. The classifier recommends it at the decomposition step and the user confirms it; leave the placeholder until then. `spec.py --read` treats anything it does not recognise as absent.
+
+## Decisions Log
+
+| Date | Decision | Rationale |
+|------|----------|-----------|
+| 2026-12-09 | Spec created | Kokoro ADR-032 handoff (`_inbox/from-kokoro/2026-11-27_kokoro-to-hashi_declarative-settings-adr-032.md`) asks Hashi to move its settings tab to Obsidian's declarative settings API via the spec workflow |
+| 2026-12-09 | Research mode: Standard; start with PRD | Single repo, one API migration; ADR-032 already pins the target shape |
+| 2026-12-09 | `minAppVersion` → 1.14.4 (not ADR-032's 1.13.0 floor) | 1.13.1 changed `action`/`addItem.action`/`group.search` signatures incompatibly, so 1.13.0 is not a usable floor; 1.14.4 matches the lockfile's `obsidian` types and the Linter reference, and brings item `id` (1.14.0) and `secret` (1.13.2) |
+| 2026-12-09 | Location folders + Tag filters → declarative `list` (were newline textareas) | ADR-032 "editable collections → list"; per-entry add/delete instead of free-text lines |
+| 2026-12-09 | IDE-bridge auth token storage unchanged (stays in data.json, render row with Copy/Regenerate) | Owner decision: keep as is; spec 007 is a UI migration, no storage change, no follow-up issue |
+| 2026-12-09 | `docs/configuration.md` rewritten within 007 | Settings page is restructured anyway; also fixes existing drift (Hooks default `ask` not Disabled, four sections not three, missing Suggestions editor section) |
+| 2026-12-09 | PRD approved; sidebar icon = 橋 kanji SVG glyph | Owner approval; 橋 matches the status-bar glyph (Hashi = bridge) |
+
+## Context
+
+Kokoro ADR-032 (`global/decisions/ADR-032-obsidian-declarative-settings.md`): Obsidian 1.13.0 (2026-05-28) made `PluginSettingTab.getSettingDefinitions()` the settings API; `display()` is deprecated and only declarative plugins appear in the built-in settings search.
+
+Kokoro pins the target shape; the mechanism (registry shape, file layout, tests) is Hashi's:
+
+- Declarative only: implement `getSettingDefinitions()`, delete `display()`. `minAppVersion` ≥ 1.13.0 (1.13.2 if `secret` items are used, 1.14.0 if item `id` is used). Bump the `obsidian` dev dependency — 1.12.x types lack the API.
+- Brand header stays at the top: first item without heading — a `render` row rendering the existing `HeaderSection` (name · version · author · Documentation, tagline, hanko), `searchable: false`.
+- Sidebar icon: `SettingTab.icon` with Hashi's own SVG glyph registered via `addIcon` (the PNG hanko is not usable).
+- Layout: general settings directly below the brand row, no heading. Sections → `group` with sentence-case heading; large areas → `page`; editable collections → `list`. `aliases` for search terms not in names.
+- Pitfall: a `render` callback must return a cleanup function or `undefined` — anything else crashes 1.13 on page switch.
+
+Hashi today: `src/settings/SettingsTab.ts` with four `setHeading()` sections (Tomo chat, Tomo context, Instruction executor, Suggestions editor); `minAppVersion` 1.7.2.
+
+References: Obsidian developer docs "Settings" and "Migrate to declarative settings"; `obsidianmd/obsidian-api` `obsidian.d.ts` ≥ 1.13; `platers/obsidian-linter` `src/ui/settings.ts` (declarative-only example); Manabi `src/ui/settings/SettingsTab.ts` (`HeaderSection` as first `render` row); Notebook Navigator (`addIcon` + `this.icon`; GPL-3.0 — patterns only, no code).
+
+---
+*This file is managed by the xdd-meta skill.*
