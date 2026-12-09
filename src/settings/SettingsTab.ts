@@ -37,6 +37,7 @@ import { ConfirmModal } from "../ui/ConfirmModal";
 import { FolderSuggest } from "./FolderSuggest";
 import { HeaderSection } from "./HeaderSection";
 import { InstancePickerModal } from "./InstancePickerModal";
+import type { IdeBridgeController } from "./rows";
 
 // ---------------------------------------------------------------------------
 // Path-safety guard (settings layer)
@@ -181,18 +182,9 @@ export function buildSettingsHandlers(
 // UI needs. IdeBridge satisfies it structurally — no import cycle.
 // ---------------------------------------------------------------------------
 
-/**
- * Structural interface for the IdeBridge controller as seen by the settings
- * section. IdeBridge (src/ide-bridge/IdeBridge.ts) satisfies this interface
- * without importing it; tests inject a fake.
- */
-export interface IdeBridgeController {
-	start(): Promise<void>;
-	stop(): Promise<void>;
-	isRunning(): boolean;
-	regenerateToken(): Promise<void>;
-	getToken(): string;
-}
+// IdeBridgeController moved to rows.ts (spec 007 T2.1); re-exported here so
+// existing importers keep working.
+export type { IdeBridgeController };
 
 /** Handlers returned by buildIdeBridgeHandlers. */
 export interface IdeBridgeHandlerMap {
