@@ -4,8 +4,9 @@
  * Why this file exists: the declarative API covers plain controls, but a few
  * rows need custom DOM or live state — the brand header, the Tomo connection
  * status, the IDE bridge status and the auth token. Each is a `render`
- * callback that owns its subscriptions and timers and always returns a
- * cleanup function, so Obsidian's row teardown leaves no store listeners or
+ * callback that owns its subscriptions and timers; a callback that subscribes
+ * or arms a timer returns a cleanup function (the static header returns
+ * `undefined`), so Obsidian's row teardown leaves no store listeners or
  * pending timers behind. `definitions.ts` decides where the rows go.
  */
 

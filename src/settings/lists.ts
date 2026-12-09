@@ -49,7 +49,7 @@ export function buildSettingsLists(deps: ListDeps): SettingsLists {
 		try {
 			await persistence.saveSettings();
 		} catch (error) {
-			console.error(`Hashi: saving settings list "${key}" failed`, error);
+			console.error(`[hashi] saving settings list "${key}" failed`, error);
 		} finally {
 			refresh();
 		}

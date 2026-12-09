@@ -1,7 +1,6 @@
 /**
- * Note-location fuzzy picker (SDD §7, PRD F6). Reuses the
- * `vault.getAllFolders(true)` idiom from `src/settings/FolderSuggest.ts`,
- * which includes the vault root (path `""`).
+ * Note-location fuzzy picker (SDD §7, PRD F6). Lists folders via
+ * `vault.getAllFolders(true)`, which includes the vault root (path `""`).
  */
 
 import type { App } from "obsidian";

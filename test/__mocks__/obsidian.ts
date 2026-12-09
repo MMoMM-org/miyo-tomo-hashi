@@ -192,7 +192,7 @@ export class App {
 			async () => {},
 		),
 		createFolder: vi.fn<(path: string) => Promise<void>>(async () => {}),
-		// FolderSuggest enumerates folders for the path-setting autocomplete.
+		// LocationPicker enumerates folders through this.
 		getAllFolders: vi.fn<(includeRoot?: boolean) => TFolder[]>(() => []),
 	};
 	workspace = {
@@ -362,8 +362,7 @@ export class Setting {
 			// component returns itself from setValue/setPlaceholder/onChange so
 			// both fluent chaining and separate-call patterns work in tests.
 			const component = {
-				// Real Obsidian exposes the underlying <input> as `inputEl`;
-				// FolderSuggest attaches its type-ahead to it.
+				// Real Obsidian exposes the underlying <input> as `inputEl`.
 				inputEl: document.createElement("input"),
 				setValue: vi.fn(() => component),
 				setPlaceholder: vi.fn(() => component),
@@ -477,9 +476,6 @@ export class PluginSettingTab {
 		holder.settings ??= {};
 		return holder.settings;
 	}
-	// Deprecated imperative fallback; stays until the old tab is removed (T3.2).
-	display() {}
-	hide() {}
 }
 
 // --- File System ---
@@ -621,38 +617,10 @@ export class Modal {
 	}
 }
 
-// --- Input suggest (folder autocomplete base) ---
-//
-// Mirrors the surface FolderSuggest relies on: constructor (app, inputEl),
-// app field, setValue/getValue on the input, and no-op popover lifecycle.
-// `getSuggestions` / `renderSuggestion` / `selectSuggestion` are provided by
-// the subclass under test; tests can call `getSuggestions` directly to assert
-// the vault-backed filtering without driving the real popover.
-export abstract class AbstractInputSuggest<T> {
-	app: App;
-	limit = 100;
-
-	constructor(app: App, protected inputEl: HTMLInputElement) {
-		this.app = app;
-	}
-
-	setValue = vi.fn((value: string) => {
-		this.inputEl.value = value;
-	});
-	getValue = vi.fn(() => this.inputEl.value);
-	close = vi.fn();
-	open = vi.fn();
-	onSelect = vi.fn(() => this);
-
-	protected abstract getSuggestions(query: string): T[] | Promise<T[]>;
-	abstract renderSuggestion(value: T, el: HTMLElement): void;
-	abstract selectSuggestion(value: T, evt?: MouseEvent | KeyboardEvent): void;
-}
-
 // --- Suggest modals (command-palette-style pickers) ---
 //
 // Mirrors the surface SpotPicker (SuggestModal) and the fuzzy field pickers
-// (FuzzySuggestModal) rely on. As with AbstractInputSuggest, tests drive the
+// (FuzzySuggestModal) rely on. Tests drive the
 // logic directly (call getSuggestions / getItems / getItemText / onChooseItem)
 // rather than the real popover. open()/close() invoke onOpen/onClose so
 // lifecycle spies work.

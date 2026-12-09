@@ -237,7 +237,7 @@ export class IdeBridge {
 	 * WHY the fallback: a fresh IdeBridge (after a plugin reload or a
 	 * disable→reload) starts with `this.token === ""`. `ensurePersistedToken()`
 	 * only runs inside `start()`, which is skipped when the bridge is disabled
-	 * and is fire-and-forget when enabled — so a `display()` that reads the
+	 * and is fire-and-forget when enabled — so a settings render that reads the
 	 * token before `start()` resolves would otherwise show an EMPTY token and
 	 * the user perceives the token as lost/regenerated. Reading the persisted
 	 * source of truth here makes a reload never surface an empty/changed token.

@@ -11,8 +11,7 @@
  * `addMoc(model, suggestionId, path)`) — this base and its subclasses never
  * import a transform or touch `EditModel`.
  *
- * Idiom: `src/settings/InstancePickerModal.ts` (App-driven modal),
- * `src/settings/FolderSuggest.ts` (vault-path suggestion).
+ * Idiom: `src/settings/InstancePickerModal.ts` (App-driven modal).
  */
 
 import { type App, FuzzySuggestModal } from "obsidian";

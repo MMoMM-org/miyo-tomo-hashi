@@ -1,7 +1,6 @@
 /**
- * Unit tests for the note-location fuzzy picker (SDD §7 / PRD F6). Reuses
- * the `vault.getAllFolders(true)` idiom from `FolderSuggest` (includes the
- * vault root, path `""`).
+ * Unit tests for the note-location fuzzy picker (SDD §7 / PRD F6). Folders
+ * come from `vault.getAllFolders(true)` (includes the vault root, path `""`).
  */
 
 import { App, type TFolder } from "obsidian";

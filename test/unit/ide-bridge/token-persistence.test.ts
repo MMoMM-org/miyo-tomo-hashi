@@ -18,6 +18,7 @@
 
 import "obsidian";
 
+import { App } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeEditorAdapter } from "../../../src/ide-bridge/FakeEditorAdapter";
@@ -25,7 +26,9 @@ import { IdeBridge } from "../../../src/ide-bridge/IdeBridge";
 import type { IdeBridgeDeps, WsServerLike } from "../../../src/ide-bridge/IdeBridge";
 import { ideBridgeStore } from "../../../src/ide-bridge/ideBridgeStore";
 import type { WsServerOptions } from "../../../src/ide-bridge/wsServer";
-import { buildIdeBridgeHandlers, type SettingsPersistence } from "../../../src/settings/SettingsTab";
+import type TomoHashiPlugin from "../../../src/main";
+import type { SettingsPersistence } from "../../../src/settings/settingValues";
+import { SettingsTab } from "../../../src/settings/SettingsTab";
 import type { SelectionTracker } from "../../../src/ide-bridge/selectionTracker";
 import type { PluginSettings } from "../../../src/types";
 
@@ -172,8 +175,9 @@ describe("IDE bridge auth-token persistence across reload / enable-disable", () 
 		expect(bridge.getToken()).toBe(t1);
 
 		// Settings UI persistence mirrors main.ts: a live settings object + a save
-		// that reassigns it. We toggle port + enable through the real handlers and
-		// assert the token survives every save (object-identity divergence guard).
+		// that persists it. We change port + enable through the real settings tab
+		// write path and assert the token survives every save (object-identity
+		// divergence guard).
 		const persistence: SettingsPersistence = {
 			get settings(): PluginSettings {
 				return host.current();
@@ -185,15 +189,23 @@ describe("IDE bridge auth-token persistence across reload / enable-disable", () 
 				await host.persist(host.current());
 			},
 		};
-		const handlers = buildIdeBridgeHandlers(bridge, persistence);
+		const plugin = {
+			get settings(): PluginSettings {
+				return persistence.settings;
+			},
+			saveSettings: () => persistence.saveSettings(),
+			manifest: { id: "miyo-tomo-hashi", name: "MiYo Tomo Hashi", version: "0.0.0-test" },
+		} as unknown as TomoHashiPlugin;
+		const tab = new SettingsTab(new App() as never, plugin, {} as never, bridge);
 
-		await handlers.port("23055");
+		await tab.setControlValue("ideBridgePort", 23055);
+		expect(host.current().ideBridgePort).toBe(23055);
 		expect(host.current().ideBridgeAuthToken).toBe(t1);
 
-		await handlers.enable(false);
+		await tab.setControlValue("ideBridgeEnabled", false);
 		expect(host.current().ideBridgeAuthToken).toBe(t1);
 
-		await handlers.enable(true);
+		await tab.setControlValue("ideBridgeEnabled", true);
 		expect(host.current().ideBridgeAuthToken).toBe(t1);
 		expect(bridge.getToken()).toBe(t1);
 	});
