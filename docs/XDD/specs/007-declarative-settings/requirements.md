@@ -61,7 +61,7 @@ Hashi's settings look and behave like a native Obsidian 1.13+ settings page: eve
 ### Problem Statement
 Obsidian 1.13.0 (2026-05-28) made declarative setting definitions the settings API and deprecated the imperative `display()` rendering Hashi uses today. Consequences for Hashi users now:
 
-- **Not searchable.** Only plugins with declarative settings appear in Obsidian's built-in settings search. None of Hashi's 14 settings can be found that way; a user must know the tab and scroll it.
+- **Not searchable.** Only plugins with declarative settings appear in Obsidian's built-in settings search. None of Hashi's 13 settings can be found that way; a user must know the tab and scroll it.
 - **No sidebar icon.** The Hashi entry in the settings sidebar has no icon, unlike plugins that set one.
 - **Inconsistent MiYo look.** Kokoro ADR-032 fixes one settings shape for all MiYo plugins (brand header on top, unheaded general rows, sentence-case groups, lists for collections). Hashi does not follow it yet.
 - **Free-text collections.** "Location folders" and "Tag filters" are newline-separated text boxes: a typo or a stray blank line is only cleaned up silently on save, and there is no per-entry add or remove.
@@ -109,7 +109,7 @@ Users find any Hashi setting by typing what they mean ("port", "docker", "hooks"
 - **Acceptance Criteria (Gherkin Format):**
   - [ ] Given the Hashi settings tab is open, When it renders, Then the first row shows the plugin name, version, author (a link when the manifest has an author URL), a "Documentation" link, the tagline "Bridge to your Tomo session — chat, review, run." and the hanko image, without a section heading above it
   - [ ] Given the user types a word from the header (e.g. "Documentation" or the tagline) into Obsidian's settings search, When results appear, Then the header row is not among them
-  - [ ] Given the user switches to another settings tab and back, or closes and reopens settings, several times, When the Hashi tab renders again, Then exactly one header is shown and no error occurs
+  - [ ] Given the user switches to another settings tab and back, or closes and reopens settings, 10 consecutive times, When the Hashi tab renders again, Then exactly one header is shown and no error occurs
 
 #### Feature 2: Sidebar icon
 - **User Story:** As a Hashi user, I want an icon next to "Hashi" in the settings sidebar so that I can spot the tab quickly.
@@ -121,19 +121,19 @@ Users find any Hashi setting by typing what they mean ("port", "docker", "hooks"
 - **User Story:** As a Hashi user, I want the settings grouped into the four Hashi areas in a fixed order so that related settings stay together.
 - **Acceptance Criteria (Gherkin Format):**
   - [ ] Given the tab is open, When it renders, Then below the header come the groups "Tomo chat", "Tomo context", "Instruction executor", "Suggestions editor" in that order, each heading in sentence case and none containing the word "settings"
-  - [ ] Given the tab is open, When it renders, Then each existing setting appears in the same group and the same order as before the migration, with its current name and description
+  - [ ] Given the tab is open, When it renders, Then each existing setting appears in the same group and the same order as before the migration, with its current name and description — except: the connection status block becomes a row named "Connection"; Port gains the description "1024–65535, not 23026 (Kado). Locked while the bridge is running." (replacing the old "(locked while running)" text); the Location folders and Tag filters descriptions drop "one per line"; and those two collections sit directly below the Suggestions editor group (Obsidian cannot nest a list inside a group)
   - [ ] Given a future setting that applies to Hashi as a whole is added, When the tab renders, Then it appears directly below the header without a heading (rule recorded for the layout; today Hashi has no such setting, so no unheaded rows are shown)
 
 #### Feature 4: Every setting keeps its value, default and checks
 - **User Story:** As a Hashi user, I want all my settings to carry over unchanged and to be checked the same way so that the migration changes nothing about how Hashi behaves.
 - **Acceptance Criteria (Gherkin Format):**
-  - [ ] Given a vault with saved Hashi settings from the previous version, When the user updates Hashi and opens the tab, Then all 14 settings show their saved values and Hashi behaves exactly as before
+  - [ ] Given a vault with saved Hashi settings from the previous version, When the user updates Hashi and opens the tab, Then all 13 settings (Container component, Enable, Port, Tomo inbox folder, Execution mode, Run log retention, Clean up after full apply, Hooks directory, Hooks, Debug logging, Template folder, Location folders, Tag filters) show their saved values and the auth token is unchanged
   - [ ] Given a fresh install, When the tab opens, Then each setting shows its documented default (Container component "tomo"; IDE bridge off on port 23027; Execution mode "Confirm before run"; Run log retention "Always keep"; Clean up after full apply off; Hooks directory ".tomo-hashi/hooks"; Hooks "Ask"; Debug logging off; Tomo inbox folder, Template folder, Location folders and Tag filters empty)
   - [ ] Given the user changes any setting, When the change is made, Then it is saved immediately without a save button
   - [ ] Given the user enters an unsafe vault path (absolute, drive letter, `..` segment or empty segment) in Tomo inbox folder or Hooks directory, When the value is entered, Then the reason is shown inline at that setting and the saved value stays the last valid one
   - [ ] Given the IDE bridge is stopped and the user enters a port outside 1024–65535, the value 23026 (reserved for Kado), or a non-number, When the value is entered, Then the reason is shown inline and the saved port stays unchanged
-  - [ ] Given a dropdown setting (Execution mode, Run log retention, Hooks), When the user opens it, Then exactly today's options are offered with today's labels
-  - [ ] Given the user picks a folder for Tomo inbox folder, Hooks directory or Template folder, When the folder picker is used, Then only existing vault folders are offered and the picked path is saved
+  - [ ] Given a dropdown setting (Execution mode, Run log retention, Hooks), When the user opens it, Then exactly these options are offered: Execution mode — "Confirm before run", "Auto-run with preview", "Silent"; Run log retention — "Always keep", "Only after failed runs"; Hooks — "Enabled", "Disabled", "Ask"
+  - [ ] Given the user picks a folder for Tomo inbox folder, Hooks directory or Template folder, When the folder picker is used, Then only existing, non-hidden vault folders are offered and the picked path is saved (a hidden folder such as the default `.tomo-hashi/hooks` is typed, as today)
 
 #### Feature 5: Live connection and IDE bridge controls
 - **User Story:** As a Hashi user, I want the connection and IDE bridge controls to keep working in the new tab so that I can connect to Tomo and manage the bridge from settings.
@@ -142,7 +142,7 @@ Users find any Hashi setting by typing what they mean ("port", "docker", "hooks"
   - [ ] Given Hashi is disconnected, When the user presses Connect, Then the Tomo instance picker opens; Given it is connected, When the user presses Disconnect, Then the session disconnects
   - [ ] Given the user turns the IDE bridge on or off, When the toggle changes, Then the bridge starts or stops and the status, port and token rows reflect the new state without reopening the tab
   - [ ] Given the IDE bridge is running, When the tab renders, Then the port is shown as locked (read-only) with the current port
-  - [ ] Given the user presses Copy on the auth token, When the clipboard write succeeds, Then the button reads "Copied!" briefly; When it fails, Then a notice says the copy failed
+  - [ ] Given the user presses Copy on the auth token, When the clipboard write succeeds, Then the button reads "Copied!" for 1.5 seconds and then "Copy" again; When it fails, Then a notice says the copy failed
   - [ ] Given the user presses Regenerate and confirms, When the new token is created, Then the new token is shown and a notice confirms it; Given they cancel, Then the token is unchanged
   - [ ] Given the user leaves the tab or closes settings, When the tab is torn down, Then no status listener or timer from the tab keeps running (repeated open/close does not accumulate them)
 
@@ -156,8 +156,8 @@ Users find any Hashi setting by typing what they mean ("port", "docker", "hooks"
 #### Feature 7: Location folders and tag filters as editable lists
 - **User Story:** As a Hashi user, I want to add and remove location folders and tag prefixes one entry at a time so that I cannot break the list with a stray line or typo.
 - **Acceptance Criteria (Gherkin Format):**
-  - [ ] Given the Suggestions editor group, When it renders, Then "Location folders" and "Tag filters" are shown as lists with one row per saved entry, in saved order
-  - [ ] Given a list is empty, When it renders, Then it shows a short empty-state text saying that all folders (or all tags) are offered
+  - [ ] Given the Suggestions section, When it renders, Then directly below the Suggestions editor group "Location folders" and "Tag filters" each appear as a named row with its description, followed by a list with one row per saved entry, in saved order
+  - [ ] Given a list is empty, When it renders, Then it shows "All folders are offered." (Location folders) or "All tags are offered." (Tag filters)
   - [ ] Given the user adds a location folder, When they choose it, Then they pick from existing vault folders only, the entry is appended and saved, and the list shows it at once
   - [ ] Given the user adds a tag filter, When they enter a prefix, Then it is trimmed, an empty or duplicate value is not added, and a valid value is appended and saved
   - [ ] Given the user deletes an entry, When they confirm the delete action, Then exactly that entry is removed and saved and the remaining entries keep their order
@@ -184,7 +184,7 @@ Users find any Hashi setting by typing what they mean ("port", "docker", "hooks"
   - [ ] Given a list with one entry, When it renders, Then reordering has no effect and the entry stays
 
 ### Could Have Features
-- **Live IDE bridge status while the tab stays open.** Today the Status row is read when the tab renders and after the Enable toggle; client connects/disconnects that happen while the tab is open are not reflected until it re-renders. A live status would be a small improvement; it is not required for the migration.
+- **Live IDE bridge status while the tab stays open.** Today the Status row is read when the tab renders and after the Enable toggle; client connects/disconnects while the tab is open are not reflected until it re-renders. *Realised by SDD ADR-3* (the Status row subscribes to the bridge state), so no separate work is planned.
 
 ### Won't Have (This Phase)
 - **Moving the IDE bridge auth token out of `data.json`** (e.g. into Obsidian's secret storage). Owner decision 2026-12-09: storage stays as is; this spec changes the settings UI only.
@@ -229,7 +229,7 @@ Users find any Hashi setting by typing what they mean ("port", "docker", "hooks"
 ### Key Performance Indicators
 Hashi has no telemetry (MiYo Constitution L1: no analytics or background network calls). Success is measured in the release build and by manual QA, not by user tracking.
 
-- **Adoption:** 100% of Hashi's 14 settings are returned by Obsidian's settings search for their name (verified in the QA vault).
+- **Adoption:** 100% of Hashi's 13 settings (listed in Feature 4 AC1) and the three live rows (Connection, Status, Auth token) are returned by Obsidian's settings search for their name (verified in the QA vault).
 - **Engagement:** The aliases in Feature 6 return their setting in search (each listed alias checked once in the QA vault).
 - **Quality:** Zero settings-API deprecation warnings from the Obsidian linter (`prefer-setting-definitions`, `no-deprecated-display`, `prefer-update-over-display`); all automated tests pass; zero errors in the developer console across 10 consecutive open/switch/close cycles of the settings window.
 - **Business Impact:** Hashi follows the MiYo settings shape (Kokoro ADR-032) and its community-hub scorecard shows no new settings-related warnings; the Kokoro handoff is closed with the release version.
@@ -291,7 +291,7 @@ Hashi has no telemetry (MiYo Constitution L1: no analytics or background network
 - **Manabi (MiYo):** brand header as the first custom row of a declarative tab — the in-house precedent for Feature 1.
 
 ### User Research
-- Inventory of the current tab (2026-12-09): 4 sections, 14 persisted controls, plus a live connection block, IDE status, auth token with Copy/Regenerate, 3 folder pickers, 2 newline text boxes; documentation drift found (Hooks default documented as Disabled but is Ask; "three sections" vs four; Suggestions editor section missing from configuration.md).
+- Inventory of the current tab (2026-12-09): 4 sections, 13 persisted controls, plus a live connection block, IDE status, auth token with Copy/Regenerate, 3 folder pickers, 2 newline text boxes; documentation drift found (Hooks default documented as Disabled but is Ask; "three sections" vs four; Suggestions editor section missing from configuration.md).
 - Obsidian developer documentation ("Settings", "Migrate to declarative settings") and the API types for Obsidian 1.13–1.16: only declarative tabs appear in settings search; style guide asks for sentence case, no "settings" in headings, general settings first without heading, text boxes avoided.
 
 ### Market Data

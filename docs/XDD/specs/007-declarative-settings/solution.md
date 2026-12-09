@@ -186,6 +186,7 @@ version: "1.0"
 ### Implementation Boundaries
 
 - **Must Preserve:**
+  - Note — necessary copy changes (PRD F3 AC2 exceptions): row name "Connection" for the connection block; Port description "1024–65535, not 23026 (Kado). Locked while the bridge is running."; list descriptions without "one per line".
   - Every `PluginSettings` key, type and default (`src/types/index.ts`); no settings migration, `settings_version` stays 3.
   - Persistence through `plugin.saveSettings()` (keeps `settings_version` stamping).
   - Validation semantics: vault-path guard for `tomoInboxFolder` / `hooksDir`; port integer in [1024, 65535] and ≠ 23026; dropdown allow-lists; `containerComponent` and `suggestionsTemplateFolder` trimmed.
@@ -298,7 +299,7 @@ Responsibility matrix (PRD feature → owning component): F1 header → `rows.ts
 ```
 .
 ├── manifest.json                          # MODIFY: minAppVersion 1.7.2 → 1.14.4
-├── package.json                           # MODIFY: devDependency obsidian ">=1.5.0" → "1.14.4"
+├── package.json                           # MODIFY: peerDependency obsidian ">=1.5.0" → ">=1.14.4" (stays a peer; lockfile already resolves 1.14.4)
 ├── eslint.config.mts                      # MODIFY: drop the prefer-setting-definitions "off" override
 ├── styles.css                             # MODIFY: header styles scoped to the header render row; remove hashi-settings-connection padding rule
 ├── src/
@@ -327,7 +328,7 @@ Responsibility matrix (PRD feature → owning component): F1 header → `rows.ts
 │       ├── ui/settings/SettingsTab.folderSuggest.test.ts  # DELETE
 │       ├── ui/settings/FolderSuggest.test.ts      # DELETE
 │       ├── ui/settings/InstancePickerModal tests  # KEEP (moved out of SettingsTab.test.ts into InstancePickerModal.test.ts unchanged)
-│       └── ide-bridge/token-persistence.test.ts   # MODIFY: drive regenerate via the token row instead of buildIdeBridgeHandlers
+│       └── ide-bridge/token-persistence.test.ts   # MODIFY: drive port + enable via SettingsTab.setControlValue instead of buildIdeBridgeHandlers; import SettingsPersistence from settingValues.ts
 └── docs/
     ├── configuration.md                   # REWRITE (PRD Feature 9)
     ├── suggestions-editor.md              # MODIFY: list wording for location folders / tag filters
@@ -455,7 +456,7 @@ inside_plugin:
 
   - from: SettingsTab after-write hook (ideBridgeEnabled)
     to: IdeBridgeController.start / stop
-    data_flow: "toggle side effect; then refreshDomState() for the Port row's disabled state"
+    data_flow: "toggle side effect; then update() — re-renders so the Port row's disabled state AND the auth-token row (first start() creates the token) are current"
 
   - from: rows.authToken
     to: IdeBridgeController.getToken / regenerateToken, ConfirmModal, clipboard
@@ -508,13 +509,22 @@ export function buildSettingDefinitions(d: DefinitionDeps): SettingDefinitionIte
     { type: "group", heading: "Instruction executor", items: [ /* 7 controls, today's order */ ] },
     { type: "group", heading: "Suggestions editor",
       items: [ /* Template folder: folder control, no validate */ ] },
-    d.lists.locationFolders(),   // type: "list", heading "Location folders"
-    d.lists.tagFilters(),        // type: "list", heading "Tag filters"
+    // Each collection: a headingless group holding one searchable, name+desc
+    // "empty" row (keeps today's name/description and carries aliases),
+    // directly followed by the list itself (no heading). Lists cannot nest in a group.
+    { type: "group", items: [{ name: "Location folders",
+        desc: "Limit the location picker to these folders (subfolders included). Empty = all folders.",
+        aliases: ["location", "folder", "picker"] }] },
+    d.lists.locationFolders(),   // type: "list", no heading, emptyState "All folders are offered."
+    { type: "group", items: [{ name: "Tag filters",
+        desc: "Limit the tag picker to these tag prefixes (e.g. topic/). Empty = all tags.",
+        aliases: ["tags", "prefix", "picker"] }] },
+    d.lists.tagFilters(),        // type: "list", no heading, emptyState "All tags are offered."
   ];
 }
 ```
 
-Note on the lists' placement: a `list` is a group-level item, so the two lists follow the "Suggestions editor" group as their own headed blocks ("Location folders", "Tag filters"), directly below it — visually part of the section. PRD F3 AC2 "same group, same order" is satisfied by order; the list headings replace the old row names.
+Note on the lists' placement: `SettingGroupItem` excludes lists (d.ts 1.14.4), so a list cannot sit inside the "Suggestions editor" group. Group and list headings are not indexed for search, and entry rows are `searchable: false` — so each list is preceded by a headingless group with one searchable name+desc row. This keeps PRD F3 AC2 (name + description) and F6 AC1 (findable by name).
 
 #### Example: Write path with validation (traced)
 
@@ -529,7 +539,7 @@ override async setControlValue(key: string, value: unknown): Promise<void> {
   const result = applySettingValue(this.plugin.settings, key, value);
   if (!result.ok) return;                         // validate already showed the inline reason
   await this.plugin.saveSettings();
-  await this.afterWrite(key);                     // ideBridgeEnabled → start/stop + refreshDomState()
+  await this.afterWrite(key);                     // ideBridgeEnabled → start/stop + update()
 }
 ```
 
@@ -542,24 +552,29 @@ Trace — user types into "Tomo inbox folder":
 | `/abs` | "Invalid path (absolute path)" | ok:false | unchanged | no |
 | `` (empty) | — (accept; empty = not set) | ok | `""` | yes |
 
-Trace — user turns Enable on while stopped: `applySettingValue(…, "ideBridgeEnabled", true)` ok → saved → `afterWrite` awaits `ideBridge.start()` → `refreshDomState()` → Port's `disabled()` now true; Status row updates from its `ideBridgeStore` subscription (no re-render needed).
+Trace — user turns Enable on while stopped: `applySettingValue(…, "ideBridgeEnabled", true)` ok → saved → `afterWrite` awaits `ideBridge.start()` (on a fresh install this creates the first token via `ensurePersistedToken()`) → `update()` → the tab re-renders: Port's `disabled()` is now true and the auth-token row shows the new token; the Status row also follows its `ideBridgeStore` subscription.
 
 #### Example: Render row with cleanup (connection)
 
 ```typescript
 connection: (setting) => {
-  let button: ButtonComponent | null = null;
-  setting.addButton((b) => { button = b; });
-  const unsubscribe = connectionStore.subscribe((state) => {
-    setting.setDesc(connectionStatusText(state));          // "Connected to X" / "Disconnected" / …
-    const connected = state.kind === "connected";
-    button?.setButtonText(connected ? "Disconnect" : "Connect");
-    button?.onClick(() => {
-      if (connected) void deps.connection.disconnect();
+  let current: ConnectionState = connectionStore.get();
+  let cleanup: (() => void) | null = null;
+  setting.addButton((b) => {
+    // Registered ONCE: onClick adds a listener, so registering it inside the
+    // subscription would stack handlers (one click → disconnect AND picker).
+    b.onClick(() => {
+      if (current.kind === "connected") void deps.connection.disconnect();
       else new InstancePickerModal(deps.app, deps.connection).open();
     });
+    const unsubscribe = connectionStore.subscribe((state) => {   // fires immediately, then on change
+      current = state;
+      setting.setDesc(connectionStatusText(state));             // "Connected to X" / "Disconnected" / …
+      b.setButtonText(state.kind === "connected" ? "Disconnect" : "Connect");
+    });
+    cleanup = unsubscribe;
   });
-  return () => { unsubscribe(); };                         // always a function — never a Setting
+  return () => { cleanup?.(); };                                 // always a function — never a Setting
 },
 ```
 
@@ -660,7 +675,7 @@ Trace: entries `[A, B, C]`; user deletes B (index 1) → `[A, C]`, `update()` re
 ### Single Application Deployment
 - **Environment:** Obsidian desktop ≥ 1.14.4, community plugin.
 - **Configuration:** `manifest.json` `minAppVersion` 1.14.4; `versions.json` gets `"<next>": "1.14.4"` via the existing `version-bump.mjs` release step.
-- **Dependencies:** `obsidian` devDependency pinned to `1.14.4` (types only; already resolved in the lockfile).
+- **Dependencies:** `obsidian` stays a peerDependency, raised to `>=1.14.4` (types only; the lockfile already resolves 1.14.4).
 - **Performance:** `getSettingDefinitions()` does no I/O (reads in-memory settings only); `render` rows do constant work.
 
 ### Multi-Component Coordination (if applicable)
@@ -735,7 +750,7 @@ n/a.
   - Trade-offs: one more indirection than building definitions inside the class (Linter's style).
   - User confirmed: 2026-12-09
 
-- [x] **ADR-2 One write path: override `setControlValue` → pure `applySettingValue` → `plugin.saveSettings()` → after-write hook**
+- [x] **ADR-2 One write path: override `setControlValue` → pure `applySettingValue` → `plugin.saveSettings()` → after-write hook (Enable: start/stop, then `update()`)**
   - Choice: override instead of relying on the default `saveData(settings)`; side effects (Enable → start/stop) run in an after-write hook keyed by setting key.
   - Rationale: keeps `settings_version` stamping in `saveSettings()`; keeps today's allow-lists/trim in one pure, tested function; lets Enable stay a plain searchable toggle.
   - Trade-offs: validation is expressed twice (inline `validate` for UX, `applySettingValue` as guard) — both call the same validator functions.
@@ -773,7 +788,7 @@ n/a.
   - User confirmed: 2026-12-09
 
 - [x] **ADR-8 Version + tooling**
-  - Choice: `minAppVersion` 1.14.4; `obsidian` devDependency pinned `1.14.4`; remove the `prefer-setting-definitions: "off"` override in `eslint.config.mts`; keep `eslint-plugin-obsidianmd` 0.5.1 (upgrade out of scope).
+  - Choice: `minAppVersion` 1.14.4; `obsidian` peerDependency raised to `>=1.14.4` (it is a peer today, not a devDependency); remove the `prefer-setting-definitions: "off"` override in `eslint.config.mts`; keep `eslint-plugin-obsidianmd` 0.5.1 (upgrade out of scope).
   - Rationale: PRD F8; matches the types already in the lockfile; re-enables the linter rule that the override deferred until 1.13 shipped.
   - User confirmed: 2026-12-09
 
@@ -813,15 +828,15 @@ n/a.
 - [ ] THE SYSTEM SHALL use the `folder` control for Tomo inbox folder, Hooks directory and Template folder (F4 AC7)
 
 **Live controls (PRD F5)**
-- [ ] WHILE the connection row is rendered, THE SYSTEM SHALL update its status text and button on every `connectionStore` change (F5 AC1) and route Connect → `InstancePickerModal`, Disconnect → `connection.disconnect()` (F5 AC2)
-- [ ] WHEN Enable changes, THE SYSTEM SHALL save, start/stop the bridge, and refresh the Port row's disabled state; the Status row SHALL reflect `ideBridgeStore` live (F5 AC3)
+- [ ] WHILE the connection row is rendered, THE SYSTEM SHALL update its status text and button label on every `connectionStore` change (F5 AC1); one click SHALL run exactly one action chosen from the state at click time: Connect → `InstancePickerModal`, Disconnect → `connection.disconnect()` (F5 AC2)
+- [ ] WHEN Enable changes, THE SYSTEM SHALL save, start/stop the bridge, then `update()` so the Port row's disabled state and the auth-token row (incl. a first-start token) are current; the Status row SHALL reflect `ideBridgeStore` live (F5 AC3)
 - [ ] WHILE the bridge runs, THE SYSTEM SHALL render the Port control disabled showing the current port (F5 AC4)
 - [ ] WHEN Copy succeeds THE SYSTEM SHALL show "Copied!" and restore "Copy" after 1.5 s; IF it fails THEN a "Failed to copy to clipboard" notice (F5 AC5)
 - [ ] WHEN Regenerate is confirmed THE SYSTEM SHALL regenerate, notify and `update()`; IF cancelled the token is unchanged (F5 AC6)
 - [ ] WHEN any render row's cleanup runs, THE SYSTEM SHALL unsubscribe its store listeners and clear its timers (F5 AC7)
 
 **Lists (PRD F7, F10)**
-- [ ] THE SYSTEM SHALL render one entry row per stored item in stored order, with an empty-state text when empty (F7 AC1, AC2, AC6)
+- [ ] THE SYSTEM SHALL precede each list with a searchable name+description row ("Location folders", "Tag filters") and render one entry row per stored item in stored order, with "All folders are offered." / "All tags are offered." when empty (F7 AC1, AC2, AC6; F6 AC1)
 - [ ] WHEN a location folder is chosen in the picker, THE SYSTEM SHALL append it unless it is the root or already present, save and `update()` (F7 AC3)
 - [ ] WHEN a tag prefix is submitted, THE SYSTEM SHALL trim it and append it unless empty or duplicate, save and `update()` (F7 AC4)
 - [ ] WHEN an entry is deleted, THE SYSTEM SHALL remove exactly the entry at the click-time index (ignoring out-of-range indices), save and `update()` (F7 AC5)
@@ -843,6 +858,10 @@ n/a.
 - `eslint-plugin-obsidianmd` 0.5.1 vs 0.6.0 (unchanged; separate upgrade).
 
 ### Implementation Gotchas
+- The header render row needs a `name` (required by `SettingDefinitionBase`); the render callback hides the row's info area (`setting.infoEl`) so the plugin name is not shown twice next to `HeaderSection`.
+- The `number` control passes `defaultValue` or `0` for unparseable input, so a non-number port reaches `validatePort` as 0 and gets the range message.
+- The built-in `folder` control does not suggest hidden folders (e.g. the default `.tomo-hashi/hooks`); they are typed, as with today's FolderSuggest.
+- `obsidian.d.ts` says `getSettingDefinitions()` is called on every display() and at registration; a forum report (#117735) says only at registration and on `update()`. Design is safe under both (every structural change calls `update()`); that `update()` re-renders an open tab is verified in manual QA.
 - `onDelete` / `onReorder` / `addItem.action` are sync-typed — wrap async bodies with `void`, no eslint-disable.
 - `action` signature is `(el, index)` since 1.13.1; the public docs still show `(index)` — build to the d.ts.
 - The `ui/sentence-case` lint rule does not check declarative `name`/`heading` strings — review them by hand.
@@ -876,5 +895,5 @@ n/a.
 |------|------------|---------|
 | `getControlValue` / `setControlValue` | Tab hooks Obsidian calls to read/write a control's value by key | ADR-2 |
 | `update()` | Re-runs `getSettingDefinitions()` and re-renders | Lists, Regenerate |
-| `refreshDomState()` | Re-evaluates `visible`/`disabled` predicates without re-rendering | Enable → Port |
+| `refreshDomState()` | Re-evaluates `visible`/`disabled` predicates without re-rendering render rows | Not used for Enable (token row must re-render) |
 | `addIcon` | Registers an SVG under an icon id usable as `SettingTab.icon` | ADR-7 |

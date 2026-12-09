@@ -6,8 +6,8 @@
 |-------|-------|
 | **Created** | 2026-12-09 |
 | **Current Phase** | PLAN |
-| **Decomposition tier** | {{DECOMPOSITION_TIER}} |
-| **Model tier** | {{MODEL_TIER}} |
+| **Decomposition tier** | Incremental |
+| **Model tier** | hard |
 | **Last Updated** | 2026-12-09 |
 
 ## Documents
@@ -16,7 +16,7 @@
 |----------|--------|-------|
 | requirements.md | completed | 10 features (9 Must, 1 Should), 37 ACs |
 | solution.md | completed | 9 ADRs confirmed, 26 SDD ACs traced to PRD |
-| plan/ | pending | |
+| plan/ | completed | 4 phases, 15 tasks (5 parallel); validated 2026-12-09 |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
 
@@ -36,6 +36,9 @@
 | 2026-12-09 | `docs/configuration.md` rewritten within 007 | Settings page is restructured anyway; also fixes existing drift (Hooks default `ask` not Disabled, four sections not three, missing Suggestions editor section) |
 | 2026-12-09 | PRD approved; sidebar icon = 橋 kanji SVG glyph | Owner approval; 橋 matches the status-bar glyph (Hashi = bridge) |
 | 2026-12-09 | SDD approved — ADR-1..9 confirmed | Pure definition builder + thin adapter; single write path via saveSettings; render rows own cleanup (IDE status becomes live, absorbs PRD Could-have); Port = disabled number control; built-in folder control, FolderSuggest deleted; lists as own blocks + TextPromptModal; 橋 icon outline from Noto Sans JP (OFL); minApp + obsidian 1.14.4; tests on definitions |
+| 2026-12-09 | Decomposition tier: Incremental | Classifier recommended Incremental (9 Must features; 6 new components: definitions, settingValues, rows, lists, TextPromptModal, hashiIcon; 37 PRD ACs; no parallel markers in PRD/SDD — the plan later marks 5 parallel tasks). Accepted. |
+| 2026-12-09 | Model tier: hard | Classifier recommended hard (adr_count=9; high_risks=2; novel_pattern=false — only existing patterns extended). Accepted. |
+| 2026-12-09 | Spec validation (2 validators) — fixes applied to PRD, SDD, plan | 6 FAIL: obsidian is a peerDependency (→ `>=1.14.4`, stays peer); token-persistence test covers port+enable, not regenerate; Enable must `update()` not `refreshDomState()` (first start() creates the token); connection onClick registered once, action chosen at click time; lists cannot nest in a group and have no name/desc → headingless group with a searchable name+desc row before each list; PRD list placement aligned. Also: 13 settings (not 14) named; PRD copy exceptions recorded (Connection row name, Port desc); vague ACs pinned (10 cycles, 1.5 s, empty-state texts, dropdown labels); header infoEl hidden; port 0 case; hidden-folder note; T1.3 depends on T1.1; extra FolderSuggest comment sites; QA rows for update() redraw, folder typing/clearing, first-start token |
 
 ## Context
 
