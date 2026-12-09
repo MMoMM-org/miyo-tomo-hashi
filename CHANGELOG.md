@@ -1,3 +1,9 @@
+## [0.33.4](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.33.3...0.33.4) (2026-12-09)
+
+### Bug Fixes
+
+* **styles:** no strike-through on checked items in Tomo documents ([#192](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/192)) ([a847a54](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/a847a547286d4d55ff52fee9f229fc75fbdfc064)), closes [miyo-tomo#275](https://github.com/MMoMM-org/miyo-tomo/issues/275) [#277](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/277)
+
 ## [0.33.3](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.33.2...0.33.3) (2026-11-19)
 
 ### Bug Fixes
