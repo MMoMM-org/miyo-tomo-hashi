@@ -109,8 +109,13 @@ export class SettingsTab extends PluginSettingTab {
 	 */
 	private async afterWrite(key: string): Promise<void> {
 		if (key !== "ideBridgeEnabled") return;
-		if (this.plugin.settings.ideBridgeEnabled) await this.ideBridge.start();
-		else await this.ideBridge.stop();
-		this.update();
+		try {
+			if (this.plugin.settings.ideBridgeEnabled) await this.ideBridge.start();
+			else await this.ideBridge.stop();
+		} finally {
+			// A failed start/stop still propagates, but the Port lock and token
+			// rows must re-render against the bridge's real state.
+			this.update();
+		}
 	}
 }

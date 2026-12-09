@@ -228,6 +228,23 @@ describe("SettingsTab — getControlValue", () => {
 		expect(stored.getControlValue("tomoInboxFolder")).toBe("Inbox/Tomo");
 		expect(stored.getControlValue("hooksPolicy")).toBe("disabled");
 	});
+
+	it("fresh install shows the documented defaults", () => {
+		const { tab, stub } = makeTab(makePlugin());
+		expect(tab.getControlValue("containerComponent")).toBe("tomo");
+		expect(tab.getControlValue("ideBridgeEnabled")).toBe(false);
+		expect(tab.getControlValue("ideBridgePort")).toBe(23027);
+		expect(tab.getControlValue("executionMode")).toBe("confirm");
+		expect(tab.getControlValue("runLogRetention")).toBe("always");
+		expect(tab.getControlValue("cleanupAfterFullApply")).toBe(false);
+		expect(tab.getControlValue("hooksDir")).toBe(".tomo-hashi/hooks");
+		expect(tab.getControlValue("hooksPolicy")).toBe("ask");
+		expect(tab.getControlValue("debugLogging")).toBe(false);
+		expect(tab.getControlValue("tomoInboxFolder")).toBe("");
+		expect(tab.getControlValue("suggestionsTemplateFolder")).toBe("");
+		expect(stub.settings.suggestionsLocationFolders).toEqual([]);
+		expect(stub.settings.suggestionsTagFilters).toEqual([]);
+	});
 });
 
 describe("SettingsTab — setControlValue", () => {
@@ -309,6 +326,15 @@ describe("SettingsTab — setControlValue", () => {
 		await expect(tab.setControlValue("ideBridgeEnabled", true)).rejects.toThrow("disk full");
 		expect(bridge.start).not.toHaveBeenCalled();
 		expect(update).not.toHaveBeenCalled();
+	});
+
+	it("a failing bridge start still updates the tab", async () => {
+		const { tab, stub, bridge, update } = makeTab(makePlugin({ ideBridgeEnabled: false }));
+		bridge.start.mockRejectedValue(new Error("port in use"));
+
+		await expect(tab.setControlValue("ideBridgeEnabled", true)).rejects.toThrow("port in use");
+		expect(stub.saveSettings).toHaveBeenCalledTimes(1);
+		expect(update).toHaveBeenCalledTimes(1);
 	});
 });
 
