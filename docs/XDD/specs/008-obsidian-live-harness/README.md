@@ -1,0 +1,46 @@
+# Specification: 008-obsidian-live-harness
+
+## Status
+
+| Field | Value |
+|-------|-------|
+| **Created** | 2026-12-09 |
+| **Current Phase** | SDD |
+| **Decomposition tier** | {{DECOMPOSITION_TIER}} |
+| **Model tier** | {{MODEL_TIER}} |
+| **Last Updated** | 2026-12-09 |
+
+## Documents
+
+| Document | Status | Notes |
+|----------|--------|-------|
+| requirements.md | completed | 10 features (8 Must, 2 Should), 30 ACs |
+| solution.md | pending | |
+| plan/ | pending | |
+
+**Status values**: `pending` | `in_progress` | `completed` | `skipped`
+
+**Decomposition tier**: `Direct` (no plan) | `Incremental` (phase plan). Set by the classifier at the decomposition step and confirmed by the user; leave the placeholder until then. Read back by `spec.py --read`, which treats anything it does not recognise as absent.
+
+**Model tier**: `routine` | `hard` | `frontier`. The classifier recommends it at the decomposition step and the user confirms it; leave the placeholder until then. `spec.py --read` treats anything it does not recognise as absent.
+
+## Decisions Log
+
+| Date | Decision | Rationale |
+|------|----------|-----------|
+| 2026-12-09 | Spec created as its own spec (not a phase of 007) | Owner decision: the live harness is generic test infrastructure; spec 007's QA (T4.2/T4.3) is gated on 008's host run. Branch `feat/obsidian-live-harness` from `feat/declarative-settings` |
+| 2026-12-09 | Start with PRD, research mode Standard | Manabi/story-forge harness already researched; one Hashi-side research round (naming, build output, onload side effects, drivable handles, 007 QA inventory classification, docs assets) |
+| 2026-12-09 | Docker-dependent rows stay manual (owner) | 007 rows 6.3–6.5 (attach, disconnect, container stop) need a real daemon + Tomo container; Docker socket is hard-coded (no fake seam). Harness stays Docker-free; these 3 rows + 10.2 (Obsidian installer behaviour) form a short manual list |
+| 2026-12-09 | Docs screenshots: everything producible without Docker (owner) | Committed to assets/: the 3 stale settings shots + missing settings-connection, status-bar-tomo, status-bar-tomo-popover, status-bar-bridge, hook-disclosure, file-menu-execute, executor-progress, executor-summary, run-log (~12). Docker-only images (instance picker populated, session view) stay manual |
+| 2026-12-09 | PRD approved | Owner approval; 10 features, 30 ACs |
+
+## Context
+
+Owner request (2026-12-09): replace spec 007's 93-row manual QA walk with "a similar approach as manabi, storyforge etc with a temporary obsidian instance, seeding and automatic testing/screenshoting where possible".
+
+Reference implementations (public): `MMoMM-org/obsidian-manabi` (`test/live/*.ts`, `vitest.live.config.ts`, `scripts/fetch-obsidian-asar.mjs`, `scripts/docs-screenshots.ts`, `docs/live-testing.md`) and `MMoMM-org/obsidian-story-forge` (same harness family). Pattern: spawn the installed Obsidian with a temporary `--user-data-dir` profile (`updateDisabled`) and a temporary vault built from a file map (plugin build + seeded `data.json`), drive it over the Chrome DevTools Protocol (Node built-in WebSocket, no new runtime deps), Vitest single-fork, `describe.skipIf(!liveAvailable)` → skips in container/CI (exit 0), never a CI gate; opt-in review screenshots (gitignored) and committed docs screenshots; optional asar download to pin the Obsidian version.
+
+Hashi constraints: `test/live/` and `npm run test:live` already exist for the Docker attach suite (with a CI gate) — the Obsidian harness needs distinct names. Hashi development happens in a Docker container without Obsidian; the harness runs on the owner's macOS host. First consumer: spec 007 (declarative settings tab, Obsidian ≥ 1.14.4) — `docs/XDD/specs/007-declarative-settings/plan/manual-qa-checklist.md` is the coverage inventory.
+
+---
+*This file is managed by the xdd-meta skill.*
