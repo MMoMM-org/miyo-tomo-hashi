@@ -85,4 +85,15 @@ describe("mock Setting", () => {
 		expect(setting.infoEl.contains(setting.nameEl)).toBe(true);
 		expect(setting.infoEl.contains(setting.descEl)).toBe(true);
 	});
+
+	it("mock Setting: addButton appends its button to controlEl", () => {
+		const setting = new Setting(document.createElement("div"));
+		let created: HTMLButtonElement | null = null;
+		setting.addButton((button) => {
+			created = button.buttonEl;
+		});
+		expect(created).not.toBeNull();
+		expect(setting.controlEl.querySelectorAll("button")).toHaveLength(1);
+		expect(setting.controlEl.firstElementChild).toBe(created);
+	});
 });

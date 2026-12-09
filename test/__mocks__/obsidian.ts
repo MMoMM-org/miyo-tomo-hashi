@@ -423,6 +423,8 @@ export class Setting {
 				onClick: vi.fn((fn: () => void) => { buttonEl.addEventListener("click", fn); return component; }),
 				buttonEl,
 			};
+			// Real Obsidian places the button in the row's control area.
+			this.controlEl.appendChild(buttonEl);
 			cb(component);
 			return this;
 		},

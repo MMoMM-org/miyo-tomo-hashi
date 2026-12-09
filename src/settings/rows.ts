@@ -2,10 +2,11 @@
  * Render rows for the declarative settings tab (spec 007, ADR-3).
  *
  * Why this file exists: the declarative API covers plain controls, but a few
- * rows need custom DOM or live state — the brand header and the Tomo
- * connection status. Each is a `render` callback that owns its subscriptions
- * and always returns a cleanup function, so Obsidian's row teardown leaves no
- * store listeners behind. `definitions.ts` decides where the rows go.
+ * rows need custom DOM or live state — the brand header, the Tomo connection
+ * status, the IDE bridge status and the auth token. Each is a `render`
+ * callback that owns its subscriptions and timers and always returns a
+ * cleanup function, so Obsidian's row teardown leaves no store listeners or
+ * pending timers behind. `definitions.ts` decides where the rows go.
  */
 
 import type { App, PluginManifest, SettingDefinitionRender } from "obsidian";
@@ -13,6 +14,9 @@ import type { App, PluginManifest, SettingDefinitionRender } from "obsidian";
 import { connectionStore, displayInstanceName } from "../connection/connectionStore";
 import type { ConnectionState } from "../connection/state";
 import type { TomoConnection } from "../connection/TomoConnection";
+import { ideBridgeStore } from "../ide-bridge/ideBridgeStore";
+import type { IdeBridgeState } from "../ide-bridge/state";
+import { ConfirmModal } from "../ui/ConfirmModal";
 import { HeaderSection } from "./HeaderSection";
 import { InstancePickerModal } from "./InstancePickerModal";
 
@@ -66,9 +70,27 @@ function connectionStatusText(state: ConnectionState): string {
 	}
 }
 
-// T2.1 delivers header + connection; T2.2 adds ideStatus/authToken and widens
-// the return type to the full `SettingsRows`.
-export function buildSettingsRows(deps: RowDeps): Pick<SettingsRows, "header" | "connection"> {
+/** Status line for the IDE status row — copy matches the pre-007 tab. */
+function ideBridgeStatusText(state: IdeBridgeState): string {
+	switch (state.kind) {
+		case "stopped":
+			return "Stopped";
+		case "listening":
+			return `Running on 127.0.0.1:${state.port} — 0 client(s)`;
+		case "connected":
+			return `Running on 127.0.0.1:${state.port} — ${state.clientCount} client(s)`;
+		case "error":
+			return `Error: ${state.reason}`;
+		default: {
+			const _exhaustive: never = state;
+			return _exhaustive;
+		}
+	}
+}
+
+const COPIED_RESET_MS = 1500;
+
+export function buildSettingsRows(deps: RowDeps): SettingsRows {
 	return {
 		header: (setting) => {
 			// HeaderSection already shows the plugin name; the row's own
@@ -98,6 +120,65 @@ export function buildSettingsRows(deps: RowDeps): Pick<SettingsRows, "header" | 
 			});
 			return () => {
 				cleanup?.();
+			};
+		},
+
+		ideStatus: (setting) => {
+			// Fires immediately with the current state, then on every change.
+			const unsubscribe = ideBridgeStore.subscribe((state) => {
+				setting.setDesc(ideBridgeStatusText(state));
+			});
+			return () => {
+				unsubscribe();
+			};
+		},
+
+		authToken: (setting) => {
+			setting.settingEl.addClass("hashi-ide-bridge-token-row");
+			// Read at render time: Enable and Regenerate re-render via refresh().
+			const token = deps.ideBridge.getToken();
+			setting.settingEl.createSpan({ cls: "hashi-ide-bridge-token", text: token });
+
+			let resetTimer: number | null = null;
+			setting.addButton((btn) => {
+				btn.setButtonText("Copy");
+				btn.buttonEl.setAttribute("aria-live", "polite");
+				btn.onClick(() => {
+					void navigator.clipboard.writeText(token).then(
+						() => {
+							btn.setButtonText("Copied!");
+							if (resetTimer !== null) window.clearTimeout(resetTimer);
+							resetTimer = window.setTimeout(() => {
+								resetTimer = null;
+								btn.setButtonText("Copy");
+							}, COPIED_RESET_MS);
+						},
+						() => {
+							deps.notice("Failed to copy to clipboard");
+						},
+					);
+				});
+			});
+
+			setting.addButton((btn) => {
+				btn.setButtonText("Regenerate");
+				btn.onClick(() => {
+					new ConfirmModal(
+						deps.app,
+						"Regenerate token?",
+						"Connected clients will be disconnected and must use the new token.",
+						async () => {
+							await deps.ideBridge.regenerateToken();
+							deps.notice("IDE bridge token regenerated");
+							deps.refresh();
+						},
+					).open();
+				});
+			});
+
+			return () => {
+				if (resetTimer !== null) window.clearTimeout(resetTimer);
+				resetTimer = null;
 			};
 		},
 	};

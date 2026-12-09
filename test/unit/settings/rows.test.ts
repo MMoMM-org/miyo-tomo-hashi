@@ -1,9 +1,10 @@
 /**
- * Render rows (spec 007 T2.1) — the brand header and the live connection row
- * that the declarative settings tab mounts as `render` definitions. These
- * tests pin the leak-free contract: each render returns a cleanup, the
- * connection row reacts to `connectionStore` without re-rendering, one click
- * runs exactly one action, and cleanup leaves no store subscribers.
+ * Render rows (spec 007 T2.1/T2.2) — the brand header, the live connection
+ * row, the live IDE status row and the auth-token row that the declarative
+ * settings tab mounts as `render` definitions. These tests pin the leak-free
+ * contract: each render returns a cleanup, live rows react to their store
+ * without re-rendering, one click runs exactly one action, and cleanup leaves
+ * no store subscribers or pending timers.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +19,10 @@ import type { ConnectionState } from "../../../src/connection/state";
 import type { TomoConnection } from "../../../src/connection/TomoConnection";
 import type { TomoInstance } from "../../../src/connection/types";
 import { InstancePickerModal } from "../../../src/settings/InstancePickerModal";
+import { ideBridgeStore } from "../../../src/ide-bridge/ideBridgeStore";
+import type { IdeBridgeState } from "../../../src/ide-bridge/state";
 import { buildSettingsRows, type IdeBridgeController } from "../../../src/settings/rows";
+import { ConfirmModal } from "../../../src/ui/ConfirmModal";
 
 const instance = (name: string | null): TomoInstance => ({
 	containerId: "abcdef1234567890".padEnd(64, "0"),
@@ -58,21 +62,8 @@ function makeDeps() {
 	};
 }
 
-type ButtonCallback = Parameters<Setting["addButton"]>[0];
-
 function freshRow(): Setting {
-	const row = new Setting(document.createElement("div"));
-	// The shared mock builds the button element without attaching it; real
-	// Obsidian places it in controlEl. Attach it so tests can click it.
-	const original = row.addButton.getMockImplementation();
-	if (original === undefined) throw new Error("mock addButton has no implementation");
-	row.addButton.mockImplementation((cb: ButtonCallback) =>
-		original((component) => {
-			row.controlEl.appendChild(component.buttonEl);
-			cb(component);
-		}),
-	);
-	return row;
+	return new Setting(document.createElement("div"));
 }
 
 function render(
@@ -87,24 +78,44 @@ function cleanupOf(result: void | (() => void)): () => void {
 	return result;
 }
 
+function buttons(row: Setting): HTMLButtonElement[] {
+	return Array.from(row.controlEl.querySelectorAll("button"));
+}
+
+function buttonLabelled(row: Setting, label: string): HTMLButtonElement {
+	const btn = buttons(row).find((b) => b.textContent === label);
+	if (btn === undefined) throw new Error(`no button labelled ${label}`);
+	return btn;
+}
+
 function button(row: Setting): HTMLButtonElement {
 	const btn = row.settingEl.querySelector("button");
 	if (btn === null) throw new Error("no button rendered");
 	return btn;
 }
 
-/** Number of live listeners on the store (private field, test-only peek). */
-function subscriberCount(): number {
-	return (connectionStore as unknown as { listeners: Set<unknown> }).listeners.size;
+/** Number of live listeners on a store (private field, test-only peek). */
+function subscriberCount(store: object = connectionStore): number {
+	return (store as unknown as { listeners: Set<unknown> }).listeners.size;
+}
+
+function stubClipboard(writeText: (text: string) => Promise<void>) {
+	const spy = vi.fn(writeText);
+	Object.defineProperty(navigator, "clipboard", { value: { writeText: spy }, configurable: true });
+	return spy;
 }
 
 beforeEach(() => {
 	connectionStore.set({ kind: "disconnected" });
+	ideBridgeStore.set({ kind: "stopped" });
 });
 
 afterEach(() => {
 	connectionStore.set({ kind: "disconnected" });
+	ideBridgeStore.set({ kind: "stopped" });
+	vi.useRealTimers();
 	vi.restoreAllMocks();
+	Reflect.deleteProperty(navigator, "clipboard");
 });
 
 describe("header row", () => {
@@ -280,5 +291,202 @@ describe("connection row", () => {
 		}
 
 		expect(subscriberCount()).toBe(before);
+	});
+});
+
+describe("ideStatus row", () => {
+	const cases: Array<[string, IdeBridgeState, string]> = [
+		["stopped", { kind: "stopped" }, "Stopped"],
+		["listening", { kind: "listening", port: 23027 }, "Running on 127.0.0.1:23027 — 0 client(s)"],
+		[
+			"connected",
+			{ kind: "connected", port: 23027, clientCount: 2 },
+			"Running on 127.0.0.1:23027 — 2 client(s)",
+		],
+		["error", { kind: "error", reason: "port 23027 in use" }, "Error: port 23027 in use"],
+	];
+
+	it.each(cases)("ideStatus shows the status text for each bridge state (%s)", (_label, state, desc) => {
+		ideBridgeStore.set(state);
+		const row = freshRow();
+
+		cleanupOf(render(buildSettingsRows(makeDeps()).ideStatus, row))();
+
+		expect(row.descEl.textContent).toBe(desc);
+	});
+
+	it("ideStatus updates live on ideBridgeStore change", () => {
+		const row = freshRow();
+		const cleanup = cleanupOf(render(buildSettingsRows(makeDeps()).ideStatus, row));
+		expect(row.descEl.textContent).toBe("Stopped");
+
+		ideBridgeStore.set({ kind: "listening", port: 4000 });
+		expect(row.descEl.textContent).toBe("Running on 127.0.0.1:4000 — 0 client(s)");
+
+		ideBridgeStore.set({ kind: "error", reason: "boom" });
+		expect(row.descEl.textContent).toBe("Error: boom");
+		cleanup();
+	});
+
+	it("ideStatus cleanup unsubscribes", () => {
+		const row = freshRow();
+		const before = subscriberCount(ideBridgeStore);
+		const cleanup = cleanupOf(render(buildSettingsRows(makeDeps()).ideStatus, row));
+		expect(subscriberCount(ideBridgeStore)).toBe(before + 1);
+
+		cleanup();
+		ideBridgeStore.set({ kind: "listening", port: 4000 });
+
+		expect(subscriberCount(ideBridgeStore)).toBe(before);
+		expect(row.descEl.textContent).toBe("Stopped");
+	});
+});
+
+describe("authToken row", () => {
+	function renderToken(deps = makeDeps()) {
+		const row = freshRow();
+		const cleanup = cleanupOf(render(buildSettingsRows(deps).authToken, row));
+		return { deps, row, cleanup };
+	}
+
+	/** Captures the ConfirmModal instance opened by Regenerate. */
+	function spyConfirm() {
+		const onOpen = vi.spyOn(ConfirmModal.prototype, "onOpen");
+		return () => {
+			const modal = onOpen.mock.contexts[0] as ConfirmModal | undefined;
+			if (modal === undefined) throw new Error("no confirm modal opened");
+			return modal;
+		};
+	}
+
+	function modalButton(modal: ConfirmModal, label: string): HTMLButtonElement {
+		const btn = Array.from(modal.contentEl.querySelectorAll("button")).find(
+			(b) => b.textContent === label,
+		);
+		if (btn === undefined) throw new Error(`no modal button ${label}`);
+		return btn;
+	}
+
+	it("authToken shows the current token", () => {
+		const deps = makeDeps();
+		vi.mocked(deps.ideBridge.getToken).mockReturnValue("secret-token-123");
+		const { row, cleanup } = renderToken(deps);
+
+		const span = row.settingEl.querySelector("span.hashi-ide-bridge-token");
+		expect(span?.textContent).toBe("secret-token-123");
+		expect(row.settingEl.classList.contains("hashi-ide-bridge-token-row")).toBe(true);
+		expect(buttons(row).map((b) => b.textContent)).toEqual(["Copy", "Regenerate"]);
+		cleanup();
+	});
+
+	it("Copy writes the token and shows Copied! then Copy after 1500 ms", async () => {
+		vi.useFakeTimers();
+		const writeText = stubClipboard(async () => {});
+		const { row, cleanup } = renderToken();
+		const copy = buttonLabelled(row, "Copy");
+
+		copy.click();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(writeText).toHaveBeenCalledWith("token");
+		expect(copy.textContent).toBe("Copied!");
+		await vi.advanceTimersByTimeAsync(1499);
+		expect(copy.textContent).toBe("Copied!");
+		await vi.advanceTimersByTimeAsync(1);
+		expect(copy.textContent).toBe("Copy");
+		cleanup();
+	});
+
+	it("Copy failure shows a notice", async () => {
+		stubClipboard(async () => {
+			throw new Error("denied");
+		});
+		const { deps, row, cleanup } = renderToken();
+		const copy = buttonLabelled(row, "Copy");
+
+		copy.click();
+		await vi.waitFor(() => {
+			expect(deps.notice).toHaveBeenCalledWith("Failed to copy to clipboard");
+		});
+		expect(copy.textContent).toBe("Copy");
+		cleanup();
+	});
+
+	it("Copy button keeps aria-live polite", () => {
+		const { row, cleanup } = renderToken();
+		expect(buttonLabelled(row, "Copy").getAttribute("aria-live")).toBe("polite");
+		cleanup();
+	});
+
+	it("Regenerate opens a confirm modal with today's title and body", () => {
+		const modalOf = spyConfirm();
+		const { row, cleanup } = renderToken();
+
+		buttonLabelled(row, "Regenerate").click();
+
+		const text = modalOf().contentEl.textContent ?? "";
+		expect(text).toContain("Regenerate token?");
+		expect(text).toContain("Connected clients will be disconnected and must use the new token.");
+		cleanup();
+	});
+
+	it("confirming Regenerate regenerates, notifies and refreshes", async () => {
+		const modalOf = spyConfirm();
+		const { deps, row, cleanup } = renderToken();
+
+		buttonLabelled(row, "Regenerate").click();
+		modalButton(modalOf(), "Confirm").click();
+
+		await vi.waitFor(() => {
+			expect(deps.refresh).toHaveBeenCalledTimes(1);
+		});
+		expect(deps.ideBridge.regenerateToken).toHaveBeenCalledTimes(1);
+		expect(deps.notice).toHaveBeenCalledWith("IDE bridge token regenerated");
+		cleanup();
+	});
+
+	it("cancelling Regenerate does nothing", async () => {
+		const modalOf = spyConfirm();
+		const { deps, row, cleanup } = renderToken();
+
+		buttonLabelled(row, "Regenerate").click();
+		modalButton(modalOf(), "Cancel").click();
+		await Promise.resolve();
+
+		expect(deps.ideBridge.regenerateToken).not.toHaveBeenCalled();
+		expect(deps.notice).not.toHaveBeenCalled();
+		expect(deps.refresh).not.toHaveBeenCalled();
+		cleanup();
+	});
+
+	it("authToken cleanup clears a pending Copied! timer", async () => {
+		vi.useFakeTimers();
+		stubClipboard(async () => {});
+		const clearTimeout = vi.spyOn(window, "clearTimeout");
+		const { row, cleanup } = renderToken();
+		const copy = buttonLabelled(row, "Copy");
+
+		copy.click();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(copy.textContent).toBe("Copied!");
+		expect(vi.getTimerCount()).toBe(1);
+
+		cleanup();
+
+		expect(clearTimeout).toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(copy.textContent).toBe("Copied!");
+	});
+});
+
+describe("render row contract", () => {
+	it("ideStatus and authToken return undefined or a cleanup function", () => {
+		const rows = buildSettingsRows(makeDeps());
+		for (const fn of [rows.ideStatus, rows.authToken]) {
+			const result = render(fn, freshRow());
+			expect(result === undefined || typeof result === "function").toBe(true);
+			if (typeof result === "function") result();
+		}
 	});
 });
