@@ -1889,3 +1889,19 @@
 .hashi-if-note-arrow {
 	color: var(--se-text-faint);
 }
+
+/* --- Tomo working documents — checked items are "accepted" ---
+ *
+ * Tomo writes `cssclasses: [miyo-tomo-doc]` into its working documents
+ * (suggestions, MOC proposal, instruction set, review document, garden
+ * audit). There a checked box means "accepted", so Obsidian's default
+ * strike-through + muted colour on done items reads as "rejected". Core CSS
+ * and themes drive both through these variables (reading view and live
+ * preview), so resetting them inside the class covers both modes and leaves
+ * every other note untouched. Same rule as Tomo's miyo-tomo-doc.css snippet.
+ */
+
+.miyo-tomo-doc {
+	--checklist-done-decoration: none;
+	--checklist-done-color: var(--text-normal);
+}
