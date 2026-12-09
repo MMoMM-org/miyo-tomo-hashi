@@ -42,30 +42,39 @@ export function buildSettingsLists(deps: ListDeps): SettingsLists {
 	const { app, persistence, refresh } = deps;
 	const entries = (key: ListKey): string[] => persistence.settings[key];
 
-	const persist = async (): Promise<void> => {
-		await persistence.saveSettings();
-		refresh();
+	// The array is already mutated when this runs, so the tab must re-render
+	// even if the save fails — otherwise the stale items point at the wrong
+	// indices. Errors are logged here because every caller is fire-and-forget.
+	const persist = async (key: ListKey): Promise<void> => {
+		try {
+			await persistence.saveSettings();
+		} catch (error) {
+			console.error(`Hashi: saving settings list "${key}" failed`, error);
+		} finally {
+			refresh();
+		}
 	};
 
 	const append = async (key: ListKey, value: string): Promise<void> => {
 		entries(key).push(value);
-		await persist();
+		await persist(key);
 	};
 
 	const remove = async (key: ListKey, index: number): Promise<void> => {
 		const arr = entries(key);
 		if (index < 0 || index >= arr.length) return;
 		arr.splice(index, 1);
-		await persist();
+		await persist(key);
 	};
 
 	const move = async (key: ListKey, from: number, to: number): Promise<void> => {
 		const arr = entries(key);
 		if (from === to || from < 0 || from >= arr.length || to < 0 || to >= arr.length) return;
 		const [item] = arr.splice(from, 1);
+		// Unreachable after the bounds check; narrows for noUncheckedIndexedAccess.
 		if (item === undefined) return;
 		arr.splice(to, 0, item);
-		await persist();
+		await persist(key);
 	};
 
 	const buildList = (

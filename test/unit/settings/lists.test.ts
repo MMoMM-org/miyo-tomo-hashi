@@ -8,7 +8,7 @@
 
 import "obsidian";
 import { App, type SettingDefinitionList } from "obsidian";
-import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { buildSettingsLists } from "../../../src/settings/lists";
 import type { SettingsPersistence } from "../../../src/settings/settingValues";
@@ -99,9 +99,29 @@ async function settle(h: Harness): Promise<void> {
 	});
 }
 
+/**
+ * Deterministic flush for negative assertions: a macrotask runs only after
+ * every queued microtask (the whole async save chain) has drained.
+ */
+async function flush(): Promise<void> {
+	await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+let unhandled: unknown[] = [];
+const onUnhandled = (reason: unknown): void => {
+	unhandled.push(reason);
+};
+
 beforeEach(() => {
 	pickerState.opened.length = 0;
 	promptState.opened.length = 0;
+	unhandled = [];
+	process.on("unhandledRejection", onUnhandled);
+});
+
+afterEach(() => {
+	process.off("unhandledRejection", onUnhandled);
+	vi.restoreAllMocks();
 });
 
 // --- tests ------------------------------------------------------------------
@@ -170,7 +190,7 @@ describe("buildSettingsLists — add", () => {
 		lastPicker().onChoose("");
 		clickAdd(h.locationFolders());
 		lastPicker().onChoose("Projects");
-		await Promise.resolve();
+		await flush();
 
 		expect(h.settings.suggestionsLocationFolders).toEqual(["Projects"]);
 		expect(h.saveSettings).not.toHaveBeenCalled();
@@ -220,7 +240,7 @@ describe("buildSettingsLists — delete", () => {
 
 		deleteAt(h.locationFolders(), 2);
 		deleteAt(h.locationFolders(), -1);
-		await Promise.resolve();
+		await flush();
 
 		expect(h.settings.suggestionsLocationFolders).toEqual(["A", "B"]);
 		expect(h.saveSettings).not.toHaveBeenCalled();
@@ -242,6 +262,23 @@ describe("buildSettingsLists — delete", () => {
 
 		expect(h.settings.suggestionsLocationFolders).toEqual(["A"]);
 	});
+
+	it("tag delete ignores a stale index past the end", async () => {
+		const h = makeHarness({ suggestionsTagFilters: ["a/", "b/"] });
+		const stale = h.tagFilters();
+
+		deleteAt(stale, 1);
+		await settle(h);
+		h.refresh.mockClear();
+		h.saveSettings.mockClear();
+		// Same stale list object, index 1 no longer exists.
+		deleteAt(stale, 1);
+		await flush();
+
+		expect(h.settings.suggestionsTagFilters).toEqual(["a/"]);
+		expect(h.saveSettings).not.toHaveBeenCalled();
+		expect(h.refresh).not.toHaveBeenCalled();
+	});
 });
 
 describe("buildSettingsLists — reorder", () => {
@@ -259,9 +296,84 @@ describe("buildSettingsLists — reorder", () => {
 		const h = makeHarness({ suggestionsLocationFolders: ["Only"] });
 
 		reorder(h.locationFolders(), 0, 0);
-		await Promise.resolve();
+		await flush();
 
 		expect(h.settings.suggestionsLocationFolders).toEqual(["Only"]);
 		expect(h.saveSettings).not.toHaveBeenCalled();
+	});
+
+	it("reorder with from === to on a multi-entry list changes nothing", async () => {
+		const h = makeHarness({ suggestionsTagFilters: ["a/", "b/", "c/"] });
+
+		reorder(h.tagFilters(), 1, 1);
+		await flush();
+
+		expect(h.settings.suggestionsTagFilters).toEqual(["a/", "b/", "c/"]);
+		expect(h.saveSettings).not.toHaveBeenCalled();
+		expect(h.refresh).not.toHaveBeenCalled();
+	});
+
+	it("reorder ignores an out-of-range from or to", async () => {
+		const h = makeHarness({ suggestionsTagFilters: ["a/", "b/"] });
+
+		reorder(h.tagFilters(), 2, 0);
+		reorder(h.tagFilters(), -1, 0);
+		reorder(h.tagFilters(), 0, 2);
+		reorder(h.tagFilters(), 0, -1);
+		await flush();
+
+		expect(h.settings.suggestionsTagFilters).toEqual(["a/", "b/"]);
+		expect(h.saveSettings).not.toHaveBeenCalled();
+		expect(h.refresh).not.toHaveBeenCalled();
+	});
+});
+
+describe("buildSettingsLists — save failure", () => {
+	function failingSave(h: Harness): Mock<(...args: unknown[]) => void> {
+		h.saveSettings.mockRejectedValue(new Error("disk full"));
+		return vi.spyOn(console, "error").mockImplementation(() => undefined);
+	}
+
+	it("delete still refreshes and logs when the save rejects", async () => {
+		const h = makeHarness({ suggestionsLocationFolders: ["A", "B", "C"] });
+		const consoleError = failingSave(h);
+
+		deleteAt(h.locationFolders(), 1);
+		await settle(h);
+		await flush();
+
+		expect(h.refresh).toHaveBeenCalledTimes(1);
+		expect(entryNames(h.locationFolders())).toEqual(h.settings.suggestionsLocationFolders);
+		expect(h.settings.suggestionsLocationFolders).toEqual(["A", "C"]);
+		expect(consoleError).toHaveBeenCalledTimes(1);
+		expect(unhandled).toEqual([]);
+	});
+
+	it("add still refreshes and logs when the save rejects", async () => {
+		const h = makeHarness({ suggestionsTagFilters: ["topic/"] });
+		const consoleError = failingSave(h);
+
+		clickAdd(h.tagFilters());
+		lastPrompt().onSubmit("project/");
+		await settle(h);
+		await flush();
+
+		expect(h.refresh).toHaveBeenCalledTimes(1);
+		expect(entryNames(h.tagFilters())).toEqual(h.settings.suggestionsTagFilters);
+		expect(h.settings.suggestionsTagFilters).toEqual(["topic/", "project/"]);
+		expect(consoleError).toHaveBeenCalledTimes(1);
+		expect(unhandled).toEqual([]);
+	});
+
+	it("reorder still refreshes when the save rejects", async () => {
+		const h = makeHarness({ suggestionsTagFilters: ["a/", "b/"] });
+		failingSave(h);
+
+		reorder(h.tagFilters(), 0, 1);
+		await settle(h);
+		await flush();
+
+		expect(entryNames(h.tagFilters())).toEqual(["b/", "a/"]);
+		expect(unhandled).toEqual([]);
 	});
 });
