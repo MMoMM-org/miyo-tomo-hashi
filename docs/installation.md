@@ -23,7 +23,7 @@
 
 ## Requirements
 
-- **Obsidian** ≥ 1.7.2
+- **Obsidian** ≥ 1.14.4
 - **Desktop only** — `isDesktopOnly: true` in the manifest. Hashi uses Node APIs (Docker socket, filesystem) that are unavailable on Obsidian Mobile.
 - **Docker** (only for the [Session View](session-view.md) — talking to Tomo containers). The instruction executor works without Docker.
 
@@ -32,8 +32,9 @@
 After enabling the plugin, confirm it loaded — **no Docker or Tomo container is
 needed for this check**:
 
-1. Open **Settings → MiYo Tomo Hashi**. The settings tab should show three
-   sections: **Tomo chat**, **Tomo context**, and **Instruction executor**.
+1. Open **Settings → MiYo Tomo Hashi** (橋 icon in the settings sidebar). The
+   settings tab should show the plugin header and four groups: **Tomo chat**,
+   **Tomo context**, **Instruction executor**, and **Suggestions editor**.
 2. Look at the status bar (bottom of the Obsidian window). You should see the
    **友** icon (Tomo session) and the **橋** icon (instruction executor, idle state).
 3. Open the command palette (`Ctrl/Cmd+P`) and type **MiYo Tomo Hashi** — commands
