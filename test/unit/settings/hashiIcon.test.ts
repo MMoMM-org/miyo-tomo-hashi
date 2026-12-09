@@ -45,6 +45,10 @@ describe("hashiIcon", () => {
 		expect(HASHI_ICON_SVG).not.toMatch(/style\s*=/);
 	});
 
+	it("HASHI_ICON_SVG path is unstroked so Obsidian's icon stroke cannot thicken the glyph", () => {
+		expect(HASHI_ICON_SVG).toMatch(/^<path\b[^>]*\sstroke="none"/);
+	});
+
 	it("HASHI_ICON_SVG contains no text, script or external reference", () => {
 		expect(HASHI_ICON_SVG).not.toMatch(/<\s*text/i);
 		expect(HASHI_ICON_SVG).not.toMatch(/<\s*script/i);

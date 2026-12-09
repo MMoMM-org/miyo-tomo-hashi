@@ -8,10 +8,13 @@
  * with `currentColor` so it follows the active theme.
  *
  * Attribution: the outline is the U+6A4B glyph (CID 22107) of Noto Sans JP
- * Regular, Version 2.004, © Google / Adobe, licensed under the SIL Open Font
- * License 1.1 (OFL-1.1), which permits embedding glyph outlines in software.
+ * Regular, Version 2.004, "© 2014-2021 Adobe (http://www.adobe.com/).",
+ * licensed under the SIL Open Font License 1.1 (OFL-1.1). Full notice and
+ * licence text: THIRD_PARTY_NOTICES.md at the repo root.
  * Source: https://github.com/notofonts/noto-cjk —
  * Sans/SubsetOTF/JP/NotoSansJP-Regular.otf (licence: Sans/LICENSE).
+ * The path sets stroke="none" because Obsidian's .svg-icon CSS strokes icons
+ * with currentColor, which would thicken this filled glyph.
  *
  * How the path was produced (one-off, not part of the build): fontTools
  * RecordingPen through a TransformPen that scales the glyph's bounding box
@@ -35,7 +38,7 @@ const HASHI_PATH_DATA = [
 ].join("");
 
 /** Inner SVG for Obsidian's `0 0 100 100` icon viewBox. */
-export const HASHI_ICON_SVG = `<path fill="currentColor" d="${HASHI_PATH_DATA}"/>`;
+export const HASHI_ICON_SVG = `<path fill="currentColor" stroke="none" d="${HASHI_PATH_DATA}"/>`;
 
 export function registerHashiIcon(add: (id: string, svg: string) => void = addIcon): void {
 	add(HASHI_ICON_ID, HASHI_ICON_SVG);

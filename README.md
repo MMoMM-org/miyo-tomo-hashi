@@ -246,3 +246,5 @@ For security issues, please **do not** open a public issue — email marcus@mmom
 ## License
 
 [MIT](LICENSE)
+
+The 橋 settings icon is a glyph outline from Noto Sans JP (SIL Open Font License 1.1). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
