@@ -2,27 +2,31 @@ name: Release
 
 on:
     push:
-        branches: [main]
+        branches: ["main"]
 
 permissions:
     contents: write
     issues: write
     pull-requests: write
-    id-token: write # OIDC token for sigstore signing of build provenance
-    attestations: write # write the artifact attestation for released assets
+    id-token: write
+    attestations: write
 
 jobs:
     release:
         runs-on: ubuntu-latest
+        # The release App's secrets live in the `release` environment, which
+        # only runs of the default branch may use — a pull request's workflow
+        # run never gets them.
+        environment: release
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
                   persist-credentials: false
 
-            - uses: actions/setup-node@v7
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
-                  node-version: 22
+                  node-version: 24
                   cache: npm
 
             - run: npm ci
@@ -31,20 +35,60 @@ jobs:
 
             - run: npm test
 
+            # The default branch's rulesets (pull requests only, code scanning
+            # results for every commit) refuse the release commit that
+            # semantic-release pushes, and the default workflow token cannot be
+            # a ruleset bypass actor. So the push runs as the account's release
+            # GitHub App, which is one. Merges via PR stay gated. The
+            # `[skip ci]` in the release commit message keeps the App's push
+            # from retriggering workflows (unlike the default token, an App
+            # token would).
+            - name: Mint release app token
+              id: app-token
+              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              with:
+                  client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+                  private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
             - name: Release
+              id: release
               env:
-                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
               run: npx semantic-release
 
-            # Provenance for the released assets. semantic-release rebuilds
-            # build/ during its prepare step (version-bump + npm run build), so
-            # by the time it finishes the on-disk files are the exact bytes it
-            # uploaded — attesting them here yields matching digests. Verify a
-            # downloaded asset with: gh attestation verify main.js --repo MMoMM-org/miyo-tomo-hashi
+            # Catch the silent-drop class where a release-worthy feat/fix commit
+            # produces no release (e.g. commit-analyzer left on the angular preset,
+            # which has no `!` in its headerPattern and drops `feat!:`/`fix!:`
+            # commits entirely). If semantic-release cut a release, the new tag is
+            # now the most recent reachable one and the range below is empty of
+            # feat/fix. If it did not, the dropped commit is still in range → fail.
+            - name: Guard against silently-dropped releases
+              run: |
+                  LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+                  RANGE="${LAST_TAG:+$LAST_TAG..}HEAD"
+                  if git log "$RANGE" --format='%s' | grep -qE '^(feat|fix)(\(.+\))?!?:'; then
+                      echo "::error::Release-worthy feat/fix commit(s) present since ${LAST_TAG:-<root>} but no release was cut — likely a commit-analyzer preset/config drop (angular preset ignores '!')."
+                      git log "$RANGE" --format='  %s' | grep -E '^  (feat|fix)(\(.+\))?!?:'
+                      exit 1
+                  fi
+                  echo "Release guard OK (no un-released feat/fix commits since ${LAST_TAG:-<root>})."
+
+            # Attest the bytes that semantic-release actually uploaded.
+            # semantic-release's exec/prepareCmd reruns `node version-bump.mjs
+            # && npm run build`, which rewrites build/main.js, build/styles.css
+            # and build/manifest.json with the bumped version BEFORE the github
+            # plugin uploads them. Attesting after the Release step signs those
+            # exact bytes; users can verify via `gh attestation verify <file>
+            # --owner MMoMM-org`. If no release is cut (chore/ci commits),
+            # this still runs and attests the pre-release build artifacts —
+            # harmless, since nothing is published.
+            # Attestations are unavailable for private user-owned repositories;
+            # skip until the repository is public instead of failing the release.
             - name: Attest build provenance
-              uses: actions/attest-build-provenance@v4
+              if: github.event.repository.private == false
+              uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
               with:
                   subject-path: |
                       build/main.js
-                      build/manifest.json
                       build/styles.css
+                      build/manifest.json
