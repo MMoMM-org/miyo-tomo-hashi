@@ -19,7 +19,7 @@
 
 import type { PluginManifest, SettingDefinitionItem, SettingDefinitionList } from "obsidian";
 
-import { DEFAULT_COMPONENT, DEFAULT_SETTINGS } from "../types/index";
+import { DEFAULT_COMPONENT } from "../types/index";
 import type { SettingsLists } from "./lists";
 import type { SettingsRows } from "./rows";
 import { type EditableKey, validatePort, validateVaultPath } from "./settingValues";
@@ -146,7 +146,6 @@ function instructionExecutor(): Item {
 				control: {
 					type: "folder",
 					key: "hooksDir",
-					placeholder: DEFAULT_SETTINGS.hooksDir,
 					validate: validateVaultPath,
 				},
 			},

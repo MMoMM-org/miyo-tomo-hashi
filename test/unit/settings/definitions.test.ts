@@ -248,6 +248,7 @@ describe("buildSettingDefinitions", () => {
 	it("path folders validate with validateVaultPath, template folder does not", () => {
 		expect(controlOf("Tomo inbox folder").validate).toBe(validateVaultPath);
 		expect(controlOf("Hooks directory").validate).toBe(validateVaultPath);
+		expect(controlOf("Hooks directory")).not.toHaveProperty("placeholder");
 		expect(controlOf("Template folder").validate).toBeUndefined();
 	});
 
