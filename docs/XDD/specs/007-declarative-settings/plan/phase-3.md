@@ -48,7 +48,7 @@ Assembles the definition tree, swaps the imperative tab for the declarative adap
      - `getSettingDefinitions` does no I/O (deps are pure fakes; no vault calls)
      - key typing: definitions typed `SettingDefinitionItem<EditableKey>` so a mistyped key fails tsc
   3. Implement: `src/settings/definitions.ts`
-  4. Validate: scoped tests; build; lint; manually review every declarative `name`/`heading` for sentence case (the lint rule does not check them)
+  4. Validate: scoped tests; build; lint; check the `hashi-text-prompt-*` classes from T1.4 (style in T3.3 or drop if unused); manually review every declarative `name`/`heading` for sentence case (the lint rule does not check them)
   5. Success: the full layout contract is encoded and tested as data `[ref: SDD/Acceptance Criteria/Layout and search]`
 
 - [ ] **T3.2 Declarative `SettingsTab` cut-over** `[activity: frontend-ui]`
@@ -63,7 +63,7 @@ Assembles the definition tree, swaps the imperative tab for the declarative adap
      - the class has no `display()`/`hide()` override; constructor signature unchanged (`main.test.ts` still passes)
      - `token-persistence.test.ts` drives port + enable through `SettingsTab.setControlValue` (it never tested regenerate) and imports `SettingsPersistence` from `settingValues.ts`; token still survives
   3. Implement:
-     - rewrite `src/settings/SettingsTab.ts` as the thin adapter; delete `display()`, `hide()`, handler factories, `bindPortInput`, test seams
+     - rewrite `src/settings/SettingsTab.ts` as the thin adapter; remove its duplicate `SettingsPersistence` (canonical copy lives in `settingValues.ts` since T1.2); delete `display()`, `hide()`, handler factories, `bindPortInput`, test seams
      - `src/main.ts`: `registerHashiIcon()` before `addSettingTab`
      - delete `src/settings/FolderSuggest.ts`; update comments citing it in `LocationPicker.ts`, `FuzzyFieldPicker.ts`, `test/unit/ui/suggestions-view/pickers/LocationPicker.test.ts:3`, `test/__mocks__/obsidian.ts` (~:195, :361, :597; drop the `AbstractInputSuggest` mock if unused); reword the `display()` comment at `src/ide-bridge/IdeBridge.ts:240`
      - tests: rewrite `test/unit/ui/settings/SettingsTab.test.ts` for the adapter; move the InstancePickerModal block unchanged into `test/unit/ui/settings/InstancePickerModal.test.ts`; delete `SettingsTab.folderSuggest.test.ts` and `FolderSuggest.test.ts`; update `token-persistence.test.ts`; drop `display()` from the mock if nothing uses it

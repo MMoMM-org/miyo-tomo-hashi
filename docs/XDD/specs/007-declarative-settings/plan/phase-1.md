@@ -1,6 +1,6 @@
 ---
 title: "Phase 1: Pure foundations"
-status: pending
+status: completed
 version: "1.0"
 phase: 1
 ---
@@ -32,7 +32,7 @@ phase: 1
 
 Establishes the pure, DOM-free building blocks and the test harness the rest of the migration composes.
 
-- [ ] **T1.1 Declarative tab surface in the Obsidian mock** `[activity: test-infrastructure]`
+- [x] **T1.1 Declarative tab surface in the Obsidian mock** `[activity: test-infrastructure]`
 
   1. Prime: `PluginSettingTab` / `SettingTab` members in `node_modules/obsidian/obsidian.d.ts` (getSettingDefinitions, getControlValue, setControlValue, update, refreshDomState, icon); current mock `test/__mocks__/obsidian.ts:444` `[ref: SDD/Architecture Decisions; ADR-9]`
   2. Test: a mock tab exposes `icon`, `update` and `refreshDomState` as spies; default `getControlValue(key)` reads `plugin.settings[key]`; default `setControlValue` writes it; `addIcon` is exported as a spy; existing suites still pass (the old tab's `display()` stays in the mock until T3.2)
@@ -40,7 +40,7 @@ Establishes the pure, DOM-free building blocks and the test harness the rest of 
   4. Validate: `npm test` green; `npm run build` green
   5. Success: later phases can construct a tab and assert on `getSettingDefinitions()` without rendering `[ref: SDD/Architecture Decisions; ADR-9]`
 
-- [ ] **T1.2 Setting value rules (`settingValues.ts`)** `[activity: domain-modeling]` `[parallel: true]`
+- [x] **T1.2 Setting value rules (`settingValues.ts`)** `[activity: domain-modeling]` `[parallel: true]`
 
   1. Prime: `isUnsafeVaultRelative`, `dropdownAllowed`, trim rules, port rule in `src/settings/SettingsTab.ts`; `PluginSettings`/`DEFAULT_SETTINGS` in `src/types/index.ts` `[ref: SDD/Interface Specifications/Application Data Models]`
   2. Test (RED):
@@ -51,7 +51,7 @@ Establishes the pure, DOM-free building blocks and the test harness the rest of 
   4. Validate: scoped tests, then `npm run build`; lint clean
   5. Success: every accept and reject path of today's handlers has a test (Constitution L1 Testing) `[ref: SDD/Acceptance Criteria/Values]`
 
-- [ ] **T1.3 橋 sidebar icon (`hashiIcon.ts`)** `[activity: frontend-ui]` `[parallel: true]` — depends on T1.1 (`addIcon` mock export); parallel with T1.2/T1.4
+- [x] **T1.3 橋 sidebar icon (`hashiIcon.ts`)** `[activity: frontend-ui]` `[parallel: true]` — depends on T1.1 (`addIcon` mock export); parallel with T1.2/T1.4
 
   1. Prime: `addIcon` contract (inner SVG in a 0–100 viewBox, `currentColor`) in `obsidian.d.ts`; ADR-7 `[ref: SDD/Architecture Decisions; ADR-7]`
   2. Test (RED): `HASHI_ICON_SVG` is a non-empty `<path>`-only fragment using `fill="currentColor"` (or no hard-coded colour), contains no `<text>`, no `<script>`, no external reference; `registerHashiIcon(spy)` calls the spy once with `HASHI_ICON_ID` and the SVG `[ref: PRD/F2 AC1]`
@@ -62,7 +62,7 @@ Establishes the pure, DOM-free building blocks and the test harness the rest of 
   4. Validate: tests green; build; visual check of the SVG in the QA vault happens in T4.2
   5. Success: a self-contained, single-colour 橋 glyph that renders without any installed CJK font `[ref: PRD/F2 AC1]`
 
-- [ ] **T1.4 Text prompt modal (`TextPromptModal.ts`)** `[activity: frontend-ui]` `[parallel: true]`
+- [x] **T1.4 Text prompt modal (`TextPromptModal.ts`)** `[activity: frontend-ui]` `[parallel: true]`
 
   1. Prime: `ConfirmModal.ts` (modal idiom), `reference_obsidian_mock_cls_array_form` (use `cls: [...]`), `src/CLAUDE.md` (no `registerDomEvent` on Modal) `[ref: SDD/Architecture Decisions; ADR-6]`
   2. Test (RED): opens with title, placeholder and a single text input; Enter or the Add button submits the trimmed value to `onSubmit` and closes; an empty/whitespace value or a value the caller's `isDuplicate` reports shows an inline hint and does not submit; Escape/close submits nothing `[ref: PRD/F7 AC4]`
@@ -70,6 +70,6 @@ Establishes the pure, DOM-free building blocks and the test harness the rest of 
   4. Validate: tests green; build; lint
   5. Success: tag prefixes can be entered with the same rules the list enforces `[ref: PRD/F7 AC4]`
 
-- [ ] **T1.5 Phase validation** `[activity: validate]`
+- [x] **T1.5 Phase validation** `[activity: validate]`
 
   - `npm test`, `npm run build`, `npm run lint` all green. Old settings tab still renders unchanged (no production wiring changed). Every new file has a why-comment header.

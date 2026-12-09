@@ -288,7 +288,7 @@ graph LR
 | `definitions.ts` | Pure layout: builds the definition tree (header row, four groups, item order, names, descriptions, aliases, control types, `validate`/`disabled` hookups) from injected collaborators. No DOM. |
 | `rows.ts` | The four `render` rows that need DOM or live state: brand header, connection, IDE status, auth token. Each owns its subscriptions/timers and returns cleanup. |
 | `lists.ts` | The two `list` groups: entries from settings, add (picker / prompt), delete, reorder; each mutation saves and calls `update()`. |
-| `TextPromptModal` | Single-line text entry modal for adding a tag prefix (submit/cancel). |
+| `TextPromptModal` | Single-line text entry modal for adding a tag prefix (submit button + Cancel button; Escape/close also cancel). |
 | `hashiIcon.ts` | The 橋 glyph SVG and its icon id; registration helper called from `onload`. |
 
 Responsibility matrix (PRD feature → owning component): F1 header → `rows.ts` (placement by `definitions.ts`); F2 icon → `hashiIcon.ts`; F3 layout → `definitions.ts`; F4 values/defaults/checks → `settingValues.ts` (wired by `SettingsTab`); F5 live controls → `rows.ts` (Enable side effect: `SettingsTab` after-write hook); F6 search/aliases → `definitions.ts`; F7 lists → `lists.ts`; F8 min version → build config (manifest/package); F9 docs → `docs/`; F10 reorder → `lists.ts`.
@@ -301,6 +301,8 @@ Responsibility matrix (PRD feature → owning component): F1 header → `rows.ts
 ├── manifest.json                          # MODIFY: minAppVersion 1.7.2 → 1.14.4
 ├── package.json                           # MODIFY: peerDependency obsidian ">=1.5.0" → ">=1.14.4" (stays a peer; lockfile already resolves 1.14.4)
 ├── eslint.config.mts                      # MODIFY: drop the prefer-setting-definitions "off" override
+├── THIRD_PARTY_NOTICES.md                 # NEW: Noto Sans JP copyright + full SIL OFL 1.1 text for the 橋 glyph (ADR-7)
+├── README.md                              # MODIFY: License section links THIRD_PARTY_NOTICES.md; minimum Obsidian 1.14.4 (T4.1)
 ├── styles.css                             # MODIFY: header styles scoped to the header render row; remove hashi-settings-connection padding rule
 ├── src/
 │   ├── main.ts                            # MODIFY: registerHashiIcon() before addSettingTab
@@ -433,7 +435,7 @@ function buildSettingsLists(deps: ListDeps): SettingsLists;
 
 // hashiIcon.ts
 const HASHI_ICON_ID = "miyo-tomo-hashi";
-const HASHI_ICON_SVG: string;        // inner SVG for a 0 0 100 100 viewBox, fill="currentColor"
+const HASHI_ICON_SVG: string;        // inner SVG for a 0 0 100 100 viewBox, fill="currentColor" stroke="none" (Obsidian strokes .svg-icon)
 function registerHashiIcon(add: (id: string, svg: string) => void = addIcon): void;
 ```
 
@@ -783,7 +785,7 @@ n/a.
 
 - [x] **ADR-7 Sidebar icon: 橋 as a vector path outline from an OFL-licensed font, registered via `addIcon`**
   - Choice: extract the 橋 glyph outline once from Noto Sans JP (SIL OFL 1.1) into path data in `hashiIcon.ts` (0–100 viewBox, `fill="currentColor"`); `registerHashiIcon()` in `onload` before `addSettingTab`; `this.icon = HASHI_ICON_ID` in the tab constructor.
-  - Rationale: renders identically on every OS and theme (PRD F2); OFL permits embedding glyph outlines in software; attribution noted in the file header.
+  - Rationale: renders identically on every OS and theme (PRD F2); OFL permits embedding glyph outlines in software; attribution in the file header and in `THIRD_PARTY_NOTICES.md` (copyright line from the font's name table + full OFL 1.1 text; no Reserved Font Name). Owner decision 2026-12-09: the repo notice is sufficient — the minified `main.js` carries no separate legal comment.
   - Alternative rejected: an SVG `<text>橋</text>` element — depends on an installed CJK font (missing on some Linux setups) and renders inconsistently.
   - User confirmed: 2026-12-09
 
