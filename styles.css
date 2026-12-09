@@ -1,29 +1,3 @@
-/* Plugin styles — rename selectors to match your plugin ID */
-
-.my-plugin-settings .setting-item-description {
-	color: var(--text-muted);
-	font-size: var(--font-small);
-}
-
-/* --- Tomo chat connection block ---
- *
- * The connection block is a plain <div> rendered outside Obsidian's
- * Setting row structure. The rules below align it with the Setting rows
- * (task d: matching left inset) and add a little breathing room between
- * the status line and the button (task c: one-line gap).
- *
- * Obsidian's `.setting-item` uses 16px left padding; we mirror that value
- * so the text/button left edge lands on the same column.
- */
-
-.hashi-settings-connection {
-	padding-left: 16px;
-}
-
-.hashi-settings-status {
-	margin-bottom: 1em;
-}
-
 /* --- Tomo context — auth token row ---
  *
  * Shifts the Copy + Regenerate button group a little left of Obsidian's
@@ -37,11 +11,20 @@
 
 /* --- Manifest-driven settings header (HeaderSection) ---
  *
- * Two-column flex strip rendered above the rest of the settings UI.
- * Mirrors the unified MiYo Obsidian-plugin settings header style — see
- * miyo-kado for the canonical reference and `_inbox/from-kado/
+ * Two-column flex strip at the top of the settings tab. Mirrors the unified
+ * MiYo Obsidian-plugin settings header style — see miyo-kado for the
+ * canonical reference and `_inbox/from-kado/
  * 2026-05-08_kado-to-hashi_unified-obsidian-settings-header.md` for the
  * shared specification.
+ *
+ * Spec 007: the header is a declarative render row. HeaderSection renders
+ * straight into the row's `settingEl` (a `.setting-item` tagged
+ * `hashi-settings-header` by the render callback), beside the row's own
+ * info area and an empty control area. Both are hidden here: the info area
+ * would repeat the required row name (the `hidden` attribute alone loses to
+ * any explicit `display` a theme sets on `.setting-item-info`), and the empty
+ * control area would otherwise reserve space next to the hanko. Every
+ * header rule is scoped under the row class.
  *
  * Structural rules only — every colour comes from Obsidian theme tokens
  * so light and dark themes render correctly without overrides.
@@ -55,12 +38,17 @@
 	margin-bottom: 8px;
 }
 
-.hashi-header-text {
+.hashi-settings-header > .setting-item-info,
+.hashi-settings-header > .setting-item-control {
+	display: none;
+}
+
+.hashi-settings-header .hashi-header-text {
 	flex: 1 1 auto;
 	min-width: 0;
 }
 
-.hashi-header-identity {
+.hashi-settings-header .hashi-header-identity {
 	font-size: var(--font-small);
 	color: var(--text-muted);
 	display: flex;
@@ -69,31 +57,54 @@
 	gap: 0 6px;
 }
 
-.hashi-header-identity a {
+.hashi-settings-header .hashi-header-identity a {
 	color: var(--text-accent);
 }
 
-.hashi-plugin-name {
+.hashi-settings-header .hashi-plugin-name {
 	font-weight: var(--font-semibold);
 	color: var(--text-normal);
 }
 
-.hashi-header-sep {
+.hashi-settings-header .hashi-header-sep {
 	color: var(--text-faint);
 }
 
-.hashi-tagline {
+.hashi-settings-header .hashi-tagline {
 	margin: 4px 0 0 0;
 	font-size: var(--font-small);
 	color: var(--text-muted);
 }
 
-.hashi-header-hanko {
+.hashi-settings-header .hashi-header-hanko {
 	flex: 0 0 auto;
 	display: block;
 	margin-left: auto;
 	width: 72px;
 	height: 72px;
+}
+
+/* --- Text prompt modal (TextPromptModal) ---
+ *
+ * Single-line prompt behind the tag-filter lists' "add" action: a
+ * full-width input, a warning hint below it, and a right-aligned button
+ * row laid out like Obsidian's own `modal-button-container`.
+ */
+
+.hashi-text-prompt-input {
+	width: 100%;
+}
+
+.hashi-text-prompt-hint {
+	margin: var(--size-4-2) 0 0;
+	font-size: var(--font-small);
+}
+
+.hashi-text-prompt-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-4);
 }
 
 /* --- Status-bar 友 kanji connection indicator --- */
