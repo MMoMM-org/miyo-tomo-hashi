@@ -11,6 +11,7 @@ import { describe, it, expect } from "vitest";
 
 import {
 	applySettingValue,
+	type EditableKey,
 	validatePort,
 	validateVaultPath,
 } from "../../../src/settings/settingValues";
@@ -176,4 +177,32 @@ describe("applySettingValue", () => {
 			expect(s.ideBridgePort).toBe(30000);
 		},
 	);
+});
+
+describe("EditableKey", () => {
+	// Record<EditableKey, ...> makes tsc fail when a key is added or removed
+	// without a sample here; the loop proves applySettingValue handles each one.
+	const VALID_SAMPLES: Record<EditableKey, unknown> = {
+		containerComponent: "tomo",
+		ideBridgeEnabled: true,
+		ideBridgePort: 40000,
+		tomoInboxFolder: "Inbox",
+		executionMode: "silent",
+		runLogRetention: "only-after-failed",
+		cleanupAfterFullApply: true,
+		hooksDir: "hooks",
+		hooksPolicy: "disabled",
+		debugLogging: true,
+		suggestionsTemplateFolder: "Templates",
+	};
+
+	it("has 11 editable keys", () => {
+		expect(Object.keys(VALID_SAMPLES)).toHaveLength(11);
+	});
+
+	it.each(Object.entries(VALID_SAMPLES))("applySettingValue accepts a valid %s", (key, value) => {
+		const settings = freshSettings();
+		expect(applySettingValue(settings, key, value)).toEqual({ ok: true });
+		expect((settings as unknown as Record<string, unknown>)[key]).toBe(value);
+	});
 });

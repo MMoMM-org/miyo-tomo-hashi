@@ -20,17 +20,6 @@ export interface SettingsPersistence {
 	saveSettings(): Promise<void>;
 }
 
-/**
- * Keys the settings tab may write. Everything else in PluginSettings is
- * owned elsewhere (connection layer, chat view, one-shot flags); the two
- * list keys are written by the list editors directly, not through controls.
- */
-export type EditableKey =
-	| "containerComponent" | "ideBridgeEnabled" | "ideBridgePort"
-	| "tomoInboxFolder" | "executionMode" | "runLogRetention"
-	| "cleanupAfterFullApply" | "hooksDir" | "hooksPolicy" | "debugLogging"
-	| "suggestionsTemplateFolder";
-
 /** Returns a user-facing message to reject the value, `undefined` to accept. */
 export type Validator<V> = (value: V) => string | undefined;
 
@@ -77,7 +66,6 @@ const trimmed = (v: string): string => v.trim();
 
 type StringKey = "containerComponent" | "tomoInboxFolder" | "hooksDir" | "suggestionsTemplateFolder";
 type EnumKey = "executionMode" | "runLogRetention" | "hooksPolicy";
-type BooleanKey = "ideBridgeEnabled" | "cleanupAfterFullApply" | "debugLogging";
 
 const STRING_RULES: Record<StringKey, { normalize?: (v: string) => string; validate?: Validator<string> }> = {
 	containerComponent: { normalize: trimmed },
@@ -92,7 +80,17 @@ const ENUM_ALLOWED: { [K in EnumKey]: readonly PluginSettings[K][] } = {
 	hooksPolicy: ["enabled", "disabled", "ask"],
 };
 
-const BOOLEAN_KEYS: readonly BooleanKey[] = ["ideBridgeEnabled", "cleanupAfterFullApply", "debugLogging"];
+const BOOLEAN_KEYS = ["ideBridgeEnabled", "cleanupAfterFullApply", "debugLogging"] as const;
+type BooleanKey = (typeof BOOLEAN_KEYS)[number];
+
+/**
+ * Keys the settings tab may write — derived from the rule tables below, so a
+ * key cannot be editable without a rule (or have a rule without being
+ * editable). Everything else in PluginSettings is owned elsewhere (connection
+ * layer, chat view, one-shot flags); the two list keys are written by the list
+ * editors directly, not through controls.
+ */
+export type EditableKey = StringKey | EnumKey | BooleanKey | "ideBridgePort";
 
 function isStringKey(key: string): key is StringKey {
 	return Object.prototype.hasOwnProperty.call(STRING_RULES, key);

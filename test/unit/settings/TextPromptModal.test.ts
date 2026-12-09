@@ -147,6 +147,20 @@ describe("TextPromptModal", () => {
 		expect(h.onSubmit).not.toHaveBeenCalled();
 	});
 
+	it("Cancel button closes without submitting", () => {
+		const h = openPrompt();
+		typeValue(h.input(), "project/");
+		const cancel = Array.from(h.modal.contentEl.querySelectorAll("button")).find(
+			(b) => b.textContent === "Cancel",
+		);
+		if (cancel === undefined) throw new Error("Cancel button not rendered");
+
+		cancel.click();
+
+		expect(h.onSubmit).not.toHaveBeenCalled();
+		expect(h.modal.close).toHaveBeenCalledTimes(1);
+	});
+
 	it("onClose removes listeners / empties content", () => {
 		const h = openPrompt();
 		const input = h.input();

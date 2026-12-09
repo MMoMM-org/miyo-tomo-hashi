@@ -5,7 +5,7 @@
  * The declarative settings `list` group delegates "add item" here so a typed
  * entry obeys the same rules the list enforces: the value is trimmed, an empty
  * or duplicate value is refused with an inline hint, and only a valid value
- * reaches `onSubmit`. Closing the modal (Escape, close button) submits nothing.
+ * reaches `onSubmit`. Cancel, Escape and the close button submit nothing.
  *
  * Modal does not extend Component, so `registerDomEvent` is unavailable;
  * listeners are bound to an AbortController and released in `onClose`.
@@ -60,6 +60,7 @@ export class TextPromptModal extends Modal {
 			text: this.options.submitLabel,
 			cls: ["mod-cta"],
 		});
+		const cancelButton = buttonRow.createEl("button", { text: "Cancel" });
 
 		const showHint = (text: string): void => {
 			hint.setText(text);
@@ -97,6 +98,13 @@ export class TextPromptModal extends Modal {
 			{ signal },
 		);
 		submitButton.addEventListener("click", submit, { signal });
+		cancelButton.addEventListener(
+			"click",
+			() => {
+				this.close();
+			},
+			{ signal },
+		);
 
 		input.focus();
 	}
