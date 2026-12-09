@@ -46,7 +46,7 @@
 | 2026-12-09 | T3.3 waiver: dead-CSS removal ahead of T3.2 | Code review flagged that 9bdc114 removes `.hashi-settings-connection` / `.hashi-settings-status` while the legacy tab still uses them (cosmetic regression in intermediate commits only). Accepted: the branch merges as one PR and T3.2 deletes the legacy tab; T3.4 verifies with git grep. Advisory: QA checks the header row for a `.setting-item` border (T4.2) |
 | 2026-12-09 | Phase 3 complete (T3.1–T3.3 + follow-up; commits 9bdc114, 21f65cb, e189dcc, 638ff0b, 7ca35c5) | Declarative-only tab live: SettingsTab 706 → 121 LOC, FolderSuggest removed, minAppVersion 1.14.4, peer obsidian >=1.14.4, eslint override removed; eslint 0 errors / 0 warnings; suite green (168 files / 2895 tests — count down because the old 987-line DOM suite was replaced). T3.1 needed one fix (no new hooksDir placeholder); follow-up added update() in finally after bridge start/stop + literal PRD defaults test |
 | 2026-12-09 | Phase 3 drift: spec updated | Error Handling: rejected values are not logged (validate shows the reason; debug-warn clause dropped); bridge start/stop failure propagates but update() runs in finally. Directory Map lists InstancePickerModal.test.ts and styles-settings-header.test.ts. T4.1: installation.md line is replaced (not added), HeaderSection comment fix, copy source of truth, 3 stale screenshots; T4.2: port-in-use and live-status QA rows |
-| 2026-12-09 | Open owner decision: release marker | Raising minAppVersion to 1.14.4 is user-facing; semantic-release (conventionalcommits) would cut 1.0.0 on a `!`/BREAKING CHANGE marker. 638ff0b carries none; decide at squash-merge via the PR title |
+| 2026-12-09 | Release marker: minor, no `!` (owner decision) | Raising minAppVersion to 1.14.4 ships as the next minor (0.34.0): Obsidian withholds the update from older apps; README/installation state the minimum. PR/squash title uses `feat(settings): …` without `!` |
 
 ## Context
 
@@ -66,3 +66,5 @@ References: Obsidian developer docs "Settings" and "Migrate to declarative setti
 
 ---
 *This file is managed by the xdd-meta skill.*
+| 2026-12-09 | QA approach: automated temporary-Obsidian harness (owner decision) | Instead of a manual 93-row walk, adopt the approach of sibling plugins (obsidian-manabi, storyforge): temporary Obsidian instance, seeded vault, automated UI tests + screenshots where possible; manual-qa-checklist.md stays the row inventory the harness covers. Research in progress |
+| 2026-12-09 | 007 T4.2/T4.3 gated on spec 008 (owner decision) | The 93-row manual-qa-checklist.md becomes the coverage inventory for spec 008 (Obsidian live harness ported from obsidian-manabi / obsidian-story-forge: temporary profile + vault, CDP-driven, macOS host only, skips in container/CI). Spec 008 is built on a branch from feat/declarative-settings; the 007 PR merges once the 008 host run of the 007 suites is green |

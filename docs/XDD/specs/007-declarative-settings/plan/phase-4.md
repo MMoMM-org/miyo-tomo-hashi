@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Documentation and release validation"
-status: pending
+status: in_progress
 version: "1.0"
 phase: 4
 ---
@@ -29,7 +29,7 @@ phase: 4
 
 Brings the user docs in line with the new tab and proves the release in real Obsidian.
 
-- [ ] **T4.1 User documentation** `[activity: documentation]` `[parallel: true]`
+- [x] **T4.1 User documentation** `[activity: documentation]` `[parallel: true]`
 
   1. Prime: `docs/configuration.md`, `docs/suggestions-editor.md:177-188`, README feature/quick-start sections, `docs/installation.md`; the definitions from T3.1 as the source of truth `[ref: PRD/F9 AC1, AC2]`
   2. Test: reader check against the tab — every group, setting name, default and alias-worthy term in the docs exists in `definitions.ts`; `rg -n "1\.7\.2|three (component )?sections|Hooks policy|one per line" docs README.md` returns no stale hits
@@ -44,6 +44,8 @@ Brings the user docs in line with the new tab and proves the release in real Obs
   5. Success: docs match the tab `[ref: PRD/F9 AC1, AC2]`
 
 - [ ] **T4.2 Release validation (automated + QA vault)** `[activity: validate]`
+
+  > 2026-12-09 owner decision: the manual walk is replaced by the spec 008 Obsidian live harness (temporary instance, seeded vault, automated checks + screenshots, macOS host). `manual-qa-checklist.md` is the row inventory 008 must cover; rows the harness cannot automate stay manual.
 
   1. Prime: PRD Success Metrics; `test/Hashi/SETUP.md`; `feedback_retest_oneshot_flag_reset` / `feedback_hashi_has_full_obsidian_access_measure_it` memories
   2. Test — automated: `npm test`, `npm run build`, `npm run lint` green; zero `obsidianmd/settings-tab/*` warnings
