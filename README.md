@@ -84,6 +84,7 @@ Cut down on the busywork — with the peace of mind that Hashi does only what yo
 - **Optional hooks** — `.cjs` files in your vault, full plugin privilege, with an ask-mode disclosure modal
 - **Schema validation** — vendored Tomo schema, ajv-compiled at module load
 - **17 action kinds** — create_moc, move_note, move_asset, link_to_moc, insert_under_marker, replace_section, replace_between_markers, add_relationship, edit_note_text, edit_frontmatter, remove_up_link, resolve_dead_link, update_tracker, update_log_entry, update_log_link, delete_source, skip
+- **Tomo documents read right** — in notes Tomo marks with `cssclasses: [miyo-tomo-doc]` (suggestions, MOC proposal, instruction set, review document, garden audit) a checked box means "accepted", so Hashi turns off the strike-through and muted colour there; no CSS snippet needed, other notes unchanged
 - **Instruction Fixer** — a repair bench for actions that failed or were skipped: fix the mechanical detail (a wrong anchor, a moved target) and re-run, without a full Tomo regeneration. Anchors and markers are picked straight out of the target note, so every offered value is one the executor can resolve. Fail-closed — only opens for editing what a trusted run outcome says actually failed
 
 ## Documentation
