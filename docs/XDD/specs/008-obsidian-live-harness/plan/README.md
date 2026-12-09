@@ -122,6 +122,8 @@ npm run docs:screenshots      # NEW — regenerate assets/*.png (host only)
 npm run obsidian:open         # NEW — open a temporary seeded instance (host only)
 ```
 
+**Static gates**: `npm run lint` covers `src/` only; `npm run build` (tsc over `test/**`) is the static gate for harness code. Harness unit tests use `// @vitest-environment node` (jsdom only for in-page snippet tests).
+
 **Environment note**: implementation happens in the Docker container, which has no Obsidian. Every task's automated validation is `npm run build` + `npm test` (+ `npm run test:obsidian` exiting 0 with a skip). Live behaviour is proven only by the owner's host run (T5.2).
 
 ---
@@ -158,23 +160,24 @@ Each phase is defined in a separate file. Tasks follow red-green-refactor: **Pri
 
 | PRD AC | Task(s) |
 |---|---|
-| F1 AC1 (owner profile untouched) | T1.6 (isolation), T2.1, T2.4 |
-| F1 AC2 (seeded vault, plugin enabled) | T1.3, T2.1, T2.4 |
-| F1 AC3 (cleanup incl. Ctrl-C) | T1.2 (emergency/cleanups), T2.1 |
+| F1 AC1 (owner profile untouched) | T1.6 (isolation), T2.3, T2.4 |
+| F1 AC2 (seeded vault, plugin enabled) | T1.3, T2.3, T2.4 |
+| F1 AC3 (cleanup incl. Ctrl-C) | T1.2 (emergency/cleanups), T2.3 |
 | F1 AC4 (no Docker, no writes outside) | T1.3 (seed), T2.4 |
 | F2 AC1 (skip with reason, exit 0) | T1.1 |
 | F2 AC2 (excluded from npm test/CI) | T1.1 |
-| F2 AC3 (version gate) | T1.1 (version), T2.1 |
+| F2 AC3 (version gate) | T1.1 (version), T2.3 |
 | F3 AC1 (89 rows, row ids) | T1.4, T3.1–T3.6, T3.7 |
 | F3 AC2 (stand-ins) | T1.5, T3.4 |
 | F3 AC3 (summary incl. manual rows) | T1.4 |
-| F3 AC4 (console errors per check) | T1.6, T2.1, T2.4 |
+| F3 AC4 (console errors per check) | T1.6, T2.3, T2.4 |
 | F4 AC1 (failure screenshot + console) | T1.6, T2.3 |
 | F4 AC2 (run log, gitignored) | T1.1, T1.4 |
-| F5 AC1–AC3 (review shots) | T2.3, T3.1, T3.4, T3.6 |
+| F5 AC1–AC3 (review shots) | T2.2, T3.1, T3.4, T3.6 |
 | F6 AC1–AC5 (docs shots) | T4.2, T4.3 |
 | F7 AC1–AC3 (coexistence) | T1.5, T3.2, T3.4 |
 | F8 AC1 (guide) | T5.1 |
 | F8 AC2 (Automated-by column) | T3.7 |
-| F9 AC1–AC2 (version pin) | T1.1, T4.1 |
+| F9 AC1 (pinned version used + reported) | T4.1, T2.3 |
+| F9 AC2 (ignored asar → abort) | T1.1, T2.3 |
 | F10 AC1–AC2 (open command) | T4.4 |

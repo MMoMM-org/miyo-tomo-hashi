@@ -16,7 +16,7 @@
 |----------|--------|-------|
 | requirements.md | completed | 10 features (8 Must, 2 Should), 30 ACs |
 | solution.md | completed | 11 ADRs confirmed |
-| plan/ | completed | 5 phases, 28 tasks (14 parallel); T5.2 is the owner's host run |
+| plan/ | completed | 5 phases, 28 tasks (7 parallel); T5.2 is the owner's host run |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
 
@@ -39,6 +39,7 @@
 | 2026-12-09 | Decomposition tier: Incremental (classifier: Incremental; owner confirmed) | 10 features (8 Must), 30 ACs, ~20 new components, 11 ADRs |
 | 2026-12-09 | Model tier: hard (classifier: frontier; owner override) | Classifier signals novel_pattern=true (cross-window console capture, per-row summary), high_risks=2; owner chose hard — the harness ports a working manabi reference, same Opus-implementer pattern as spec 007 |
 | 2026-12-09 | Plan written: 5 phases | P1 foundation (container-testable), P2 launch/driving, P3 007 suites (89 rows over 8 files + coverage gate), P4 docs shots/version pin/open, P5 guide + owner host run |
+| 2026-12-09 | Plan validated (2 reviewers: 3 FAIL, 15 WARN — all applied) | 橋 strip = executor indicator (idle/running/error), not the IDE bridge; pure modules launchArgs/docShotsPlan/openArgs so unit tests never import the harness; node-env docblock + window shim for WsServer; bridge stand-in via raw node:net upgrade; phase 2 reordered (page → driver → harness); phase 3 suites sequential (shared driver/page helpers); ignored-asar detection moved to the version gate; SDD gotchas extended |
 
 ## Context
 
