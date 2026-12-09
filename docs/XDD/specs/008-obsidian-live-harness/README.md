@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | **Created** | 2026-12-09 |
-| **Current Phase** | SDD |
+| **Current Phase** | PLAN |
 | **Decomposition tier** | {{DECOMPOSITION_TIER}} |
 | **Model tier** | {{MODEL_TIER}} |
 | **Last Updated** | 2026-12-09 |
@@ -15,7 +15,7 @@
 | Document | Status | Notes |
 |----------|--------|-------|
 | requirements.md | completed | 10 features (8 Must, 2 Should), 30 ACs |
-| solution.md | pending | |
+| solution.md | completed | 11 ADRs confirmed |
 | plan/ | pending | |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
@@ -33,6 +33,9 @@
 | 2026-12-09 | Docker-dependent rows stay manual (owner) | 007 rows 6.3–6.5 (attach, disconnect, container stop) need a real daemon + Tomo container; Docker socket is hard-coded (no fake seam). Harness stays Docker-free; these 3 rows + 10.2 (Obsidian installer behaviour) form a short manual list |
 | 2026-12-09 | Docs screenshots: everything producible without Docker (owner) | Committed to assets/: the 3 stale settings shots + missing settings-connection, status-bar-tomo, status-bar-tomo-popover, status-bar-bridge, hook-disclosure, file-menu-execute, executor-progress, executor-summary, run-log (~12). Docker-only images (instance picker populated, session view) stay manual |
 | 2026-12-09 | PRD approved | Owner approval; 10 features, 30 ACs |
+| 2026-12-09 | Status-bar images: 友 states staged via CSS, 橋 states real (owner) | 友 connected/reconnecting need Docker; owner accepts a staged strip with a caption saying so |
+| 2026-12-09 | Docs shots byte-stable via frozen clock in executor/run-log scenes (owner) | Summary duration and run-log timestamps otherwise change every run |
+| 2026-12-09 | SDD approved — ADR-1..11 confirmed | Port of the manabi CDP harness into test/obsidian-live/ (jiti runner, vitest-4 one fork, launch per file, TS seeds, row traceability + static coverage gate, console capture + failure evidence, coexistence/isolation fingerprint, docs pipeline, asar pin + open command, discovery self-test). Also: 007 checklist row 4.2 corrected (Container component default is "tomo") |
 
 ## Context
 
