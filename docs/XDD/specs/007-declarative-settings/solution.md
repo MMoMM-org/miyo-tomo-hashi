@@ -1,0 +1,880 @@
+---
+title: "Declarative settings tab (Kokoro ADR-032)"
+status: approved
+version: "1.0"
+---
+
+# Solution Design Document
+
+## Validation Checklist
+
+### CRITICAL GATES (Must Pass)
+
+- [x] All required sections are complete
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Architecture pattern is clearly stated with rationale
+- [x] **All architecture decisions confirmed by user**
+- [x] Every interface has specification
+
+### QUALITY CHECKS (Should Pass)
+
+- [x] All context sources are listed with relevance ratings
+- [x] Project commands are discovered from actual project files
+- [x] Constraints → Strategy → Design → Implementation path is logical
+- [x] Every component in diagram has directory mapping
+- [x] Error handling covers all error types
+- [x] Quality requirements are specific and measurable
+- [x] Component names consistent across diagrams
+- [x] A developer could implement from this design
+- [x] Implementation examples use actual schema column names (not pseudocode), verified against migration files — n/a (no database); examples use the real `PluginSettings` field names from `src/types/index.ts`
+- [x] Complex queries include traced walkthroughs with example data showing how the logic evaluates
+
+---
+
+## Output Schema
+
+### SDD Status Report
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| specId | string | Yes | Spec identifier (NNN-name format) |
+| architecture | ArchitectureSummary | Yes | Architecture overview |
+| sections | SectionStatus[] | Yes | Status of each SDD section |
+| adrs | ADRStatus[] | Yes | Architecture decision statuses |
+| validationPassed | number | Yes | Validation items passed |
+| validationPending | number | Yes | Validation items pending |
+| nextSteps | string[] | Yes | Recommended next actions |
+
+### ArchitectureSummary
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| pattern | string | Yes | Selected architecture pattern |
+| keyComponents | string[] | Yes | Main system components |
+| externalIntegrations | string[] | No | External services integrated |
+
+### SectionStatus
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| name | string | Yes | Section name |
+| status | enum: `COMPLETE`, `NEEDS_DECISION`, `IN_PROGRESS`, `PENDING` | Yes | Current state |
+| detail | string | No | What decision is needed or what's in progress |
+
+### ADRStatus
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| id | string | Yes | ADR identifier (ADR-1, ADR-2, ...) |
+| name | string | Yes | Decision name |
+| choice | string | Yes | Selected option |
+| confirmed | boolean | Yes | Whether user has confirmed |
+
+---
+
+## Constraints
+
+- **CON-1 Platform API.** Obsidian's declarative settings API (`obsidian.d.ts` 1.14.4, the version in `package-lock.json`) decides row rendering, search indexing and teardown. Setting `name` is plain text; there is no button control; `render` rows must return `void` or a cleanup function.
+- **CON-2 Minimum version.** `minAppVersion` 1.14.4 (PRD Feature 8; 1.13.0 is unusable because `action`/`addItem.action`/`group.search` changed shape in 1.13.1).
+- **CON-3 Kokoro ADR-032** pins the shape: declarative only (no `display()`), brand header as first headingless `render` row with `searchable: false`, `SettingTab.icon` from an own SVG via `addIcon`, groups with sentence-case headings, lists for collections, `aliases`.
+- **CON-4 MiYo Constitution.** No telemetry; vault-path validation keeps accept + reject tests (L1 Testing); files ≲ 300–500 LOC of dense logic (L2); each non-trivial file opens with a why-comment (L2); lint passes with zero errors (L2).
+- **CON-5 Repo rules.** Strict TS with `noUncheckedIndexedAccess`; `obsidian` is mocked in tests (`test/__mocks__/obsidian.ts`); `SettingTab`/`Modal` have no `registerDomEvent` — listeners are cleaned up by hand; desktop only.
+- **CON-6 No behaviour change** beyond what the PRD lists (Won't-have: token storage, sub-pages, new settings/defaults, Template folder guard).
+
+## Implementation Context
+
+### Required Context Sources
+
+#### Documentation Context
+```yaml
+- doc: docs/XDD/specs/007-declarative-settings/requirements.md
+  relevance: CRITICAL
+  why: "PRD — 10 features, 37 acceptance criteria this design must satisfy"
+
+- doc: _inbox/from-kokoro/2026-11-27_kokoro-to-hashi_declarative-settings-adr-032.md
+  relevance: CRITICAL
+  why: "Kokoro ADR-032 target shape (handoff copy; ADR itself lives in Kokoro global/decisions/)"
+
+- doc: docs/configuration.md
+  relevance: HIGH
+  why: "User-facing settings reference — rewritten by this spec (PRD Feature 9)"
+
+- doc: docs/suggestions-editor.md
+  relevance: MEDIUM
+  why: "Documents the three Suggestions editor settings (lines 177-188); list wording changes"
+
+- url: https://raw.githubusercontent.com/obsidianmd/obsidian-developer-docs/main/en/Plugins/Guides/Migrate%20to%20declarative%20settings.md
+  relevance: HIGH
+  why: "Path A migration (declarative only), pitfalls: cheap getSettingDefinitions, render does not save, update() not display()"
+
+- url: https://raw.githubusercontent.com/obsidianmd/obsidian-developer-docs/main/en/Plugins/User%20interface/Settings.md
+  relevance: HIGH
+  why: "Control types, visible/disabled, lists, render cleanup, style guide (sentence case, general first, no 'settings' in headings)"
+
+- url: https://forum.obsidian.md/t/bug-settings-getsettingsdefinition-is-only-called-once/117735
+  relevance: MEDIUM
+  why: "getSettingDefinitions() runs at registration and on update() only — eagerly computed values go stale"
+```
+
+#### Code Context
+```yaml
+- file: src/settings/SettingsTab.ts
+  relevance: CRITICAL
+  why: "Current imperative tab (714 LOC) — every control, handler, guard and side effect being migrated"
+
+- file: src/settings/HeaderSection.ts
+  relevance: HIGH
+  why: "Brand header renderer reused unchanged inside the first render row"
+
+- file: src/settings/FolderSuggest.ts
+  relevance: MEDIUM
+  why: "Replaced by the built-in `folder` control; deleted"
+
+- file: src/settings/InstancePickerModal.ts
+  relevance: MEDIUM
+  why: "Opened by the Connect button in the connection row; unchanged"
+
+- file: src/ui/suggestions-view/pickers/LocationPicker.ts
+  relevance: MEDIUM
+  why: "Folder FuzzySuggestModal reused as the add-entry picker for the Location folders list"
+
+- file: src/ui/ConfirmModal.ts
+  relevance: MEDIUM
+  why: "Regenerate-token confirmation; unchanged"
+
+- file: src/types/index.ts
+  relevance: HIGH
+  why: "PluginSettings (lines 27-158) and DEFAULT_SETTINGS (160-183) — keys and defaults, unchanged"
+
+- file: src/connection/settingsPersistence.ts
+  relevance: HIGH
+  why: "plugin.saveSettings() path (settings_version stamping) that setControlValue must keep using"
+
+- file: src/connection/connectionStore.ts
+  relevance: HIGH
+  why: "Live connection state subscribed by the connection row"
+
+- file: src/ide-bridge/ideBridgeStore.ts
+  relevance: HIGH
+  why: "Live IDE bridge state subscribed by the status row"
+
+- file: src/main.ts
+  relevance: HIGH
+  why: "addSettingTab at :273 — addIcon registration goes before it"
+
+- file: test/__mocks__/obsidian.ts
+  relevance: HIGH
+  why: "PluginSettingTab mock (:444) needs the declarative surface"
+
+- file: test/unit/ui/settings/SettingsTab.test.ts
+  relevance: HIGH
+  why: "987-line DOM-based suite rewritten against the definitions array"
+
+- file: eslint.config.mts
+  relevance: MEDIUM
+  why: ":51 turns obsidianmd/settings-tab/prefer-setting-definitions off — override removed"
+```
+
+#### External APIs (if applicable)
+```yaml
+- service: Obsidian Plugin API (declarative settings)
+  doc: node_modules/obsidian/obsidian.d.ts (1.14.4)
+  relevance: CRITICAL
+  why: "getSettingDefinitions / getControlValue / setControlValue / update / refreshDomState / icon; SettingDefinitionItem union; folder, number, dropdown, toggle, text controls; group, list; render, empty rows"
+```
+
+### Implementation Boundaries
+
+- **Must Preserve:**
+  - Every `PluginSettings` key, type and default (`src/types/index.ts`); no settings migration, `settings_version` stays 3.
+  - Persistence through `plugin.saveSettings()` (keeps `settings_version` stamping).
+  - Validation semantics: vault-path guard for `tomoInboxFolder` / `hooksDir`; port integer in [1024, 65535] and ≠ 23026; dropdown allow-lists; `containerComponent` and `suggestionsTemplateFolder` trimmed.
+  - Side effects: Enable starts/stops the IDE bridge; Regenerate asks for confirmation, regenerates, notifies; Connect opens `InstancePickerModal`; Disconnect calls `connection.disconnect()`.
+  - Setting names, descriptions, dropdown labels and section order (PRD Feature 3/4); exception: descriptions that say "one per line" change for the two lists.
+  - `HeaderSection` output and `HeaderSection.test.ts`.
+  - The status-bar popover's "Go to settings" (`openTabById(manifest.id)`).
+- **Can Modify:** `SettingsTab.ts` (rewritten), the tab's tests, the `PluginSettingTab` mock, header CSS, `eslint.config.mts` override, `manifest.json` minAppVersion, `package.json` `obsidian` range, `docs/configuration.md`, `docs/suggestions-editor.md`, README/installation minimum version.
+- **Must Not Touch:** IDE bridge token storage (`ideBridgeAuthToken` stays in data.json), `IdeBridge` server code, connection layer, executor, suggestions-editor pickers' behaviour, settings keys without a control (`chosenInstanceName`, `zoomLevel`, `permanentDeleteWarningShown`).
+
+### External Interfaces
+
+#### System Context Diagram
+
+```mermaid
+graph TB
+    User[Hashi user] -->|opens Settings, searches| Obsidian[Obsidian settings modal 1.14.4+]
+    Obsidian -->|getSettingDefinitions / getControlValue / setControlValue| Tab[Hashi SettingsTab]
+    Tab -->|saveSettings| Data[(plugin data.json)]
+    Tab -->|subscribe| Stores[connectionStore / ideBridgeStore]
+    Tab -->|start / stop / regenerateToken / getToken| Bridge[IdeBridge]
+    Tab -->|connect / disconnect / picker| Conn[TomoConnection]
+    Tab -->|getAllFolders| Vault[Vault API]
+```
+
+#### Interface Specifications
+
+```yaml
+# Inbound — Obsidian calls the tab
+inbound:
+  - name: "Declarative settings contract"
+    type: In-process (Obsidian plugin API)
+    format: TypeScript method calls
+    authentication: none (in-process)
+    doc: node_modules/obsidian/obsidian.d.ts (PluginSettingTab, SettingDefinitionItem)
+    data_flow: "Obsidian reads the definition tree, renders rows, indexes names/desc/aliases for search, reads values by key, writes changed values by key"
+
+# Outbound — none leave the process. No network, no new ports.
+outbound: []
+
+# Data — unchanged store
+data:
+  - name: "Plugin settings"
+    type: Obsidian plugin data (data.json)
+    connection: plugin.loadData / plugin.saveData via settingsPersistence.ts
+    doc: src/types/index.ts PluginSettings
+    data_flow: "read on load, written on every accepted setting change"
+```
+
+### Cross-Component Boundaries (if applicable)
+
+Single repo, single plugin. No cross-repo contract changes: the MiYo-wide settings shape is Kokoro ADR-032 (already decided); Hashi only implements it. On completion the Kokoro handoff is closed with the release version (no Kokoro document change required by Hashi).
+
+### Project Commands
+
+```bash
+# Discovered from package.json scripts
+Install: npm ci
+Dev:     npm run dev
+Test:    npm test                 # vitest
+Lint:    npm run lint             # eslint src/ manifest.json && stylelint styles.css
+Build:   npm run build            # tsc -noEmit -skipLibCheck && esbuild production
+Deploy to QA vault: HASHI_DEPLOY_VAULT=1 npm run build
+Reset QA vault:     bash test/Hashi/reset-vault.sh
+```
+
+## Solution Strategy
+
+- **Architecture pattern:** *pure definition builder + thin tab adapter.* A pure function turns the current settings and a small set of injected collaborators into the `SettingDefinitionItem[]` tree. The `SettingsTab` class only wires Obsidian's hooks (`getSettingDefinitions`, `getControlValue`, `setControlValue`, `icon`) to that builder, to a pure value-apply function, and to side-effect hooks. Live/custom rows (header, connection, IDE status, auth token) are `render` rows that own their subscriptions and return cleanup functions.
+- **Integration approach:** Replace the imperative tab in place (same class name, same constructor, same `addSettingTab` call). Obsidian ≥ 1.14.4 renders the definitions; `display()` is deleted (ADR-032 Path A).
+- **Justification:** Definitions are plain data + closures, so the 37 PRD criteria become unit tests on the returned array (no DOM rendering of the whole tab), which also replaces the 987-line DOM suite. Routing all writes through one pure apply function keeps today's validation and normalisation in one testable place (the reason for the existing `buildSettingsHandlers` factory, review M19).
+- **Key decisions:** ADR-1 … ADR-9 below.
+
+## Building Block View
+
+### Components
+
+```mermaid
+graph LR
+    Obs[Obsidian settings modal] --> Tab[SettingsTab<br/>adapter]
+    Tab --> Defs[buildSettingDefinitions<br/>definitions.ts]
+    Tab --> Values[applySettingValue + validators<br/>settingValues.ts]
+    Defs --> Values
+    Defs --> Rows[render rows<br/>rows.ts]
+    Defs --> Lists[list groups<br/>lists.ts]
+    Rows --> Header[HeaderSection]
+    Rows --> Picker[InstancePickerModal]
+    Rows --> Confirm[ConfirmModal]
+    Lists --> Loc[LocationPicker]
+    Lists --> Prompt[TextPromptModal]
+    Main[main.ts onload] --> Icon[hashiIcon.ts<br/>addIcon]
+    Main --> Tab
+```
+
+| Component | Single responsibility |
+|---|---|
+| `SettingsTab` (adapter) | Obsidian hook wiring: returns definitions, reads/writes values by key through `plugin.settings` + `saveSettings()`, runs per-key side effects after a write, sets `icon`, exposes `update()` to rows/lists. No markup, no validation logic. |
+| `settingValues.ts` | Pure value rules: the set of editable keys, per-key normalisation (trim), per-key validation (path guard, port range, dropdown allow-list) as reusable validators, and `applySettingValue` which accepts/rejects a write. |
+| `definitions.ts` | Pure layout: builds the definition tree (header row, four groups, item order, names, descriptions, aliases, control types, `validate`/`disabled` hookups) from injected collaborators. No DOM. |
+| `rows.ts` | The four `render` rows that need DOM or live state: brand header, connection, IDE status, auth token. Each owns its subscriptions/timers and returns cleanup. |
+| `lists.ts` | The two `list` groups: entries from settings, add (picker / prompt), delete, reorder; each mutation saves and calls `update()`. |
+| `TextPromptModal` | Single-line text entry modal for adding a tag prefix (submit/cancel). |
+| `hashiIcon.ts` | The 橋 glyph SVG and its icon id; registration helper called from `onload`. |
+
+Responsibility matrix (PRD feature → owning component): F1 header → `rows.ts` (placement by `definitions.ts`); F2 icon → `hashiIcon.ts`; F3 layout → `definitions.ts`; F4 values/defaults/checks → `settingValues.ts` (wired by `SettingsTab`); F5 live controls → `rows.ts` (Enable side effect: `SettingsTab` after-write hook); F6 search/aliases → `definitions.ts`; F7 lists → `lists.ts`; F8 min version → build config (manifest/package); F9 docs → `docs/`; F10 reorder → `lists.ts`.
+
+### Directory Map
+
+**Component**: Hashi plugin (single package)
+```
+.
+├── manifest.json                          # MODIFY: minAppVersion 1.7.2 → 1.14.4
+├── package.json                           # MODIFY: devDependency obsidian ">=1.5.0" → "1.14.4"
+├── eslint.config.mts                      # MODIFY: drop the prefer-setting-definitions "off" override
+├── styles.css                             # MODIFY: header styles scoped to the header render row; remove hashi-settings-connection padding rule
+├── src/
+│   ├── main.ts                            # MODIFY: registerHashiIcon() before addSettingTab
+│   └── settings/
+│       ├── SettingsTab.ts                 # REWRITE: thin declarative adapter (~120 LOC)
+│       ├── definitions.ts                 # NEW: buildSettingDefinitions (pure layout)
+│       ├── settingValues.ts               # NEW: validators + applySettingValue (pure)
+│       ├── rows.ts                        # NEW: header / connection / IDE status / auth token render rows
+│       ├── lists.ts                       # NEW: Location folders + Tag filters list groups
+│       ├── TextPromptModal.ts             # NEW: single-line text prompt modal
+│       ├── hashiIcon.ts                   # NEW: 橋 glyph SVG + registerHashiIcon()
+│       ├── HeaderSection.ts               # UNCHANGED
+│       ├── InstancePickerModal.ts         # UNCHANGED
+│       └── FolderSuggest.ts               # DELETE (superseded by built-in folder control)
+├── test/
+│   ├── __mocks__/obsidian.ts              # MODIFY: declarative PluginSettingTab surface, addIcon spy
+│   └── unit/
+│       ├── settings/settingValues.test.ts         # NEW
+│       ├── settings/definitions.test.ts           # NEW (layout, aliases, search flags, defaults)
+│       ├── settings/rows.test.ts                  # NEW (render rows incl. cleanup)
+│       ├── settings/lists.test.ts                 # NEW
+│       ├── settings/TextPromptModal.test.ts       # NEW
+│       ├── settings/hashiIcon.test.ts             # NEW
+│       ├── ui/settings/SettingsTab.test.ts        # REWRITE (adapter: get/setControlValue, side effects, icon)
+│       ├── ui/settings/SettingsTab.folderSuggest.test.ts  # DELETE
+│       ├── ui/settings/FolderSuggest.test.ts      # DELETE
+│       ├── ui/settings/InstancePickerModal tests  # KEEP (moved out of SettingsTab.test.ts into InstancePickerModal.test.ts unchanged)
+│       └── ide-bridge/token-persistence.test.ts   # MODIFY: drive regenerate via the token row instead of buildIdeBridgeHandlers
+└── docs/
+    ├── configuration.md                   # REWRITE (PRD Feature 9)
+    ├── suggestions-editor.md              # MODIFY: list wording for location folders / tag filters
+    └── installation.md, README.md         # MODIFY: minimum Obsidian 1.14.4
+```
+
+### Interface Specifications
+
+#### Interface Documentation References
+
+```yaml
+interfaces:
+  - name: "Obsidian declarative settings"
+    doc: node_modules/obsidian/obsidian.d.ts
+    relevance: CRITICAL
+    sections: [PluginSettingTab, SettingTab, SettingDefinitionItem, SettingControl, SettingDefinitionList, SettingDefinitionRender]
+    why: "The only inbound contract this spec implements"
+```
+
+#### Data Storage Changes
+
+None. `PluginSettings` and `DEFAULT_SETTINGS` are unchanged; `suggestionsLocationFolders` / `suggestionsTagFilters` were already `string[]`, so list entries map 1:1 to stored items (PRD Feature 7 "carry over"). No `settings_version` bump.
+
+#### Internal API Changes
+
+```yaml
+# Removed public exports of src/settings/SettingsTab.ts
+removed:
+  - buildSettingsHandlers, HandlerMap          # replaced by applySettingValue
+  - buildIdeBridgeHandlers, IdeBridgeHandlerMap # replaced by after-write hook + token row
+  - bindPortInput, PortInput                    # replaced by the number control
+  - SettingsTab._getHandlersForTest / _getIdeBridgeHandlersForTest
+  - SettingsTab.display()                       # Path A: declarative only
+
+# Kept exports
+kept:
+  - SettingsTab (same constructor: app, plugin, connection, ideBridge?)
+  - IdeBridgeController (start, stop, isRunning, regenerateToken, getToken) — moved to rows.ts, re-exported
+  - SettingsPersistence { settings; saveSettings() } — moved to settingValues.ts
+```
+
+#### Application Data Models
+
+```typescript
+// settingValues.ts
+/** Keys the settings tab may write. Everything else in PluginSettings is
+ *  owned elsewhere (connection layer, chat view, one-shot flags). */
+type EditableKey =
+  | "containerComponent" | "ideBridgeEnabled" | "ideBridgePort"
+  | "tomoInboxFolder" | "executionMode" | "runLogRetention"
+  | "cleanupAfterFullApply" | "hooksDir" | "hooksPolicy" | "debugLogging"
+  | "suggestionsTemplateFolder";
+// (the two list keys are written by lists.ts directly, not through controls)
+
+type Validator<V> = (value: V) => string | undefined;   // message = reject
+
+type ApplyResult = { ok: true } | { ok: false; reason: string };
+
+function validateVaultPath(v: string): string | undefined;       // "Invalid path (absolute path)" …
+function validatePort(v: number): string | undefined;            // range / 23026 / non-integer
+function applySettingValue(
+  settings: PluginSettings, key: string, value: unknown,
+): ApplyResult;   // unknown key, wrong type, failed validator, or enum outside allow-list → ok:false, settings untouched
+
+// definitions.ts
+interface DefinitionDeps {
+  manifest: PluginManifest;
+  isBridgeRunning: () => boolean;
+  rows: SettingsRows;        // render callbacks from rows.ts
+  lists: SettingsLists;      // list groups from lists.ts
+}
+function buildSettingDefinitions(deps: DefinitionDeps): SettingDefinitionItem<EditableKey>[];
+
+// rows.ts
+interface RowDeps {
+  app: App;
+  manifest: PluginManifest;
+  connection: TomoConnection;
+  ideBridge: IdeBridgeController;
+  refresh: () => void;               // tab.update()
+  notice: (msg: string) => void;     // injectable for tests
+}
+interface SettingsRows {
+  header: SettingDefinitionRender["render"];
+  connection: SettingDefinitionRender["render"];
+  ideStatus: SettingDefinitionRender["render"];
+  authToken: SettingDefinitionRender["render"];
+}
+function buildSettingsRows(deps: RowDeps): SettingsRows;
+
+// lists.ts
+interface ListDeps {
+  app: App;
+  persistence: SettingsPersistence;
+  refresh: () => void;               // tab.update()
+}
+interface SettingsLists {
+  locationFolders: () => SettingDefinitionList;   // built at definition time from current settings
+  tagFilters: () => SettingDefinitionList;
+}
+function buildSettingsLists(deps: ListDeps): SettingsLists;
+
+// hashiIcon.ts
+const HASHI_ICON_ID = "miyo-tomo-hashi";
+const HASHI_ICON_SVG: string;        // inner SVG for a 0 0 100 100 viewBox, fill="currentColor"
+function registerHashiIcon(add: (id: string, svg: string) => void = addIcon): void;
+```
+
+#### Integration Points
+
+```yaml
+inside_plugin:
+  - from: SettingsTab
+    to: plugin.saveSettings (settingsPersistence.ts)
+    protocol: async call
+    data_flow: "every accepted control write and every list mutation"
+
+  - from: rows.connection
+    to: connectionStore.subscribe / TomoConnection.disconnect / InstancePickerModal
+    data_flow: "live status text + Connect/Disconnect"
+
+  - from: rows.ideStatus
+    to: ideBridgeStore.subscribe
+    data_flow: "live status text"
+
+  - from: SettingsTab after-write hook (ideBridgeEnabled)
+    to: IdeBridgeController.start / stop
+    data_flow: "toggle side effect; then refreshDomState() for the Port row's disabled state"
+
+  - from: rows.authToken
+    to: IdeBridgeController.getToken / regenerateToken, ConfirmModal, clipboard
+    data_flow: "display, copy, regenerate → tab.update()"
+
+  - from: lists
+    to: LocationPicker (unlimited), TextPromptModal
+    data_flow: "add-entry values"
+
+  - from: main.ts onload
+    to: registerHashiIcon → obsidian.addIcon
+    data_flow: "icon id + SVG, before addSettingTab"
+```
+
+### Implementation Examples
+
+#### Example: Definition tree (order, groups, flags)
+
+**Why this example:** It is the layout contract (PRD F1, F3, F6) and the main object the tests assert on.
+
+```typescript
+// definitions.ts — shape, not final copy
+export function buildSettingDefinitions(d: DefinitionDeps): SettingDefinitionItem<EditableKey>[] {
+  return [
+    // Brand header: first, headingless, not searchable (ADR-032)
+    { name: d.manifest.name, searchable: false, render: d.rows.header },
+    // (No unheaded "general" rows today — Hashi has no plugin-wide setting.)
+    {
+      type: "group", heading: "Tomo chat",
+      items: [
+        { name: "Container component", desc: "Docker label value matched as miyo.component=<value>. …",
+          aliases: ["docker", "label", "container"],
+          control: { type: "text", key: "containerComponent", placeholder: DEFAULT_COMPONENT } },
+        { name: "Connection", aliases: ["connect", "disconnect", "instance"], render: d.rows.connection },
+      ],
+    },
+    {
+      type: "group", heading: "Tomo context",
+      items: [
+        { name: "Status", aliases: ["IDE", "bridge"], render: d.rows.ideStatus },
+        { name: "Enable", desc: "Run the bridge server.", aliases: ["IDE", "bridge", "websocket"],
+          control: { type: "toggle", key: "ideBridgeEnabled" } },
+        { name: "Port", desc: "1024–65535, not 23026 (Kado). Locked while the bridge is running.",
+          aliases: ["IDE", "websocket", "127.0.0.1"],
+          control: { type: "number", key: "ideBridgePort", min: 1024, max: 65535, step: 1,
+                     validate: validatePort, disabled: d.isBridgeRunning } },
+        { name: "Auth token", aliases: ["IDE", "token", "authorization"], render: d.rows.authToken },
+      ],
+    },
+    { type: "group", heading: "Instruction executor", items: [ /* 7 controls, today's order */ ] },
+    { type: "group", heading: "Suggestions editor",
+      items: [ /* Template folder: folder control, no validate */ ] },
+    d.lists.locationFolders(),   // type: "list", heading "Location folders"
+    d.lists.tagFilters(),        // type: "list", heading "Tag filters"
+  ];
+}
+```
+
+Note on the lists' placement: a `list` is a group-level item, so the two lists follow the "Suggestions editor" group as their own headed blocks ("Location folders", "Tag filters"), directly below it — visually part of the section. PRD F3 AC2 "same group, same order" is satisfied by order; the list headings replace the old row names.
+
+#### Example: Write path with validation (traced)
+
+**Why this example:** All 11 control writes funnel through it; it carries the path guard (Constitution L1 accept + reject) and the side effect.
+
+```typescript
+// SettingsTab.ts
+override getControlValue(key: string): unknown {
+  return (this.plugin.settings as Record<string, unknown>)[key];
+}
+override async setControlValue(key: string, value: unknown): Promise<void> {
+  const result = applySettingValue(this.plugin.settings, key, value);
+  if (!result.ok) return;                         // validate already showed the inline reason
+  await this.plugin.saveSettings();
+  await this.afterWrite(key);                     // ideBridgeEnabled → start/stop + refreshDomState()
+}
+```
+
+Trace — user types into "Tomo inbox folder":
+
+| Input | `validate` (inline) | `applySettingValue` | Stored | Saved |
+|---|---|---|---|---|
+| `Inbox` | — (accept) | ok | `"Inbox"` | yes |
+| `../outside` | "Invalid path (traversal or empty segment)" | ok:false (defence in depth) | unchanged | no |
+| `/abs` | "Invalid path (absolute path)" | ok:false | unchanged | no |
+| `` (empty) | — (accept; empty = not set) | ok | `""` | yes |
+
+Trace — user turns Enable on while stopped: `applySettingValue(…, "ideBridgeEnabled", true)` ok → saved → `afterWrite` awaits `ideBridge.start()` → `refreshDomState()` → Port's `disabled()` now true; Status row updates from its `ideBridgeStore` subscription (no re-render needed).
+
+#### Example: Render row with cleanup (connection)
+
+```typescript
+connection: (setting) => {
+  let button: ButtonComponent | null = null;
+  setting.addButton((b) => { button = b; });
+  const unsubscribe = connectionStore.subscribe((state) => {
+    setting.setDesc(connectionStatusText(state));          // "Connected to X" / "Disconnected" / …
+    const connected = state.kind === "connected";
+    button?.setButtonText(connected ? "Disconnect" : "Connect");
+    button?.onClick(() => {
+      if (connected) void deps.connection.disconnect();
+      else new InstancePickerModal(deps.app, deps.connection).open();
+    });
+  });
+  return () => { unsubscribe(); };                         // always a function — never a Setting
+},
+```
+
+The auth-token row's cleanup also clears the "Copied!" reset timer (`window.clearTimeout`), fixing today's never-cleared timer (PRD F5 AC7).
+
+#### Test Examples as Interface Documentation
+
+```typescript
+describe("buildSettingDefinitions", () => {
+  it("puts the brand header first, unheaded and not searchable", () => {
+    const defs = buildSettingDefinitions(fakeDeps());
+    expect(defs[0]).toMatchObject({ searchable: false });
+    expect("render" in defs[0]!).toBe(true);
+  });
+  it("orders the groups Tomo chat → Tomo context → Instruction executor → Suggestions editor", () => {
+    const headings = buildSettingDefinitions(fakeDeps())
+      .filter(isGroup).filter((g) => g.type === "group").map((g) => g.heading);
+    expect(headings).toEqual(["Tomo chat", "Tomo context", "Instruction executor", "Suggestions editor"]);
+  });
+});
+
+describe("applySettingValue", () => {
+  it.each(["/abs", "C:/x", "../up", "a//b"])("rejects unsafe inbox path %s", (v) => {
+    const s = { ...DEFAULT_SETTINGS, tomoInboxFolder: "Inbox" };
+    expect(applySettingValue(s, "tomoInboxFolder", v).ok).toBe(false);
+    expect(s.tomoInboxFolder).toBe("Inbox");
+  });
+});
+```
+
+## Runtime View
+
+### Primary Flow
+
+#### Primary Flow: Find a setting via search and change it
+
+1. User types "port" in Obsidian's settings search.
+2. Obsidian matches the indexed definition (name "Port", aliases) — Hashi code is not involved.
+3. User opens the result; Obsidian renders the Hashi tab from the stored definitions, calling `getControlValue("ideBridgePort")`, each `disabled()` predicate and each `render` row.
+4. User enters 23030; Obsidian runs `validatePort` (accept) and calls `setControlValue`.
+5. `applySettingValue` accepts; `saveSettings()` persists.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Obs as Obsidian settings
+    participant Tab as SettingsTab
+    participant Val as settingValues
+    participant Plug as plugin.saveSettings
+    User->>Obs: search "port", open result
+    Obs->>Tab: getControlValue("ideBridgePort")
+    User->>Obs: enter 23030
+    Obs->>Val: validate(23030)
+    Val-->>Obs: undefined (accept)
+    Obs->>Tab: setControlValue("ideBridgePort", 23030)
+    Tab->>Val: applySettingValue
+    Val-->>Tab: ok
+    Tab->>Plug: save
+```
+
+### Error Handling
+
+| Error | Where | Handling |
+|---|---|---|
+| Invalid control input (path, port) | `validate` | Inline message under the setting (Obsidian); nothing saved; `applySettingValue` rejects again as defence in depth |
+| Stored value already invalid (hand-edited data.json) | `validate` on mount | Inline message shown; value not rewritten (Obsidian contract); runtime consumers keep their own guards (unchanged) |
+| Unknown key / wrong type / enum outside allow-list | `applySettingValue` | `ok:false`, no save; `console.warn` only under `debugLogging` |
+| `saveSettings()` throws | `setControlValue` | Propagates (Obsidian awaits the promise); value stays in memory as before the migration — unchanged behaviour |
+| IDE bridge `start()` fails | after-write hook | Error is reflected by `ideBridgeStore` (`error` state) and shown live in the Status row; toggle stays on (unchanged behaviour) |
+| Clipboard write fails | auth-token row | Notice "Failed to copy to clipboard" (unchanged) |
+| Regenerate fails | auth-token row | Error propagates from the ConfirmModal callback as today; no `update()` |
+| Picker cancelled (list add) | lists | No change, no save |
+| Duplicate / empty tag prefix, duplicate or root folder | lists | Not added; for the tag prompt an inline hint in the modal |
+
+### Complex Logic (if applicable)
+
+**List mutation (index safety, PRD F7 edge case "two deletes in quick succession"):**
+
+```
+onDelete(index):
+  arr = settings[key]
+  if index < 0 or index >= arr.length: return          // stale index after a concurrent update
+  arr.splice(index, 1); await saveSettings(); refresh()
+onReorder(from, to):
+  item = arr.splice(from, 1)[0]; arr.splice(to, 0, item); await saveSettings(); refresh()
+addItem (location):
+  open LocationPicker(app, onChoose, limit=[])
+  onChoose(path): if path == "" or path in arr: return
+                  arr.push(path); await saveSettings(); refresh()
+```
+
+Trace: entries `[A, B, C]`; user deletes B (index 1) → `[A, C]`, `update()` rebuilds items so C now has index 1 → second click on C passes index 1 → `[A]`. Obsidian passes the click-time index, never a captured one.
+
+`onDelete`/`onReorder` are typed `=> void`; the async body is wrapped `(i) => { void remove(i); }` to satisfy `no-misused-promises` without a disable comment.
+
+## Deployment View
+
+### Single Application Deployment
+- **Environment:** Obsidian desktop ≥ 1.14.4, community plugin.
+- **Configuration:** `manifest.json` `minAppVersion` 1.14.4; `versions.json` gets `"<next>": "1.14.4"` via the existing `version-bump.mjs` release step.
+- **Dependencies:** `obsidian` devDependency pinned to `1.14.4` (types only; already resolved in the lockfile).
+- **Performance:** `getSettingDefinitions()` does no I/O (reads in-memory settings only); `render` rows do constant work.
+
+### Multi-Component Coordination (if applicable)
+None. On release, the Kokoro handoff is set `done` with the version.
+
+## Cross-Cutting Concepts
+
+### Pattern Documentation
+```yaml
+- pattern: Pure factory + thin adapter (existing: buildSettingsHandlers, review M19)
+  relevance: HIGH
+  why: "Same testability motive; extended from handlers to the whole definition tree"
+
+- pattern: Subscribe-in-render, cleanup on teardown (existing: SettingsTab connection block + hide())
+  relevance: HIGH
+  why: "Moves from tab-level hide() to per-row cleanup returned from render"
+
+- pattern: FuzzyFieldPicker subclasses (existing: LocationPicker)
+  relevance: MEDIUM
+  why: "Reused for the Location folders add action"
+```
+
+### User Interface & UX (if applicable)
+
+**Information Architecture:** Header row → Tomo chat (Container component, Connection) → Tomo context (Status, Enable, Port, Auth token) → Instruction executor (Tomo inbox folder, Execution mode, Run log retention, Clean up after full apply, Hooks directory, Hooks, Debug logging) → Suggestions editor (Template folder) → Location folders (list) → Tag filters (list).
+
+**Design System:** Obsidian native rows; only the header row keeps custom CSS (`hashi-header-*`), now scoped under the render row's `settingEl` (header content replaces the row's name/desc area; the row gets `cls`-equivalent class `hashi-settings-header` added in the render callback).
+
+**Interaction Design:** saves on change; inline validation messages; Connect/Disconnect and Copy/Regenerate as row buttons; list add via `+` (desktop header button), delete per entry, drag to reorder.
+
+**Accessibility:** native controls carry labels; Copy keeps `aria-live="polite"`; the hanko keeps its `alt`; the icon is decorative.
+
+#### UI Visualization Guide
+
+```
+┌───────────────────────────────────────────────────────────┐
+│ MiYo Tomo Hashi v0.34.0 · <author> · Documentation [hanko]│
+│ Bridge to your Tomo session — chat, review, run.          │
+├ Tomo chat ────────────────────────────────────────────────┤
+│ Container component   Docker label …           [ tomo   ] │
+│ Connection            Connected to tomo-1   [Disconnect]  │
+├ Tomo context ─────────────────────────────────────────────┤
+│ Status                Running on 127.0.0.1:23027 — 1 client│
+│ Enable                Run the bridge server.        [ ●]  │
+│ Port                  … Locked while running.   [23027]░  │
+│ Auth token            hashi_…            [Copy][Regenerate]│
+├ Instruction executor ─────────────────────────────────────┤
+│ … 7 rows …                                                │
+├ Suggestions editor ───────────────────────────────────────┤
+│ Template folder                              [ Templates ]│
+├ Location folders ───────────────────────────────────── + ─┤
+│ ⋮ Projects                                            ✕   │
+├ Tag filters ──────────────────────────────────────────  + ─┤
+│ All tags are offered.                                     │
+└───────────────────────────────────────────────────────────┘
+```
+
+### System-Wide Patterns
+- **Security:** No new surface. Path guard unchanged (now inline). Token still shown in cleartext in its row as today (Won't-have: storage change).
+- **Error Handling:** see Runtime View.
+- **Performance:** no I/O in definition building; subscriptions limited to visible rows.
+- **Logging/Auditing:** none added.
+
+### Multi-Component Patterns (if applicable)
+n/a.
+
+## Architecture Decisions
+
+- [x] **ADR-1 Pure definition builder + thin tab adapter**
+  - Choice: `buildSettingDefinitions(deps)` in `definitions.ts` (pure) and a thin `SettingsTab` that overrides `getSettingDefinitions` / `getControlValue` / `setControlValue`.
+  - Rationale: the definition tree is the contract; testing it as data replaces DOM-based tests; keeps each file well under the Constitution's size guideline.
+  - Trade-offs: one more indirection than building definitions inside the class (Linter's style).
+  - User confirmed: 2026-12-09
+
+- [x] **ADR-2 One write path: override `setControlValue` → pure `applySettingValue` → `plugin.saveSettings()` → after-write hook**
+  - Choice: override instead of relying on the default `saveData(settings)`; side effects (Enable → start/stop) run in an after-write hook keyed by setting key.
+  - Rationale: keeps `settings_version` stamping in `saveSettings()`; keeps today's allow-lists/trim in one pure, tested function; lets Enable stay a plain searchable toggle.
+  - Trade-offs: validation is expressed twice (inline `validate` for UX, `applySettingValue` as guard) — both call the same validator functions.
+  - Alternative rejected: side-effect toggles as `render` rows (Linter) — loses the standard control and duplicates save logic.
+  - User confirmed: 2026-12-09
+
+- [x] **ADR-3 Live and custom rows as `render` rows owning their cleanup**
+  - Choice: header, connection, IDE status, auth token are `render` rows in `rows.ts`; each subscribes/sets timers inside the callback and always returns a cleanup function (block-bodied arrows; tsc rejects a returned `Setting`).
+  - Rationale: per-row teardown replaces the tab-level `hide()` unsubscribe; satisfies PRD F5 AC7 (no leaked listeners/timers).
+  - Consequence: the IDE Status row subscribes to `ideBridgeStore` and so becomes live — this realises the PRD Could-have "live IDE status" as a by-product (it is also what F5 AC3 needs after Enable without a full re-render).
+  - User confirmed: 2026-12-09
+
+- [x] **ADR-4 Port as a `number` control with `validate` + `disabled` while running**
+  - Choice: replace the control-swap (input vs "(locked while running)" text) with one number control, `disabled: () => ideBridge.isRunning()`, `validate: validatePort`, desc stating the range and lock.
+  - Rationale: declarative, searchable, no render code; the disabled input still shows the current port (PRD F5 AC4 "locked, read-only, current port").
+  - Trade-offs: the per-keystroke "only reset on blur" behaviour is replaced by Obsidian's inline validation (rejected values never saved — same outcome).
+  - User confirmed: 2026-12-09
+
+- [x] **ADR-5 Folder fields use the built-in `folder` control; `FolderSuggest.ts` is deleted**
+  - Choice: Tomo inbox folder, Hooks directory (with `validate: validateVaultPath`) and Template folder (no validate, trimmed) become `type: "folder"` controls.
+  - Rationale: native folder suggestions (PRD F4 AC7), less code; the unsafe-path Notice becomes an inline message (PRD F4 AC4).
+  - Trade-offs: `FolderSuggest` + 2 test files removed; `LocationPicker`'s file comment that cites it is updated.
+  - User confirmed: 2026-12-09
+
+- [x] **ADR-6 Lists: `list` groups built from settings; add via `LocationPicker` / new `TextPromptModal`; every mutation saves + `update()`**
+  - Choice: entries are `searchable: false` name-only rows; `addItem` opens `LocationPicker` (no limit; root and duplicates ignored) or `TextPromptModal` (trimmed, non-empty, no duplicates); `onDelete` / `onReorder` splice with bounds checks.
+  - Rationale: ADR-032 "editable collections → list"; PRD F7/F10; `update()` is required because definitions are built once (forum #117735).
+  - Trade-offs: a new small modal (~60 LOC); the lists render as their own headed blocks after the Suggestions editor group (a list cannot nest inside a group).
+  - User confirmed: 2026-12-09
+
+- [x] **ADR-7 Sidebar icon: 橋 as a vector path outline from an OFL-licensed font, registered via `addIcon`**
+  - Choice: extract the 橋 glyph outline once from Noto Sans JP (SIL OFL 1.1) into path data in `hashiIcon.ts` (0–100 viewBox, `fill="currentColor"`); `registerHashiIcon()` in `onload` before `addSettingTab`; `this.icon = HASHI_ICON_ID` in the tab constructor.
+  - Rationale: renders identically on every OS and theme (PRD F2); OFL permits embedding glyph outlines in software; attribution noted in the file header.
+  - Alternative rejected: an SVG `<text>橋</text>` element — depends on an installed CJK font (missing on some Linux setups) and renders inconsistently.
+  - User confirmed: 2026-12-09
+
+- [x] **ADR-8 Version + tooling**
+  - Choice: `minAppVersion` 1.14.4; `obsidian` devDependency pinned `1.14.4`; remove the `prefer-setting-definitions: "off"` override in `eslint.config.mts`; keep `eslint-plugin-obsidianmd` 0.5.1 (upgrade out of scope).
+  - Rationale: PRD F8; matches the types already in the lockfile; re-enables the linter rule that the override deferred until 1.13 shipped.
+  - User confirmed: 2026-12-09
+
+- [x] **ADR-9 Tests target the definitions, not rendered pages**
+  - Choice: extend the `PluginSettingTab` mock (`getSettingDefinitions`, `getControlValue`/`setControlValue`, `update`/`refreshDomState` spies, `icon`) and add `addIcon`; test builder output, `applySettingValue`, each render row with a mock `Setting` (asserting the returned cleanup is a function and that it unsubscribes/clears timers), and list handlers. `InstancePickerModal` tests move unchanged into their own file.
+  - Rationale: PRD criteria map 1:1 to assertions on data; real-Obsidian behaviour (search hits, sidebar icon, console errors across tab switches) stays manual QA in the test vault.
+  - User confirmed: 2026-12-09
+
+## Quality Requirements
+
+- **Correctness:** every PRD acceptance criterion is covered by an automated test or a named manual-QA row (see Acceptance Criteria).
+- **Lint:** `npm run lint` zero errors and zero `obsidianmd/settings-tab/*` warnings.
+- **Build:** `npm run build` passes (tsc strict incl. `noUncheckedIndexedAccess`).
+- **Robustness:** 10 consecutive open → switch tab → close cycles in the QA vault produce zero console errors and exactly one header.
+- **Size:** each new settings file ≤ ~250 LOC.
+- **Performance:** `getSettingDefinitions()` performs no vault, disk or network I/O.
+
+## Acceptance Criteria
+
+**Header and icon (PRD F1, F2)**
+- [ ] THE SYSTEM SHALL return the brand header as the first definition item, outside any group, with `searchable: false`, rendering `HeaderSection` (F1 AC1, AC2)
+- [ ] WHEN the header row is torn down and rendered again, THE SYSTEM SHALL render exactly one header and its render callback SHALL return `undefined` or a function (F1 AC3)
+- [ ] WHEN the plugin loads, THE SYSTEM SHALL register the 橋 icon via `addIcon` before adding the settings tab, and the tab's `icon` SHALL equal that id (F2 AC1); WHILE the plugin is disabled no icon is registered by Hashi (F2 AC2, manual QA)
+
+**Layout and search (PRD F3, F6)**
+- [ ] THE SYSTEM SHALL return groups with headings "Tomo chat", "Tomo context", "Instruction executor", "Suggestions editor" in that order, none containing "settings" (F3 AC1)
+- [ ] THE SYSTEM SHALL place every existing setting in its current group and order with its current name and description (F3 AC2); no unheaded rows follow the header (F3 AC3)
+- [ ] THE SYSTEM SHALL give every control and live row a name and the aliases listed in PRD F6 AC2 (F6 AC1, AC2; search hits verified in manual QA)
+- [ ] THE SYSTEM SHALL mark every list entry row `searchable: false` (F6 AC3)
+
+**Values (PRD F4)**
+- [ ] WHEN the tab reads a value, THE SYSTEM SHALL return the stored `PluginSettings` value unchanged (F4 AC1) and fall back to `DEFAULT_SETTINGS` defaults (F4 AC2)
+- [ ] WHEN a control value is accepted, THE SYSTEM SHALL persist it through `plugin.saveSettings()` immediately (F4 AC3)
+- [ ] IF an unsafe vault path is entered in Tomo inbox folder or Hooks directory, THEN THE SYSTEM SHALL return an inline reason from `validate` and leave the stored value unchanged (F4 AC4)
+- [ ] IF the port is non-integer, outside 1024–65535, or 23026, THEN THE SYSTEM SHALL return an inline reason and leave the stored port unchanged (F4 AC5)
+- [ ] THE SYSTEM SHALL offer exactly today's dropdown options and labels, and SHALL reject any other enum value in `applySettingValue` (F4 AC6)
+- [ ] THE SYSTEM SHALL use the `folder` control for Tomo inbox folder, Hooks directory and Template folder (F4 AC7)
+
+**Live controls (PRD F5)**
+- [ ] WHILE the connection row is rendered, THE SYSTEM SHALL update its status text and button on every `connectionStore` change (F5 AC1) and route Connect → `InstancePickerModal`, Disconnect → `connection.disconnect()` (F5 AC2)
+- [ ] WHEN Enable changes, THE SYSTEM SHALL save, start/stop the bridge, and refresh the Port row's disabled state; the Status row SHALL reflect `ideBridgeStore` live (F5 AC3)
+- [ ] WHILE the bridge runs, THE SYSTEM SHALL render the Port control disabled showing the current port (F5 AC4)
+- [ ] WHEN Copy succeeds THE SYSTEM SHALL show "Copied!" and restore "Copy" after 1.5 s; IF it fails THEN a "Failed to copy to clipboard" notice (F5 AC5)
+- [ ] WHEN Regenerate is confirmed THE SYSTEM SHALL regenerate, notify and `update()`; IF cancelled the token is unchanged (F5 AC6)
+- [ ] WHEN any render row's cleanup runs, THE SYSTEM SHALL unsubscribe its store listeners and clear its timers (F5 AC7)
+
+**Lists (PRD F7, F10)**
+- [ ] THE SYSTEM SHALL render one entry row per stored item in stored order, with an empty-state text when empty (F7 AC1, AC2, AC6)
+- [ ] WHEN a location folder is chosen in the picker, THE SYSTEM SHALL append it unless it is the root or already present, save and `update()` (F7 AC3)
+- [ ] WHEN a tag prefix is submitted, THE SYSTEM SHALL trim it and append it unless empty or duplicate, save and `update()` (F7 AC4)
+- [ ] WHEN an entry is deleted, THE SYSTEM SHALL remove exactly the entry at the click-time index (ignoring out-of-range indices), save and `update()` (F7 AC5)
+- [ ] WHEN an entry is dragged, THE SYSTEM SHALL move it to the new index and save (F10 AC1); a one-entry list is unchanged (F10 AC2)
+
+**Version and docs (PRD F8, F9)**
+- [ ] THE SYSTEM SHALL declare `minAppVersion` 1.14.4 in `manifest.json` (F8 AC1; F8 AC2 is Obsidian's installer behaviour — manual check)
+- [ ] `docs/configuration.md`, `docs/suggestions-editor.md`, README and installation docs SHALL match the new layout, defaults (Hooks "Ask") and minimum version (F9 AC1, AC2)
+
+## Risks and Technical Debt
+
+### Known Technical Issues
+- `getSettingDefinitions()` is re-run only at registration and on `update()` (forum #117735), not on each tab open — values captured eagerly go stale. Mitigation: controls read via `getControlValue`; lists call `update()` after every mutation; live rows read stores at render time.
+- The claim that a non-function `render` return crashes on page switch is unverified at runtime; tsc already rejects it (TS2322). Mitigation: block-bodied render callbacks + a unit test per row asserting the return type.
+
+### Technical Debt
+- `docs/configuration.md` drift (fixed by this spec).
+- Template folder has no path guard (Won't-have; unchanged).
+- `eslint-plugin-obsidianmd` 0.5.1 vs 0.6.0 (unchanged; separate upgrade).
+
+### Implementation Gotchas
+- `onDelete` / `onReorder` / `addItem.action` are sync-typed — wrap async bodies with `void`, no eslint-disable.
+- `action` signature is `(el, index)` since 1.13.1; the public docs still show `(index)` — build to the d.ts.
+- The `ui/sentence-case` lint rule does not check declarative `name`/`heading` strings — review them by hand.
+- `createEl({cls:"a b"})` throws under the obsidian mock — use `cls: ["a","b"]` in render rows.
+- The obsidian mock needs a side-effect `import "obsidian"` in tests that only import types.
+- `validate` runs once on mount: a hand-edited invalid path shows its message immediately — expected.
+
+## Glossary
+
+### Domain Terms
+
+| Term | Definition | Context |
+|------|------------|---------|
+| Tomo | MiYo's Claude Code AI workflow running in Docker | Hashi connects to a Tomo container |
+| Tomo context / IDE bridge | Hashi's localhost WebSocket server giving Claude Code editor context | Tomo context group |
+| Instruction executor | Hashi component that applies Tomo's approved instruction sets to the vault | Instruction executor group |
+| Hanko | Hashi's seal image shown in the brand header | Header row |
+
+### Technical Terms
+
+| Term | Definition | Context |
+|------|------------|---------|
+| Declarative settings | Obsidian ≥ 1.13 API where a tab returns a definition tree instead of building DOM | Whole spec |
+| Definition tree | The `SettingDefinitionItem[]` returned by `getSettingDefinitions()` | ADR-1 |
+| Render row | A definition with a `render(setting, group)` callback for custom DOM | ADR-3 |
+| List group | A `type: "list"` definition with add/delete/reorder affordances | ADR-6 |
+
+### API/Interface Terms
+
+| Term | Definition | Context |
+|------|------------|---------|
+| `getControlValue` / `setControlValue` | Tab hooks Obsidian calls to read/write a control's value by key | ADR-2 |
+| `update()` | Re-runs `getSettingDefinitions()` and re-renders | Lists, Regenerate |
+| `refreshDomState()` | Re-evaluates `visible`/`disabled` predicates without re-rendering | Enable → Port |
+| `addIcon` | Registers an SVG under an icon id usable as `SettingTab.icon` | ADR-7 |

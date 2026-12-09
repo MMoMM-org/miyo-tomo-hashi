@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | **Created** | 2026-12-09 |
-| **Current Phase** | SDD |
+| **Current Phase** | PLAN |
 | **Decomposition tier** | {{DECOMPOSITION_TIER}} |
 | **Model tier** | {{MODEL_TIER}} |
 | **Last Updated** | 2026-12-09 |
@@ -15,7 +15,7 @@
 | Document | Status | Notes |
 |----------|--------|-------|
 | requirements.md | completed | 10 features (9 Must, 1 Should), 37 ACs |
-| solution.md | pending | |
+| solution.md | completed | 9 ADRs confirmed, 26 SDD ACs traced to PRD |
 | plan/ | pending | |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
@@ -35,6 +35,7 @@
 | 2026-12-09 | IDE-bridge auth token storage unchanged (stays in data.json, render row with Copy/Regenerate) | Owner decision: keep as is; spec 007 is a UI migration, no storage change, no follow-up issue |
 | 2026-12-09 | `docs/configuration.md` rewritten within 007 | Settings page is restructured anyway; also fixes existing drift (Hooks default `ask` not Disabled, four sections not three, missing Suggestions editor section) |
 | 2026-12-09 | PRD approved; sidebar icon = 橋 kanji SVG glyph | Owner approval; 橋 matches the status-bar glyph (Hashi = bridge) |
+| 2026-12-09 | SDD approved — ADR-1..9 confirmed | Pure definition builder + thin adapter; single write path via saveSettings; render rows own cleanup (IDE status becomes live, absorbs PRD Could-have); Port = disabled number control; built-in folder control, FolderSuggest deleted; lists as own blocks + TextPromptModal; 橋 icon outline from Noto Sans JP (OFL); minApp + obsidian 1.14.4; tests on definitions |
 
 ## Context
 
