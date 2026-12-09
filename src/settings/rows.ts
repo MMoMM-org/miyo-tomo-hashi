@@ -140,12 +140,15 @@ export function buildSettingsRows(deps: RowDeps): SettingsRows {
 			setting.settingEl.createSpan({ cls: "hashi-ide-bridge-token", text: token });
 
 			let resetTimer: number | null = null;
+			// A write can settle after teardown; it must then arm nothing.
+			let disposed = false;
 			setting.addButton((btn) => {
 				btn.setButtonText("Copy");
 				btn.buttonEl.setAttribute("aria-live", "polite");
 				btn.onClick(() => {
 					void navigator.clipboard.writeText(token).then(
 						() => {
+							if (disposed) return;
 							btn.setButtonText("Copied!");
 							if (resetTimer !== null) window.clearTimeout(resetTimer);
 							resetTimer = window.setTimeout(() => {
@@ -154,6 +157,7 @@ export function buildSettingsRows(deps: RowDeps): SettingsRows {
 							}, COPIED_RESET_MS);
 						},
 						() => {
+							if (disposed) return;
 							deps.notice("Failed to copy to clipboard");
 						},
 					);
@@ -168,7 +172,14 @@ export function buildSettingsRows(deps: RowDeps): SettingsRows {
 						"Regenerate token?",
 						"Connected clients will be disconnected and must use the new token.",
 						async () => {
-							await deps.ideBridge.regenerateToken();
+							// ConfirmModal voids this promise: catch here so a
+							// failure is logged (never the token), not unhandled.
+							try {
+								await deps.ideBridge.regenerateToken();
+							} catch (err) {
+								console.error("[hashi] IDE bridge token regeneration failed:", err);
+								return;
+							}
 							deps.notice("IDE bridge token regenerated");
 							deps.refresh();
 						},
@@ -177,6 +188,7 @@ export function buildSettingsRows(deps: RowDeps): SettingsRows {
 			});
 
 			return () => {
+				disposed = true;
 				if (resetTimer !== null) window.clearTimeout(resetTimer);
 				resetTimer = null;
 			};

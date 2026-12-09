@@ -105,7 +105,11 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 	return spy;
 }
 
+/** Own `navigator.clipboard` descriptor before each test, restored afterwards. */
+let originalClipboard: PropertyDescriptor | undefined;
+
 beforeEach(() => {
+	originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 	connectionStore.set({ kind: "disconnected" });
 	ideBridgeStore.set({ kind: "stopped" });
 });
@@ -115,7 +119,8 @@ afterEach(() => {
 	ideBridgeStore.set({ kind: "stopped" });
 	vi.useRealTimers();
 	vi.restoreAllMocks();
-	Reflect.deleteProperty(navigator, "clipboard");
+	if (originalClipboard === undefined) Reflect.deleteProperty(navigator, "clipboard");
+	else Object.defineProperty(navigator, "clipboard", originalClipboard);
 });
 
 describe("header row", () => {
@@ -477,6 +482,86 @@ describe("authToken row", () => {
 		expect(vi.getTimerCount()).toBe(0);
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(copy.textContent).toBe("Copied!");
+	});
+
+	it("a second Copy re-arms the reset timer", async () => {
+		vi.useFakeTimers();
+		stubClipboard(async () => {});
+		const { row, cleanup } = renderToken();
+		const copy = buttonLabelled(row, "Copy");
+
+		copy.click();
+		await vi.advanceTimersByTimeAsync(1000);
+		copy.click();
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(copy.textContent).toBe("Copied!");
+		expect(vi.getTimerCount()).toBe(1);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(copy.textContent).toBe("Copy");
+		cleanup();
+	});
+
+	it("a copy resolving after cleanup arms no timer and changes nothing", async () => {
+		vi.useFakeTimers();
+		let resolveWrite: () => void = () => {};
+		stubClipboard(
+			() =>
+				new Promise<void>((resolve) => {
+					resolveWrite = resolve;
+				}),
+		);
+		const { deps, row, cleanup } = renderToken();
+		const copy = buttonLabelled(row, "Copy");
+
+		copy.click();
+		cleanup();
+		resolveWrite();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(vi.getTimerCount()).toBe(0);
+		expect(copy.textContent).toBe("Copy");
+		expect(deps.notice).not.toHaveBeenCalled();
+	});
+
+	it("a copy failing after cleanup shows no notice", async () => {
+		let rejectWrite: (err: Error) => void = () => {};
+		stubClipboard(
+			() =>
+				new Promise<void>((_resolve, reject) => {
+					rejectWrite = reject;
+				}),
+		);
+		const { deps, row, cleanup } = renderToken();
+
+		buttonLabelled(row, "Copy").click();
+		cleanup();
+		rejectWrite(new Error("denied"));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(deps.notice).not.toHaveBeenCalled();
+	});
+
+	it("a failed Regenerate logs the error and neither notifies nor refreshes", async () => {
+		const modalOf = spyConfirm();
+		const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+		const deps = makeDeps();
+		const failure = new Error("regenerate failed");
+		vi.mocked(deps.ideBridge.regenerateToken).mockRejectedValue(failure);
+		vi.mocked(deps.ideBridge.getToken).mockReturnValue("secret-token-123");
+		const { row, cleanup } = renderToken(deps);
+
+		buttonLabelled(row, "Regenerate").click();
+		modalButton(modalOf(), "Confirm").click();
+
+		await vi.waitFor(() => {
+			expect(consoleError).toHaveBeenCalled();
+		});
+		expect(consoleError.mock.calls[0]).toContain(failure);
+		expect(consoleError.mock.calls.flat().map(String).join(" ")).not.toContain("secret-token-123");
+		expect(deps.notice).not.toHaveBeenCalled();
+		expect(deps.refresh).not.toHaveBeenCalled();
+		cleanup();
 	});
 });
 
