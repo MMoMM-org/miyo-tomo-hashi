@@ -329,7 +329,8 @@ Responsibility matrix (PRD feature → owning component): F1 header → `rows.ts
 │       ├── ui/settings/SettingsTab.test.ts        # REWRITE (adapter: get/setControlValue, side effects, icon)
 │       ├── ui/settings/SettingsTab.folderSuggest.test.ts  # DELETE
 │       ├── ui/settings/FolderSuggest.test.ts      # DELETE
-│       ├── ui/settings/InstancePickerModal tests  # KEEP (moved out of SettingsTab.test.ts into InstancePickerModal.test.ts unchanged)
+│       ├── ui/settings/InstancePickerModal.test.ts # NEW file: InstancePickerModal tests moved unchanged out of SettingsTab.test.ts
+│       ├── styles-settings-header.test.ts         # NEW (T3.3): CSS guard for the header render row
 │       └── ide-bridge/token-persistence.test.ts   # MODIFY: drive port + enable via SettingsTab.setControlValue instead of buildIdeBridgeHandlers; import SettingsPersistence from settingValues.ts
 └── docs/
     ├── configuration.md                   # REWRITE (PRD Feature 9)
@@ -643,10 +644,10 @@ sequenceDiagram
 |---|---|---|
 | Invalid control input (path, port) | `validate` | Inline message under the setting (Obsidian); nothing saved; `applySettingValue` rejects again as defence in depth |
 | Stored value already invalid (hand-edited data.json) | `validate` on mount | Inline message shown; value not rewritten (Obsidian contract); runtime consumers keep their own guards (unchanged) |
-| Unknown key / wrong type / enum outside allow-list | `applySettingValue` | `ok:false`, no save; `console.warn` only under `debugLogging` |
+| Unknown key / wrong type / enum outside allow-list | `applySettingValue` | `ok:false`, no save, settings untouched; no log (the control's `validate` already shows the reason inline) |
 | `saveSettings()` throws | `setControlValue` | Propagates (Obsidian awaits the promise); value stays in memory as before the migration — unchanged behaviour |
 | `saveSettings()` throws | lists (`lists.ts` persist) | Logged with `console.error` (settings key only); the in-memory change is kept; `refresh()` (`update()`) still runs so entry indices match the screen; no unhandled rejection |
-| IDE bridge `start()` fails | after-write hook | Error is reflected by `ideBridgeStore` (`error` state) and shown live in the Status row; toggle stays on (unchanged behaviour) |
+| IDE bridge `start()` / `stop()` fails | after-write hook | Rejection propagates out of `setControlValue` (as the legacy handler did); `update()` still runs in a `finally` so the Port lock and token rows match the real bridge state; the toggle stays saved; the Status row shows the error live via `ideBridgeStore` |
 | Clipboard write fails | auth-token row | Notice "Failed to copy to clipboard" (unchanged) |
 | Regenerate fails | auth-token row | Caught in the ConfirmModal callback (which runs `void onConfirm()`, so propagating would be an unhandled rejection) and logged with `console.error` — never the token; no success notice, no `update()` |
 | Picker cancelled (list add) | lists | No change, no save |

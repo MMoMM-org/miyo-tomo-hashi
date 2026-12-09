@@ -147,7 +147,7 @@ Each phase is defined in a separate file. Tasks follow red-green-refactor: **Pri
 
 - [x] [Phase 1: Pure foundations](phase-1.md)
 - [x] [Phase 2: Render rows and lists](phase-2.md)
-- [ ] [Phase 3: Definition tree and tab cut-over](phase-3.md)
+- [x] [Phase 3: Definition tree and tab cut-over](phase-3.md)
 - [ ] [Phase 4: Documentation and release validation](phase-4.md)
 
 Dependencies: Phase 1 → Phase 2 → Phase 3 → Phase 4. Phase 3 is the cut-over: until T3.2 lands, the old imperative tab stays wired and working.

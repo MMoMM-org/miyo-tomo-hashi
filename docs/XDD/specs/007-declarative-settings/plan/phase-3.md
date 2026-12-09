@@ -1,6 +1,6 @@
 ---
 title: "Phase 3: Definition tree and tab cut-over"
-status: pending
+status: completed
 version: "1.0"
 phase: 3
 ---
@@ -36,7 +36,7 @@ phase: 3
 
 Assembles the definition tree, swaps the imperative tab for the declarative adapter, and retires the code and tests it replaces.
 
-- [ ] **T3.1 Definition tree (`definitions.ts`)** `[activity: frontend-ui]`
+- [x] **T3.1 Definition tree (`definitions.ts`)** `[activity: frontend-ui]`
 
   1. Prime: SDD definition-tree example; every name/description/option label in the old `SettingsTab.ts`; PRD F6 AC2 aliases `[ref: SDD/Implementation Examples/Definition tree]`
   2. Test (RED):
@@ -51,7 +51,7 @@ Assembles the definition tree, swaps the imperative tab for the declarative adap
   4. Validate: scoped tests; build; lint; check the `hashi-text-prompt-*` classes from T1.4 (style in T3.3 or drop if unused); manually review every declarative `name`/`heading` for sentence case (the lint rule does not check them)
   5. Success: the full layout contract is encoded and tested as data `[ref: SDD/Acceptance Criteria/Layout and search]`
 
-- [ ] **T3.2 Declarative `SettingsTab` cut-over** `[activity: frontend-ui]`
+- [x] **T3.2 Declarative `SettingsTab` cut-over** `[activity: frontend-ui]`
 
   1. Prime: SDD write-path trace; `main.ts:273` (addSettingTab), status-bar "Go to settings" (`main.ts:333-342`); token-persistence test `[ref: SDD/Architecture Decisions; ADR-1, ADR-2, ADR-8]`
   2. Test (RED):
@@ -73,7 +73,7 @@ Assembles the definition tree, swaps the imperative tab for the declarative adap
   4. Validate: `npm test`, `npm run build`, `npm run lint` green with zero `obsidianmd/settings-tab/*` warnings
   5. Success: Hashi's settings are declarative-only and behave as before `[ref: SDD/Acceptance Criteria/Values; Version and docs]`; `[ref: PRD/F8 AC1]`
 
-- [ ] **T3.3 Header styling inside the render row** `[activity: frontend-ui]`
+- [x] **T3.3 Header styling inside the render row** `[activity: frontend-ui]`
 
   1. Prime: `styles.css:19-97` (connection + header rules); SDD UI section `[ref: SDD/User Interface & UX]`
   2. Test (RED): CSS guard test (pattern of `styles-tomo-doc-checklist.test.ts`): header rules are scoped under the row class added by the header render callback; the obsolete `.hashi-settings-connection` padding rule is gone
@@ -81,6 +81,7 @@ Assembles the definition tree, swaps the imperative tab for the declarative adap
   4. Validate: tests; `npm run lint` (stylelint); visual check deferred to T4.2
   5. Success: header looks as before at the top of the tab `[ref: PRD/F1 AC1]`
 
-- [ ] **T3.4 Phase validation** `[activity: validate]`
+- [x] **T3.4 Phase validation** `[activity: validate]`
 
+  - Waiver check (T3.3): `git grep -n "hashi-settings-connection\|hashi-settings-status" HEAD -- src` returns nothing after T3.2.
   - `npm test`, `npm run build`, `npm run lint` green; `rg -n "display\(|FolderSuggest|buildSettingsHandlers|buildIdeBridgeHandlers|bindPortInput" src test` returns nothing relevant; every PRD F1–F8, F10 AC is covered by a test or a named T4.2 QA row.
