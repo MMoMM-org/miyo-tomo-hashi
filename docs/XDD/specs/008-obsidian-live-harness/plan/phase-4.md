@@ -51,7 +51,7 @@ Enables one-command regeneration of the documentation images, a pinned Obsidian 
   4. Validate: unit tests green; build; lint
   5. Success: demo vault uses only invented content `[ref: PRD/F6 AC5]`
 
-- [ ] **T4.3 Docs screenshot runner and 12 scenes** `[activity: frontend-ui]`
+- [x] **T4.3 Docs screenshot runner and 12 scenes** `[activity: frontend-ui]`
 
   1. Prime: manabi `test/live/{docShots,docScenes}.ts`, `scripts/docs-screenshots.ts`, `live-unit/docShots.test.ts`; Hashi `src/ui/status-bar/*`, `src/ui/statusBar.ts`, `src/ui/ExecutionModal.ts`, `src/commands/{registerCommands,fileMenu}.ts`, `src/hooks/*`, `src/executor/runLog.ts` `[ref: SDD/ADR-9]`
   2. Test: `test/unit/obsidian-live/docShotsPlan.test.ts` (node) against pure `docShotsPlan.ts` — `--only a,b` selects exactly those scenes and rejects unknown names; atomic write (temp file + rename); on a failing scene the previous image stays and the failure goes to `output/docs-shots/failed/` with a reason; `report.json` lists written/failed; exit code 1 on any failure and 0 with the skip reason when Obsidian is unavailable; frozen-clock shim install/restore snippet (jsdom) fixes `Date.now`/`performance.now` and restores them
