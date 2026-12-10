@@ -11,6 +11,7 @@
 		"test:watch": "vitest",
 		"test:coverage": "vitest run --coverage",
 		"test:live": "vitest run --config vitest.live.config.ts",
+		"test:obsidian": "vitest run --config vitest.obsidian.config.ts",
 		"lint": "eslint src/ manifest.json && stylelint styles.css",
 		"lint:css": "stylelint styles.css",
 		"lint:fix": "eslint src/ manifest.json --fix"

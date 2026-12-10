@@ -3,6 +3,20 @@
 MiYo Tomo Hashi is licensed under the MIT License (see [LICENSE](LICENSE)). It
 embeds the following third-party material under its own licence.
 
+## obsidian-manabi live test harness (development only)
+
+- **What is used:** the Chrome DevTools Protocol live test harness of
+  obsidian-manabi (`test/live/*`, `scripts/fetch-obsidian-asar.mjs`), adapted
+  into `test/obsidian-live/` and `scripts/` for Hashi's live Obsidian suite
+  (spec 008). Smaller parts (`globalSetup`, launch arguments) come from
+  obsidian-story-forge under the same licence. Each ported file names its
+  source in a header comment. Test tooling only — nothing of it ships in the
+  plugin build.
+- **Source:** https://github.com/MMoMM-org/obsidian-manabi,
+  https://github.com/MMoMM-org/obsidian-story-forge
+- **Copyright:** Copyright (c) 2026 Marcus Breiden / MMoMM-org
+- **Licence:** MIT License (same terms as this repository's [LICENSE](LICENSE)).
+
 ## Noto Sans JP — 橋 glyph outline
 
 - **What is used:** the outline of the glyph 橋 (U+6A4B, CID 22107) from Noto
