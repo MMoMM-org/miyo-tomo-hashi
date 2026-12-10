@@ -3,13 +3,16 @@
  * Pure check helpers of the live suites (spec 008 Phase 3, checks.ts): what a
  * check reads off the snippets' results — header hits among search results
  * (007 1.4), when a polled search has settled, whether a known query shows
- * Hashi's hit (the 1.4 anchor), sentence case (007 3.2).
+ * Hashi's hit (the 1.4 anchor), sentence case (007 3.2), what the tab shows
+ * for a settings object and how a read differs from it (007 4.1, 4.2, 4.5).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { hasHashiHit, headerSearchHits, HEADER_TAGLINE, searchSettler, sentenceCaseProblem } from "../../obsidian-live/checks";
-import { HASHI_TAB_NAME, type SearchHits } from "../../obsidian-live/page";
+import { DEFAULT_SETTINGS } from "../../../src/types/index";
+import { controlMismatches, hasHashiHit, headerSearchHits, HEADER_TAGLINE, searchSettler, sentenceCaseProblem, shownSettings, type ShownValue } from "../../obsidian-live/checks";
+import { hashiData, MISSING_FOLDER, SEED_TOKEN } from "../../obsidian-live/fixtures";
+import { HASHI_TAB_NAME, type ControlState, type SearchHits } from "../../obsidian-live/page";
 
 const hits = (...list: [string, string][]): SearchHits => ({ via: "groups", hits: list.map(([tab, text]) => ({ tab, text })) });
 
@@ -77,5 +80,71 @@ describe("sentenceCaseProblem (007 3.2)", () => {
 		expect(sentenceCaseProblem("Instruction Executor", NOUNS)).toMatch(/"Executor"/);
 		expect(sentenceCaseProblem("tomo chat", NOUNS)).toMatch(/first letter/);
 		expect(sentenceCaseProblem("", NOUNS)).toMatch(/empty/);
+	});
+});
+
+describe("shownSettings (007 4.1, 4.5: what the tab shows for saved settings)", () => {
+	const upgrade = hashiData("upgrade", { bridge: 40123 });
+	if (upgrade === null) throw new Error("upgrade seed is null");
+
+	it("covers the 13 editable settings: 11 row controls and the 2 lists", () => {
+		const shown = shownSettings(upgrade);
+		expect(shown.rows).toHaveLength(11);
+		expect(shown.lists.map((l) => l.intro)).toEqual(["Location folders", "Tag filters"]);
+		expect(new Set(shown.rows.map((r) => r.row)).size).toBe(11);
+	});
+
+	it("maps each setting to the value its control holds: text as is, port as text, dropdowns by option value, toggles as booleans", () => {
+		const byRow = Object.fromEntries(shownSettings(upgrade).rows.map((r) => [r.row, r.value]));
+		expect(byRow).toEqual({
+			"Container component": "stories",
+			Enable: true,
+			Port: "40123",
+			"Tomo inbox folder": "Inbox",
+			"Execution mode": "auto-run",
+			"Run log retention": "only-after-failed",
+			"Clean up after full apply": true,
+			"Hooks directory": "Scripts/hooks",
+			Hooks: "disabled",
+			"Debug logging": true,
+			"Template folder": "Templates",
+		});
+		expect(shownSettings(upgrade).lists).toEqual([
+			{ intro: "Location folders", entries: ["Projects", MISSING_FOLDER, "Areas"] },
+			{ intro: "Tag filters", entries: ["project/", "area/"] },
+		]);
+	});
+
+	it("differs from the defaults in every row and list for the upgrade seed (4.1 proves carry-over, not defaults)", () => {
+		const defaults = shownSettings(DEFAULT_SETTINGS);
+		const carried = shownSettings(upgrade);
+		carried.rows.forEach((r, i) => expect(r.value, r.row).not.toEqual(defaults.rows[i]?.value));
+		carried.lists.forEach((l, i) => expect(l.entries, l.intro).not.toEqual(defaults.lists[i]?.entries));
+		expect(upgrade.ideBridgeAuthToken).toBe(SEED_TOKEN);
+	});
+});
+
+describe("controlMismatches (compare read controls with expected values)", () => {
+	const ctl = (value: ControlState["value"], label?: string): ControlState => ({ kind: "text", value, disabled: false, ...(label === undefined ? {} : { label }) });
+	const expected: ShownValue[] = [
+		{ row: "Container component", value: "tomo" },
+		{ row: "Enable", value: false },
+		{ row: "Execution mode", value: "confirm", label: "Confirm before run" },
+	];
+
+	it("is empty when every row shows its value (and label where given)", () => {
+		expect(controlMismatches(expected, { "Container component": ctl("tomo"), Enable: ctl(false), "Execution mode": ctl("confirm", "Confirm before run") })).toEqual([]);
+	});
+
+	it("names each row whose value or label differs, and rows that are missing", () => {
+		const problems = controlMismatches(expected, { "Container component": ctl("stories"), "Execution mode": ctl("confirm", "Silent") });
+		expect(problems).toHaveLength(3);
+		expect(problems[0]).toMatch(/Container component.*"tomo".*"stories"/);
+		expect(problems[1]).toMatch(/Enable.*not found/);
+		expect(problems[2]).toMatch(/Execution mode.*label.*"Confirm before run".*"Silent"/);
+	});
+
+	it("does not treat a toggle's false as the text \"false\"", () => {
+		expect(controlMismatches([{ row: "Enable", value: false }], { Enable: ctl("false") })).toHaveLength(1);
 	});
 });

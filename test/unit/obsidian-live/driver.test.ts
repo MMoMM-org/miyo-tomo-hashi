@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReviewShots, type TargetLookup } from "../../obsidian-live/capture";
 import { DRAG_SETTLE_MS, Driver } from "../../obsidian-live/driver";
 import { DRAG_ATTEMPTS } from "../../obsidian-live/input";
-import { closeSettingsSnippet, listSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
+import { closeSettingsSnippet, listSnippet, settingRowSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
 import { focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
 import type { CdpClient } from "../../obsidian-live/types";
 import { fakeCdp, type FakeCdp } from "./fakeCdp";
@@ -85,6 +85,17 @@ describe("input routing (main vs settings window target)", () => {
 		expect(settings.commands("Input.insertText")).toEqual([{ text: "23999" }]);
 		expect((settings.commands("Input.dispatchKeyEvent")[0] as { key: string }).key).toBe("Tab");
 		expect(main.sent).toEqual([]);
+	});
+});
+
+describe("controls (007 4.1/4.2/4.5 read many rows at once)", () => {
+	it("maps each row name to its control, null for a row that is not shown", async () => {
+		const toggle = { kind: "toggle", value: true, disabled: false };
+		const main = fakeCdp("main", {
+			evaluate: (expr) => (expr === settingRowSnippet("Enable") ? { name: "Enable", control: toggle } : expr === settingRowSnippet("Gone") ? null : undefined),
+		});
+		const { driver } = driverWith(main, null);
+		expect(await driver.controls(["Enable", "Gone"])).toEqual({ Enable: toggle, Gone: null });
 	});
 });
 

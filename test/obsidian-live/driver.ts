@@ -38,6 +38,7 @@ import {
 	type ModalState,
 	type NoticesState,
 	type SearchHits,
+	type ControlState,
 	type SettingRow,
 	type SettingsState,
 } from "./page";
@@ -178,6 +179,13 @@ export class Driver {
 
 	row(name: string): Promise<SettingRow | null> {
 		return this.eval<SettingRow | null>(settingRowSnippet(name));
+	}
+
+	/** The controls of rows `names` (null for a row not shown), keyed by row name — checks.ts `controlMismatches` input. */
+	async controls(names: readonly string[]): Promise<Record<string, ControlState | null>> {
+		const read: Record<string, ControlState | null> = {};
+		for (const name of names) read[name] = (await this.row(name))?.control ?? null;
+		return read;
 	}
 
 	untilRow(name: string, accept: (row: SettingRow) => boolean, what: string, timeoutMs = UI_TIMEOUT_MS): Promise<SettingRow> {

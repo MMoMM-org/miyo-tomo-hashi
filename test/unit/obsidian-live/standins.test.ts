@@ -15,6 +15,7 @@ import {
 	encodeClientFrame,
 	freePort,
 	holdPort,
+	isPortBusy,
 	RESERVED_PORTS,
 	type BridgeClient,
 } from "../../obsidian-live/standins";
@@ -98,6 +99,36 @@ describe("holdPort", () => {
 		const port = typeof addr === "object" && addr ? addr.port : 0;
 
 		await expect(holdPort(port)).rejects.toMatchObject({ code: "EADDRINUSE" });
+	});
+});
+
+describe("isPortBusy (007 7.1/7.2 skip when 23027 is taken, ADR-8)", () => {
+	const inUse = Object.assign(new Error("listen EADDRINUSE"), { code: "EADDRINUSE" });
+
+	it("is false when the port can be bound, and releases it again", async () => {
+		const release = vi.fn<() => Promise<void>>(async () => {});
+		const hold = vi.fn<(port: number) => Promise<{ release(): Promise<void> }>>(async () => ({ release }));
+		expect(await isPortBusy(23027, hold)).toBe(false);
+		expect(hold).toHaveBeenCalledWith(23027);
+		expect(release).toHaveBeenCalledOnce();
+	});
+
+	it("is true when binding fails with EADDRINUSE", async () => {
+		expect(await isPortBusy(23027, async () => Promise.reject(inUse))).toBe(true);
+	});
+
+	it("rethrows any other bind failure (a broken probe must not turn into a silent skip)", async () => {
+		const denied = Object.assign(new Error("listen EACCES"), { code: "EACCES" });
+		await expect(isPortBusy(23027, async () => Promise.reject(denied))).rejects.toThrow(/EACCES/);
+	});
+
+	it("detects a port really held on loopback", async () => {
+		const port = await freePort();
+		const held = await holdPort(port);
+		cleanups.push(() => held.release());
+		expect(await isPortBusy(port)).toBe(true);
+		await held.release();
+		expect(await isPortBusy(port)).toBe(false);
 	});
 });
 

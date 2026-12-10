@@ -8,7 +8,9 @@
  * Keeping it here keeps page.ts to snippets; every Phase 3 suite puts its
  * pure helpers in this module.
  */
-import { HASHI_TAB_NAME, type SearchHit, type SearchHits } from "./page";
+import type { EditableKey } from "../../src/settings/settingValues";
+import type { PluginSettings } from "../../src/types/index";
+import { HASHI_TAB_NAME, type ControlState, type SearchHit, type SearchHits } from "./page";
 
 /** Hashi's header tagline (src/settings/HeaderSection.ts TAGLINE; checks.test.ts guards the copy). */
 export const HEADER_TAGLINE = "Bridge to your Tomo session — chat, review, run.";
@@ -72,4 +74,68 @@ export function sentenceCaseProblem(text: string, properNouns: readonly string[]
 	if (first[0] !== first[0]?.toUpperCase()) return `${JSON.stringify(text)}: first letter is not upper case`;
 	const capitalised = words.slice(1).find((w) => /^\p{Lu}/u.test(w) && !properNouns.includes(w));
 	return capitalised === undefined ? null : `${JSON.stringify(text)}: ${JSON.stringify(capitalised)} is capitalised`;
+}
+
+// ── Saved settings as the tab shows them (007 4.1, 4.2, 4.5) ──────────
+
+/** The row control of each editable setting (src/settings/definitions.ts names); typed so a new key fails the build. */
+const SETTING_ROWS: Readonly<Record<EditableKey, string>> = {
+	containerComponent: "Container component",
+	ideBridgeEnabled: "Enable",
+	ideBridgePort: "Port",
+	tomoInboxFolder: "Tomo inbox folder",
+	executionMode: "Execution mode",
+	runLogRetention: "Run log retention",
+	cleanupAfterFullApply: "Clean up after full apply",
+	hooksDir: "Hooks directory",
+	hooksPolicy: "Hooks",
+	debugLogging: "Debug logging",
+	suggestionsTemplateFolder: "Template folder",
+};
+
+/** A row control's expected value (page.ts ControlState.value) and, for dropdowns, optionally its shown label. */
+export interface ShownValue {
+	row: string;
+	value: string | boolean;
+	label?: string;
+}
+
+export interface ShownList {
+	/** The list's intro row ("Location folders", "Tag filters"). */
+	intro: string;
+	entries: string[];
+}
+
+/**
+ * What Hashi's tab shows for `settings` — the 13 editable settings: 11 row
+ * controls (a number input holds its value as text, a dropdown its option
+ * value, a toggle a boolean) and the 2 lists' entries in saved order.
+ */
+export function shownSettings(settings: PluginSettings): { rows: ShownValue[]; lists: ShownList[] } {
+	const rows = (Object.entries(SETTING_ROWS) as [EditableKey, string][]).map(([key, row]) => {
+		const value = settings[key];
+		return { row, value: typeof value === "boolean" ? value : String(value) };
+	});
+	return {
+		rows,
+		lists: [
+			{ intro: "Location folders", entries: [...settings.suggestionsLocationFolders] },
+			{ intro: "Tag filters", entries: [...settings.suggestionsTagFilters] },
+		],
+	};
+}
+
+/** One line per row whose control is missing or shows another value (or label) than expected; empty when all match. */
+export function controlMismatches(expected: readonly ShownValue[], read: Readonly<Record<string, ControlState | null | undefined>>): string[] {
+	const problems: string[] = [];
+	for (const want of expected) {
+		const got = read[want.row];
+		if (got === null || got === undefined) {
+			problems.push(`"${want.row}": row or control not found`);
+			continue;
+		}
+		if (got.value !== want.value) problems.push(`"${want.row}": expected ${JSON.stringify(want.value)}, shows ${JSON.stringify(got.value)}`);
+		if (want.label !== undefined && got.label !== want.label) problems.push(`"${want.row}": expected label ${JSON.stringify(want.label)}, shows ${JSON.stringify(got.label ?? null)}`);
+	}
+	return problems;
 }

@@ -77,6 +77,24 @@ export function holdPort(port: number): Promise<{ release(): Promise<void> }> {
 }
 
 /**
+ * Whether `port` is taken on loopback right now (007 7.1/7.2 skip on a busy
+ * 23027, ADR-8): binds it with `hold` and releases it at once. Only EADDRINUSE
+ * means busy; any other bind failure is rethrown, so a broken probe fails the
+ * check instead of skipping it. `hold` is injectable for tests only.
+ */
+export async function isPortBusy(port: number, hold: (port: number) => Promise<{ release(): Promise<void> }> = holdPort): Promise<boolean> {
+	let held: { release(): Promise<void> };
+	try {
+		held = await hold(port);
+	} catch (err) {
+		if ((err as { code?: unknown }).code === "EADDRINUSE") return true;
+		throw err;
+	}
+	await held.release();
+	return false;
+}
+
+/**
  * A masked client→server control frame (RFC 6455 §5.3: clients MUST mask). FIN
  * set. The stand-in only sends PONG and CLOSE, whose payload §5.5 caps at 125
  * bytes, so there is no extended-length branch.
