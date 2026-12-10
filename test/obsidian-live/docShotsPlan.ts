@@ -138,11 +138,22 @@ export class DocRun {
 		return this.shots.filter((s) => s.status === status).map((s) => s.name);
 	}
 
-	/** "written n · failed m: <names>" (plus "· skipped k" with --only). */
+	/**
+	 * "written n · failed m: <names>" (plus "· skipped k" with --only, and "· cleanup errors e: <names>"
+	 * when undo steps failed — such a shot is written, but the next shots may have started on a changed
+	 * vault or window, so the summary must say so even with exit 0).
+	 */
 	summary(): string {
 		const failed = this.named("failed");
 		const skipped = this.named("skipped").length;
-		return `written ${this.named("written").length} · failed ${failed.length}${failed.length > 0 ? `: ${failed.join(", ")}` : ""}${skipped > 0 ? ` · skipped ${skipped}` : ""}`;
+		const untidy = this.shots.filter((s) => s.cleanupErrors.length > 0);
+		const cleanupErrors = untidy.reduce((n, s) => n + s.cleanupErrors.length, 0);
+		return [
+			`written ${this.named("written").length}`,
+			`failed ${failed.length}${failed.length > 0 ? `: ${failed.join(", ")}` : ""}`,
+			...(skipped > 0 ? [`skipped ${skipped}`] : []),
+			...(cleanupErrors > 0 ? [`cleanup errors ${cleanupErrors}: ${untidy.map((s) => s.name).join(", ")}`] : []),
+		].join(" · ");
 	}
 
 	failed(): boolean {
@@ -356,9 +367,18 @@ export const CLOCK_GLOBAL = "__hashiDocClock";
 
 /**
  * Freezes the page clock at `iso`: `Date.now()`, `new Date()`, `Date()` and `performance.now()` return
- * fixed values; dated constructors and Date's statics keep working (`instanceof Date` holds). A second
- * install first restores the first. Evaluated in the main window (the executor's `clock.now()` is
- * `new Date()`, discovery-verified). Returns true.
+ * fixed values; dated constructors and Date's statics keep working (`instanceof Date` holds, subclasses
+ * of Date construct their own instances via `Reflect.construct`). A second install first restores the
+ * first. Evaluated in the main window (the executor's `clock.now()` is `new Date()`, discovery-verified).
+ * Returns true.
+ *
+ * Why `performance.now()` too: SDD ADR-9 specifies a "page-side Date/performance shim" (owner decision,
+ * spec README 2026-12-09) so that durations in the summary and run log are byte-stable whichever of the
+ * two clocks a duration is measured with — Hashi's src/ uses only `Date` today, but a duration moved to
+ * `performance.now()` would otherwise silently make the images differ run to run. The freeze is
+ * window-wide but short-lived: only the frozen-clock shots install it, and the shot loop registers
+ * `restoreClockSnippet()` as the first undo step (LIFO: it runs last), which puts back the original
+ * `Date` and `performance.now` (an inherited `now` is restored by deleting the own property).
  */
 export function freezeClockSnippet(iso: string): string {
 	const ms = Date.parse(iso);
@@ -374,7 +394,7 @@ export function freezeClockSnippet(iso: string): string {
 		const perfAt = realNow.call(perf);
 		function FrozenDate(...args) {
 			if (!new.target) return new RealDate(FROZEN).toString();
-			return args.length === 0 ? new RealDate(FROZEN) : new RealDate(...args);
+			return Reflect.construct(RealDate, args.length === 0 ? [FROZEN] : args, new.target);
 		}
 		FrozenDate.prototype = RealDate.prototype;
 		FrozenDate.now = () => FROZEN;

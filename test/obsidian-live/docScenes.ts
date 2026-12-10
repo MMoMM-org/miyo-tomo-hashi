@@ -15,9 +15,10 @@
  * to the real disconnected state, and the docs caption says so (owner decision, ADR-9).
  *
  * Type-checked only (npm run build); it imports the driver, so unit tests never import it. Pure parts
- * live in docShotsPlan.ts.
+ * live in docShotsPlan.ts (shot loop, clock) and docRunEnd.ts (ending a run, vault restore).
  */
 import type { Cleanup } from "./cleanups";
+import { endRunThenRestore, type RunStep } from "./docRunEnd";
 import {
 	DOCS_FAILING_SET,
 	DOCS_FROZEN_CLOCK,
@@ -47,6 +48,8 @@ export interface DocContext {
 
 /** How long a whole executor run may take to finish in an undo step. */
 const RUN_FINISH_MS = 45_000;
+/** Bounded poll interval between in-page run-ending steps (each step clicks at most one dialog button). */
+const RUN_POLL_MS = 300;
 /** Pixels around a menu/strip region. */
 const PAD = 8;
 
@@ -111,8 +114,6 @@ function executeSetSnippet(sourcePath: string): string {
 	})()`;
 }
 
-type RunStep = "done" | "disclosure" | "closing" | "cancelling" | "running";
-
 /**
  * One step towards "no run in flight": the gate released, a hook disclosure answered "Disable", a
  * preview cancelled, a summary closed (in-page clicks: undo only, never a pictured action).
@@ -158,18 +159,21 @@ function restorableFiles(ports: { bridge: number }): Record<string, string> {
 	return out;
 }
 
-/** Ends any run (gate released, dialogs answered/closed) and restores the vault; safe to call twice. */
+/**
+ * Ends any run (gate released, dialogs answered/closed) and restores the vault; safe to call twice. The
+ * restore runs even when the run does not end or a step fails (docRunEnd.ts), so the next shot never
+ * starts on a changed vault; the run's error is rethrown after it.
+ */
 async function endRun(ctx: DocContext): Promise<void> {
-	const deadline = Date.now() + RUN_FINISH_MS;
-	let doneReads = 0;
-	let last: RunStep = "running";
-	while (doneReads < 2) {
-		if (Date.now() > deadline) throw new Error(`the executor run did not finish within ${RUN_FINISH_MS} ms (last step: ${last})`);
-		last = await ctx.d.eval<RunStep>(finishRunStepSnippet());
-		doneReads = last === "done" ? doneReads + 1 : 0;
-		await sleep(300);
-	}
-	await ctx.d.eval(restoreVaultSnippet(restorableFiles(ctx.ports)));
+	await endRunThenRestore({
+		step: () => ctx.d.eval<RunStep>(finishRunStepSnippet()),
+		release: () => ctx.d.eval(releaseDocGateSnippet()),
+		restore: () => ctx.d.eval(restoreVaultSnippet(restorableFiles(ctx.ports))),
+		sleep,
+		now: () => Date.now(),
+		timeoutMs: RUN_FINISH_MS,
+		pollMs: RUN_POLL_MS,
+	});
 }
 
 const executionDialog = (ms: readonly ModalState[], button: string) => ms.some((m) => m.buttons.includes(button) && m.buttons.includes("Cancel"));

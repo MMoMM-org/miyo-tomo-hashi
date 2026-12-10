@@ -41,6 +41,21 @@ describe("frozen clock snippets", () => {
 		expect(typeof (Date as unknown as () => string)()).toBe("string");
 	});
 
+	it("lets subclasses of Date construct instances of the subclass while frozen", () => {
+		run(freezeClockSnippet(ISO));
+		class Stamp extends Date {
+			label(): string {
+				return `at ${this.toISOString()}`;
+			}
+		}
+		const now = new Stamp();
+		expect(now).toBeInstanceOf(Stamp);
+		expect(now.label()).toBe(`at ${ISO}`);
+		const dated = new Stamp(0);
+		expect(dated).toBeInstanceOf(Stamp);
+		expect(dated.label()).toBe("at 1970-01-01T00:00:00.000Z");
+	});
+
 	it("restores the originals and reports whether a clock was frozen", () => {
 		expect(run<boolean>(restoreClockSnippet())).toBe(false);
 		run(freezeClockSnippet(ISO));

@@ -295,6 +295,18 @@ describe("runDocShots", () => {
 		expect(result.shots[0]).toMatchObject({ status: "written", cleanupErrors: ["vault not restored"] });
 		expect(stage.cleanups.size).toBe(0);
 		expect(log).toEqual(["executor-summary: written — 1 cleanup error: vault not restored"]);
+		expect(result.summary()).toBe("written 1 · failed 0 · cleanup errors 1: executor-summary");
+	});
+
+	it("summary counts every cleanup error and names the shots that had one; report.json keeps them per shot", async () => {
+		const failingUndo = (n: number): DocShot<SceneCtx>["scene"] => (ctx) => {
+			for (let i = 0; i < n; i++) ctx.onCleanup(() => Promise.reject(new Error(`undo ${i}`)));
+			return Promise.resolve(region());
+		};
+		const result = await run(okStage(), [shot("run-log", { scene: failingUndo(2) }), shot("executor-summary"), shot("status-bar-bridge", { scene: failingUndo(1) })]);
+		expect(result.summary()).toBe("written 3 · failed 0 · cleanup errors 3: run-log, status-bar-bridge");
+		const json = JSON.parse(JSON.stringify(result)) as { shots: Array<{ name: string; cleanupErrors: string[] }> };
+		expect(json.shots.map((s) => s.cleanupErrors.length)).toEqual([2, 0, 1]);
 	});
 
 	it("runs only the --only shots; the others are skipped and never prepared (F6 AC3)", async () => {
