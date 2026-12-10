@@ -18,7 +18,7 @@ npm run build        # tsc check + esbuild production bundle (main.js + styles.c
 npm run dev          # esbuild watch mode for development
 ```
 
-Obsidian expects `main.js` at the plugin root — NOT `dist/`. The esbuild config handles this.
+`npm run build` writes the plugin files to `build/` (the folder the live harness copies from); `npm run dev` emits `main.js` at the repo root. Obsidian needs `main.js` at the plugin folder's root — not in `dist/`.
 
 ## Test
 

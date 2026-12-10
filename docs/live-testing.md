@@ -8,7 +8,7 @@ The live suite runs on the maintainer's macOS host only. Everywhere else (the Do
 
 - **macOS** with Obsidian installed. The default binary is `/Applications/Obsidian.app/Contents/MacOS/Obsidian`; set `OBSIDIAN_BIN` for another location.
 - **Obsidian at or above the plugin's `minAppVersion`** (`manifest.json`, currently `1.14.4`). The launch stops before any check runs when the running Obsidian is older, and the message names both versions. See [Choosing the Obsidian version](#choosing-the-obsidian-version).
-- **Node 22 or newer.** The CDP client uses Node's built-in `WebSocket`; no extra dependency.
+- **Node with a built-in `WebSocket` (Node 22 or newer).** The CDP client uses it; no extra dependency.
 - **A plain production build in `build/`.** Run `npm run build` before every live run. The live commands do not build; they copy `build/main.js`, `manifest.json` and `styles.css` into the temporary vault and fail with "run npm run build first" when the build is missing.
 
 > **Warning:** use plain `npm run build` before a live run, never `HASHI_DEPLOY_VAULT=1 npm run build`. The deploy flag also copies the plugin into the local QA vault `test/Hashi/`; the live suite does not need it and must not change that vault.
@@ -29,7 +29,7 @@ node scripts/fetch-obsidian-asar.mjs <x.y.z|latest>    # download an Obsidian ap
 npm run build && npm run test:obsidian
 ```
 
-The check files run one after another in a single worker, one Obsidian at a time, in a fixed order and without retries. Each file launches its own seeded instance, so a file can also run on its own. Your own Obsidian can stay open: every launch uses its own temporary profile, and bridge checks use a free port. The exceptions are rows 7.1 and 7.2: they bind the default port 23027 and skip when it is busy, for example when your own Hashi bridge is running.
+The check files run one after another in a single worker, one Obsidian at a time, in a fixed order and without retries. Each file launches its own seeded instance, so a file can also run on its own. Your own Obsidian can stay open: every launch uses its own temporary profile, and bridge checks use a free port (except rows 7.1 and 7.2, see below).
 
 Select checks with the usual vitest arguments after `--`:
 
@@ -107,7 +107,7 @@ test/obsidian-live/output/<stamp>/
 ├── summary.md                      # per spec 007 row: PASS / FAIL / SKIP (reason) / MISSING, links to
 │                                   # failure folders, the Isolation line, and the manual rows (always)
 ├── obsidian-<label>-<n>.log        # stdout/stderr of each Obsidian launch
-├── failures/<row>-<slug>/          # one per failed check: <window>.png (main and settings window),
+├── failures/<row>-<slug>/          # one per failed check (first row id + a slug of the title): <window>.png (main + settings window),
 │                                   # console.txt (console since the check started), state.json
 ├── review/<row>-<name>-<theme>.png # review screenshots (HASHI_OBSIDIAN_REVIEW_SHOTS=1 only)
 └── docs-shots/                     # docs:screenshots only: report.json (written / failed / skipped),
@@ -157,7 +157,7 @@ The script downloads `obsidian-<x.y.z>.asar.gz` from the obsidianmd/obsidian-rel
 - **Vault:** a new folder under the OS temp dir (`hashi-live-vault-*`) holding only the seeded files and the built plugin, enabled without the restricted-mode prompt.
 - **Profile:** Obsidian starts with `--user-data-dir=<temp>/hashi-live-profile-*`, which lists only the temp vault and turns app updates off. Your real profile and vaults are never opened.
 - **No Docker:** the seeds set no Tomo instance, so Hashi never dials Docker. The instance-picker check only opens the picker and closes it with Escape.
-- **Bridge:** checks start the IDE bridge on a free port (rows 7.1/7.2 use the default 23027 and skip when it is busy) and provide local stand-ins (a client that answers PING, a port holder) themselves.
+- **Bridge:** checks start the IDE bridge on a free port (except rows 7.1/7.2, see [Run the checks](#run-the-checks)) and provide local stand-ins (a client that answers PING, a port holder) themselves.
 - **Cleanup:** after each file, and on a failure or Ctrl-C, the harness quits the Obsidian it started and deletes its temp vault and profile (unless kept).
 - **Isolation gate:** your real `obsidian.json` and Hashi `data.json` are fingerprinted before the run and compared after it; the self-test also scans the repository for stray writes.
 
