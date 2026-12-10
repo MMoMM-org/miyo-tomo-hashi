@@ -44,7 +44,7 @@ Turns the 89 automatable rows of spec 007's checklist into live checks with a st
   4. Validate: build; lint; coverage gate (after T3.7) lists these rows as covered
   5. Success: rows covered and titled `[ref: PRD/F3 AC1]`; review shots `[ref: PRD/F5 AC1]`
 
-- [ ] **T3.2 Carry-over and fresh-install checks** `[activity: testing]`
+- [x] **T3.2 Carry-over and fresh-install checks** `[activity: testing]`
 
   1. Prime: rows 4.1, 9.19 (upgrade seed) and 4.2, 4.3, 4.5, 7.1, 7.2 (fresh seed); 4.2 default Container component is "tomo" `[ref: SDD/Directory Map — settings-carryover.test.ts, settings-fresh.test.ts; SDD/Implementation Examples — fresh-seed relaunch trace]`
   2. Test: `settings-carryover.test.ts` and `settings-fresh.test.ts`; 4.5 uses `restart(mutate)`; carry-over checks assert the carried values, not `settings_version` on disk (Hashi migrates 2 → 3 on load); 7.1/7.2 probe 23027 first and `ctx.skip("port 23027 in use")` when busy
