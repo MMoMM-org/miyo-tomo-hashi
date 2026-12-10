@@ -1,6 +1,6 @@
 ---
 title: "Phase 3: Spec 007 live suites"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 3
 ---
@@ -71,7 +71,7 @@ Turns the 89 automatable rows of spec 007's checklist into live checks with a st
 - [x] **T3.5 Settings search checks** `[activity: testing]`
 
   1. Prime: rows 8.1–8.26 `[ref: SDD/Directory Map — settings-search.test.ts]`
-  2. Test: `settings-search.test.ts` — search term → click the hit → verify the target row is shown/highlighted (ADR-11 search-class fallback)
+  2. Test: `settings-search.test.ts` — search term → click the hit → verify the target row is shown (highlight class logged for discovery; ADR-11 search-class fallback)
   3. Implement: the suite file; helpers it needs that do not exist yet go into `driver.ts`/`page.ts` (pure parts unit-tested in `test/unit/obsidian-live/page.test.ts`)
   4. Validate: build; lint
   5. Success: rows covered `[ref: PRD/F3 AC1]`
@@ -92,6 +92,6 @@ Turns the 89 automatable rows of spec 007's checklist into live checks with a st
   4. Validate: `npm test` green with the gate; build; lint
   5. Success: 89/89 rows mapped and guarded in the container `[ref: PRD/F3 AC1]`; checklist marks every row `[ref: PRD/F8 AC2]`
 
-- [ ] **T3.8 Phase Validation** `[activity: validate]`
+- [x] **T3.8 Phase Validation** `[activity: validate]`
 
   - `npm run build`, `npm test` (incl. the coverage gate), `npm run lint` green; `npm run test:obsidian` skips with exit 0. Drift check: every SDD-mapped test file exists with the listed rows.
