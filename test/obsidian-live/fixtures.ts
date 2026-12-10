@@ -14,6 +14,7 @@
  */
 
 import { DEFAULT_SETTINGS, type PluginSettings } from "../../src/types/index";
+import { RESERVED_PORTS } from "./standins";
 import { PLUGIN_ID } from "./vault";
 
 export type SeedPreset = "fresh" | "standard" | "upgrade";
@@ -28,8 +29,6 @@ export const DATA_JSON = `.obsidian/plugins/${PLUGIN_ID}/data.json`;
 /** Invented bridge token in Hashi's `hashi_<UUID>` format. */
 export const SEED_TOKEN = "hashi_5eed0008-0000-4000-8000-0b5d1a4e0001";
 
-/** 23026 = Kado, 23027 = Hashi's default bridge port (possibly held by the owner's Obsidian). */
-const RESERVED_PORTS = [23026, 23027];
 
 /** A location folder the seeded vault does not have (007 row 9.19: stays listed and deletable). */
 export const MISSING_FOLDER = "Archive/Gone";

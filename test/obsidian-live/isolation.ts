@@ -12,8 +12,8 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { PLUGIN_ID } from "./vault";
 
-const PLUGIN_ID = "miyo-tomo-hashi";
 
 export type FileFingerprint =
 	| { path: string; exists: false }

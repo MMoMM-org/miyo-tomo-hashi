@@ -129,6 +129,8 @@ describe("writeEvidence", () => {
 		const second = await writeEvidence(input);
 		const third = await writeEvidence(input);
 
+		expect(first.relDir).toBe(path.join("failures", failureDirName(TITLE)));
+		expect(second.relDir).toBe(`${first.relDir}-2`);
 		expect(second.dir).toBe(`${first.dir}-2`);
 		expect(third.dir).toBe(`${first.dir}-3`);
 	});

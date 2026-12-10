@@ -27,13 +27,21 @@ export interface EvidenceInput {
 }
 
 export interface EvidenceResult {
+	/** Absolute folder actually written (`-2`, `-3`… when the name was taken). */
 	dir: string;
+	/** `dir` relative to `outputDir`, e.g. `failures/<row>-<slug>`; may carry a `-N` suffix the reporter link lacks. */
+	relDir: string;
 	/** Captures that failed, `"<what>: <message>"`. */
 	errors: string[];
 }
 
 const MAX_SUFFIX = 100;
 
+/**
+ * Writes the evidence and returns the folder it actually used. summary.md (runLog.ts)
+ * links the unsuffixed `failures/<failureDirName(title)>/`; a `-N` suffix only occurs
+ * for two failing checks with identical titles, where the link targets the first.
+ */
 export async function writeEvidence(input: EvidenceInput): Promise<EvidenceResult> {
 	const dir = await claimDir(path.join(input.outputDir, "failures"), failureDirName(input.title));
 	const errors: string[] = [];
@@ -64,7 +72,7 @@ export async function writeEvidence(input: EvidenceInput): Promise<EvidenceResul
 		json = dump(null);
 	}
 	await writeFile(path.join(dir, "state.json"), json);
-	return { dir, errors };
+	return { dir, relDir: path.relative(input.outputDir, dir), errors };
 }
 
 /** A window label as a single file name: no path separators or other unsafe characters. */

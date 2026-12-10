@@ -101,17 +101,19 @@ function skipReasonOf(env: Env, bin: string, exists: (file: string) => boolean):
 export function resolveLiveConfig(env: Env, probes: ConfigProbes, repoRoot: string): LiveConfig {
 	const bin = nonEmpty(env["OBSIDIAN_BIN"]) ?? DEFAULT_OBSIDIAN_BIN;
 	const skipReason = skipReasonOf(env, bin, probes.exists);
-	const windowRaw = nonEmpty(env["HASHI_OBSIDIAN_WINDOW"]);
-	const stamp = nonEmpty(env["HASHI_OBSIDIAN_RUN_STAMP"]) ?? runStamp(probes.now());
+		const stamp = nonEmpty(env["HASHI_OBSIDIAN_RUN_STAMP"]) ?? runStamp(probes.now());
 	const config: LiveConfig = {
 		bin,
 		available: skipReason === undefined,
 		pluginDir: path.resolve(repoRoot, nonEmpty(env["HASHI_OBSIDIAN_PLUGIN_DIR"]) ?? "build"),
 		reviewShots: flag(env["HASHI_OBSIDIAN_REVIEW_SHOTS"]),
 		keep: flag(env["HASHI_OBSIDIAN_KEEP"]),
-		window: windowRaw === undefined ? DEFAULT_WINDOW : parseWindowSize(windowRaw),
+		window: DEFAULT_WINDOW,
 		outputDir: path.join(repoRoot, "test", "obsidian-live", "output", stamp),
 	};
+	// Parsed only when live checks can run: an invalid value must not turn a container/CI skip into a crash.
+	const windowRaw = nonEmpty(env["HASHI_OBSIDIAN_WINDOW"]);
+	if (skipReason === undefined && windowRaw !== undefined) config.window = parseWindowSize(windowRaw);
 	const asar = nonEmpty(env["OBSIDIAN_ASAR"]);
 	const expectVersion = nonEmpty(env["OBSIDIAN_EXPECT_VERSION"]);
 	if (skipReason !== undefined) config.skipReason = skipReason;

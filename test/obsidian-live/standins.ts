@@ -144,11 +144,9 @@ export function bridgeClient(port: number, token: string): Promise<BridgeClient>
 		const settle = () => {
 			if (settled) return;
 			settled = true;
-			// eslint-disable-next-line obsidianmd/prefer-window-timers -- runs under jiti in node, where there is no window
 			clearTimeout(timer);
 			resolve(client);
 		};
-		// eslint-disable-next-line obsidianmd/prefer-window-timers -- runs under jiti in node, where there is no window
 		const timer = setTimeout(() => {
 			socket.destroy();
 			settle();

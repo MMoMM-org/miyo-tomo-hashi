@@ -19,6 +19,21 @@ const AT = new Date(2026, 11, 10, 9, 5, 3);
 const everything: ConfigProbes = { exists: () => true, now: () => AT };
 const nothing: ConfigProbes = { exists: () => false, now: () => AT };
 
+describe("resolveLiveConfig window parsing", () => {
+	const bad = { HASHI_OBSIDIAN_WINDOW: "huge" };
+
+	it("does not throw on an invalid window when Obsidian is unavailable; the skip reason stays", () => {
+		const cfg = resolveLiveConfig(bad, nothing, "/repo");
+		expect(cfg.available).toBe(false);
+		expect(cfg.skipReason).toContain("Obsidian not found");
+		expect(cfg.window).toEqual(DEFAULT_WINDOW);
+	});
+
+	it("still throws on an invalid window when Obsidian is available", () => {
+		expect(() => resolveLiveConfig(bad, everything, "/repo")).toThrow(/HASHI_OBSIDIAN_WINDOW/);
+	});
+});
+
 describe("resolveLiveConfig", () => {
 	it("defaults to the macOS app, the plain build and a 1280x900 window", () => {
 		const cfg = resolveLiveConfig({}, everything, "/repo");
