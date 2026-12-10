@@ -28,6 +28,8 @@ const AUTH_HEADER = "x-claude-code-ide-authorization";
 
 const OP_CLOSE = 0x8;
 const OP_PONG = 0xa;
+/** RFC 6455 §5.5: control frame payloads are at most 125 bytes. */
+const MAX_CONTROL_PAYLOAD = 125;
 
 /** Bind port 0 on loopback, read the assigned port, close. */
 function probeEphemeralPort(): Promise<number> {
@@ -47,7 +49,7 @@ function probeEphemeralPort(): Promise<number> {
  * `exclude`. Retries up to 5 times. `probe` is injectable for tests only.
  */
 export async function freePort(
-	exclude: number[] = [],
+	exclude: readonly number[] = [],
 	probe: () => Promise<number> = probeEphemeralPort,
 ): Promise<number> {
 	for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -74,12 +76,17 @@ export function holdPort(port: number): Promise<{ release(): Promise<void> }> {
 	});
 }
 
-/** A masked client→server frame (RFC 6455 §5.3: clients MUST mask). FIN set, payload < 64 KiB. */
+/**
+ * A masked client→server control frame (RFC 6455 §5.3: clients MUST mask). FIN
+ * set. The stand-in only sends PONG and CLOSE, whose payload §5.5 caps at 125
+ * bytes, so there is no extended-length branch.
+ */
 export function encodeClientFrame(opcode: number, payload: Buffer = Buffer.alloc(0)): Buffer {
 	const len = payload.length;
-	if (len > 0xffff) throw new Error("encodeClientFrame: payload too large");
-	const header =
-		len < 126 ? Buffer.from([0x80 | opcode, 0x80 | len]) : Buffer.from([0x80 | opcode, 0x80 | 126, len >> 8, len & 0xff]);
+	if (len > MAX_CONTROL_PAYLOAD) {
+		throw new Error(`encodeClientFrame: control payload ${len} > ${MAX_CONTROL_PAYLOAD} bytes`);
+	}
+	const header = Buffer.from([0x80 | opcode, 0x80 | len]);
 	const maskKey = randomBytes(4);
 	const masked = Buffer.alloc(len);
 	for (let i = 0; i < len; i++) {
@@ -137,9 +144,11 @@ export function bridgeClient(port: number, token: string): Promise<BridgeClient>
 		const settle = () => {
 			if (settled) return;
 			settled = true;
+			// eslint-disable-next-line obsidianmd/prefer-window-timers -- runs under jiti in node, where there is no window
 			clearTimeout(timer);
 			resolve(client);
 		};
+		// eslint-disable-next-line obsidianmd/prefer-window-timers -- runs under jiti in node, where there is no window
 		const timer = setTimeout(() => {
 			socket.destroy();
 			settle();
