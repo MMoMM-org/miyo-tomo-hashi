@@ -30,11 +30,16 @@ export interface ConsoleTap {
 	/** Entries recorded since `mark`, across every attached window. */
 	since(mark: number): ConsoleEntry[];
 	/**
-	 * Starts recording a window target; attaching the same target again is a
-	 * no-op. A setup that fails is rolled back, so a later attach can retry.
+	 * Starts recording a window target. Attaching it again is a no-op; while the
+	 * first attach is in flight, the second settles with it. A setup that fails is
+	 * rolled back, so a later attach can retry.
 	 */
 	attach(target: CdpClient, label: string): Promise<void>;
-	/** Stops recording a target (closed window): its listeners go, `collect()` skips it. */
+	/**
+	 * Stops recording a target (closed window): its listeners go, `collect()` skips
+	 * it. An attach of it still in flight is cancelled: the target is not recorded
+	 * when that setup completes.
+	 */
 	detach(target: CdpClient): void;
 	/**
 	 * Adds the in-page buffers' entries the CDP stream did not already record.
@@ -106,15 +111,31 @@ interface PageEntry {
 const CONSOLE_KINDS: Record<string, ConsoleKind> = { error: "error", assert: "error", warning: "warn" };
 
 /**
- * An in-page entry whose text differs from every CDP entry (objects: CDP shows
- * the description, e.g. `Object`, the page JSON) still pairs with an unpaired CDP
- * entry of the same window and kind recorded within this many ms of it.
+ * A CDP entry that renders an object argument as a preview (`isObjectPreview`)
+ * cannot match the page's JSON text, so it pairs with an in-page entry of the same
+ * window and kind recorded within this many ms of it. Other CDP entries pair by
+ * exact text only: a time match could swallow a distinct in-page error.
  */
 const PAIR_WINDOW_MS = 2000;
 
+/**
+ * Whether CDP renders the argument as an object preview (`Object`, `Array(2)`,
+ * `Map(1)`, a DOM node or date) where the in-page tap serialises it as JSON, so
+ * the texts cannot match. Errors render as their stack on both sides, null as `null`.
+ */
+const isObjectPreview = (arg: RemoteObject): boolean =>
+	arg.type === "object" && arg.subtype !== "null" && arg.subtype !== "error";
+
 interface Attached {
 	label: string;
+	/** Emptied when the listeners go, so removing them twice is harmless. */
 	unsubscribe: (() => void)[];
+}
+
+/** An attach in flight: a concurrent attach of its target joins `setup`, `detach` cancels it. */
+interface Attaching {
+	attached: Attached;
+	setup: Promise<void>;
 }
 
 export function createConsoleTap(options: ConsoleTapOptions = {}): ConsoleTap {
@@ -122,28 +143,34 @@ export function createConsoleTap(options: ConsoleTapOptions = {}): ConsoleTap {
 	const now = options.now ?? Date.now;
 	const entries: ConsoleEntry[] = [];
 	const targets = new Map<CdpClient, Attached>();
-	/** Attaches in flight: a concurrent attach of the same target waits for the first. */
-	const attaching = new Map<CdpClient, Promise<void>>();
+	const attaching = new Map<CdpClient, Attaching>();
 	/** Indexes of entries no in-page entry may pair with: CDP entries already paired, in-page-only entries. */
 	const paired = new Set<number>();
+	/** Indexes of CDP entries rendering an object as a preview: only these pair by time. */
+	const previews = new Set<number>();
 
 	const allowed = (text: string): boolean =>
 		allowlist.some((p) => (typeof p === "string" ? text.includes(p) : p.test(text)));
 
-	const record = (window: string, kind: ConsoleKind, text: string, at = now()): void => {
-		if (!allowed(text)) entries.push({ window, kind, text, at });
+	/** Records an entry unless it is allowlisted noise; returns its index, or -1. */
+	const record = (window: string, kind: ConsoleKind, text: string, at = now()): number =>
+		allowed(text) ? -1 : entries.push({ window, kind, text, at }) - 1;
+
+	const recordRemote = (window: string, kind: ConsoleKind, objects: RemoteObject[]): void => {
+		const i = record(window, kind, objects.map(showRemote).join(" "));
+		if (i !== -1 && objects.some(isObjectPreview)) previews.add(i);
 	};
 
 	const listen = (target: CdpClient, label: string): (() => void)[] => [
 		target.on("Runtime.consoleAPICalled", (p) => {
 			const { type, args } = p as { type?: string; args?: RemoteObject[] };
 			const kind = CONSOLE_KINDS[type ?? ""];
-			if (kind !== undefined) record(label, kind, (args ?? []).map(showRemote).join(" "));
+			if (kind !== undefined) recordRemote(label, kind, args ?? []);
 		}),
 		target.on("Runtime.exceptionThrown", (p) => {
 			const details = (p as { exceptionDetails?: { text?: string; exception?: RemoteObject } }).exceptionDetails;
-			const exception = details?.exception;
-			record(label, "exception", exception ? showRemote(exception) : (details?.text ?? "unknown exception"));
+			if (details?.exception) recordRemote(label, "exception", [details.exception]);
+			else record(label, "exception", details?.text ?? "unknown exception");
 		}),
 		target.on("Log.entryAdded", (p) => {
 			const entry = (p as { entry?: { level?: string; text?: string } }).entry;
@@ -151,18 +178,24 @@ export function createConsoleTap(options: ConsoleTapOptions = {}): ConsoleTap {
 		}),
 	];
 
-	const setUp = async (target: CdpClient, label: string): Promise<void> => {
-		const unsubscribe = listen(target, label);
+	const unlisten = (attached: Attached): void => {
+		for (const off of attached.unsubscribe.splice(0)) off();
+	};
+
+	/** Whether `attached` is still its target's attach in flight: `detach` cancels it by removal. */
+	const inFlight = (target: CdpClient, attached: Attached): boolean => attaching.get(target)?.attached === attached;
+
+	const setUp = async (target: CdpClient, attached: Attached): Promise<void> => {
 		try {
 			await target.send("Runtime.enable");
 			await target.send("Log.enable");
 			await target.send("Page.addScriptToEvaluateOnNewDocument", { source: IN_PAGE_TAP });
 			await target.evaluate<void>(IN_PAGE_TAP);
 		} catch (err) {
-			for (const off of unsubscribe) off();
+			unlisten(attached);
 			throw err;
 		}
-		targets.set(target, { label, unsubscribe });
+		if (inFlight(target, attached)) targets.set(target, attached);
 	};
 
 	/** Index of the unpaired CDP entry an in-page entry duplicates, or -1. */
@@ -172,7 +205,7 @@ export function createConsoleTap(options: ConsoleTapOptions = {}): ConsoleTap {
 				!paired.has(i) &&
 				e.window === label &&
 				e.kind === p.kind &&
-				(by === "text" ? e.text === p.text : Math.abs(e.at - p.at) <= PAIR_WINDOW_MS),
+				(by === "text" ? e.text === p.text : previews.has(i) && Math.abs(e.at - p.at) <= PAIR_WINDOW_MS),
 		);
 
 	return {
@@ -181,17 +214,22 @@ export function createConsoleTap(options: ConsoleTapOptions = {}): ConsoleTap {
 
 		attach(target, label) {
 			if (targets.has(target)) return Promise.resolve();
-			const inFlight = attaching.get(target);
-			if (inFlight) return inFlight;
-			const setup = setUp(target, label).finally(() => attaching.delete(target));
-			attaching.set(target, setup);
+			const pending = attaching.get(target);
+			if (pending) return pending.setup;
+			const attached: Attached = { label, unsubscribe: listen(target, label) };
+			const setup = setUp(target, attached).finally(() => {
+				if (inFlight(target, attached)) attaching.delete(target);
+			});
+			attaching.set(target, { attached, setup });
 			return setup;
 		},
 
 		detach(target) {
+			const pending = attaching.get(target);
+			if (pending) unlisten(pending.attached);
+			attaching.delete(target);
 			const attached = targets.get(target);
-			if (!attached) return;
-			for (const off of attached.unsubscribe) off();
+			if (attached) unlisten(attached);
 			targets.delete(target);
 		},
 
@@ -215,9 +253,8 @@ export function createConsoleTap(options: ConsoleTapOptions = {}): ConsoleTap {
 						paired.add(twin);
 						continue;
 					}
-					const before = entries.length;
-					record(label, p.kind, p.text, p.at);
-					if (entries.length > before) paired.add(before);
+					const i = record(label, p.kind, p.text, p.at);
+					if (i !== -1) paired.add(i);
 				}
 			}
 		},

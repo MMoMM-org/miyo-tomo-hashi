@@ -14,10 +14,25 @@ class FakeCdp implements CdpClient {
 	readonly evaluated: string[] = [];
 	pageBuffer: unknown[] = [];
 	private readonly handlers = new Map<string, ((params: unknown) => void)[]>();
+	private readonly held = new Map<string, Promise<unknown>>();
 
 	send(method: string, params?: object): Promise<unknown> {
 		this.sent.push({ method, params });
-		return Promise.resolve({});
+		const held = this.held.get(method);
+		this.held.delete(method);
+		return held ?? Promise.resolve({});
+	}
+	/** Makes the next `send(method)` pend until the test releases or fails it. */
+	hold(method: string): { release(): void; fail(message: string): void } {
+		const controls = { release: (): void => {}, fail: (_message: string): void => {} };
+		this.held.set(
+			method,
+			new Promise((resolve, reject) => {
+				controls.release = () => resolve({});
+				controls.fail = (message) => reject(new Error(message));
+			}),
+		);
+		return controls;
 	}
 	evaluate<T>(expr: string): Promise<T> {
 		this.evaluated.push(expr);
@@ -143,6 +158,37 @@ describe("consoleTap", () => {
 		expect(tap.since(0)[0]?.window).toBe("main");
 	});
 
+	it("shares one setup between concurrent attaches of the same target", async () => {
+		const tap = createConsoleTap();
+		const main = new FakeCdp();
+
+		const first = tap.attach(main, "main");
+		const second = tap.attach(main, "main");
+		await Promise.all([first, second]);
+
+		expect(main.listeners("Runtime.consoleAPICalled")).toBe(1);
+		expect(main.sent.filter((s) => s.method === "Runtime.enable")).toHaveLength(1);
+		main.consoleCall("error", "once");
+		expect(tap.since(0)).toHaveLength(1);
+	});
+
+	it("rejects every concurrent attach when their shared setup fails, and a later attach retries", async () => {
+		const tap = createConsoleTap();
+		const main = new FakeCdp();
+		const enable = main.hold("Runtime.enable");
+
+		const first = tap.attach(main, "main");
+		const second = tap.attach(main, "main");
+		enable.fail("not ready");
+		await Promise.all([expect(first).rejects.toThrow("not ready"), expect(second).rejects.toThrow("not ready")]);
+
+		expect(main.listeners("Runtime.consoleAPICalled")).toBe(0);
+		await tap.attach(main, "main");
+		expect(main.listeners("Runtime.consoleAPICalled")).toBe(1);
+		main.consoleCall("error", "after retry");
+		expect(tap.since(0).map((e) => e.text)).toEqual(["after retry"]);
+	});
+
 	it("formats non-string console arguments by value or description", async () => {
 		const tap = createConsoleTap();
 		const main = new FakeCdp();
@@ -236,19 +282,54 @@ describe("consoleTap", () => {
 		expect(tap.since(0)).toHaveLength(1);
 	});
 
+	it("collect() pairs a call mixing text and an object with its in-page twin", async () => {
+		const tap = createConsoleTap({ now: fixedNow });
+		const main = new FakeCdp();
+		await tap.attach(main, "main");
+
+		// console.error("failed:", { a: 1 }): CDP shows `failed: Object`, the page `failed: {"a":1}`.
+		main.emit("Runtime.consoleAPICalled", {
+			type: "error",
+			args: [
+				{ type: "string", value: "failed:" },
+				{ type: "object", className: "Object", description: "Object" },
+			],
+		});
+		main.pageBuffer = [{ kind: "error", text: 'failed: {"a":1}', at: 1500 }];
+		await tap.collect();
+
+		expect(tap.since(0).map((e) => e.text)).toEqual(["failed: Object"]);
+	});
+
 	it("collect() keeps an in-page entry far apart in time as its own entry", async () => {
 		const tap = createConsoleTap({ now: fixedNow });
 		const main = new FakeCdp();
 		await tap.attach(main, "main");
 
-		main.consoleCall("error", "first");
-		main.pageBuffer = [
-			{ kind: "error", text: "first", at: 1000 },
-			{ kind: "error", text: "later, only in the page", at: 60_000 },
-		];
+		main.emit("Runtime.consoleAPICalled", { type: "error", args: [{ type: "object", description: "Object" }] });
+		main.pageBuffer = [{ kind: "error", text: "later, only in the page", at: 60_000 }];
 		await tap.collect();
 
-		expect(tap.since(0).map((e) => e.text)).toEqual(["first", "later, only in the page"]);
+		expect(tap.since(0).map((e) => e.text)).toEqual(["Object", "later, only in the page"]);
+	});
+
+	// console.assert reaches only CDP: the in-page tap hooks console.error, not console.assert.
+	it.each<[string, object]>([
+		["text", { type: "string", value: "assertion failed" }],
+		["an Error (its stack)", { type: "object", subtype: "error", description: "Error: assertion failed\n    at x" }],
+	])("collect() keeps an in-page-only error close in time to a CDP-only error rendering %s", async (_, arg) => {
+		const tap = createConsoleTap({ now: fixedNow });
+		const main = new FakeCdp();
+		await tap.attach(main, "main");
+
+		main.emit("Runtime.consoleAPICalled", { type: "assert", args: [arg] });
+		main.pageBuffer = [{ kind: "error", text: "only the page saw this", at: 1500 }];
+		await tap.collect();
+
+		expect(tap.since(0).map((e) => e.text)).toEqual([
+			expect.stringContaining("assertion failed"),
+			"only the page saw this",
+		]);
 	});
 
 	it("falls back to the subtype or type for an argument without value or description", async () => {
@@ -302,5 +383,47 @@ describe("consoleTap", () => {
 		expect(main.listeners("Log.entryAdded")).toBe(0);
 		expect(main.evaluated).toEqual([]);
 		expect(tap.since(0)).toEqual([]);
+	});
+
+	it("detach() cancels an attach in flight: recording stops at once and the setup never registers", async () => {
+		const tap = createConsoleTap();
+		const main = new FakeCdp();
+		const enable = main.hold("Runtime.enable");
+
+		const attaching = tap.attach(main, "main");
+		tap.detach(main);
+		main.consoleCall("error", "while attaching");
+		enable.release();
+		await attaching;
+		main.consoleCall("error", "after the setup");
+		main.evaluated.length = 0;
+		await tap.collect();
+
+		const events = ["Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded"];
+		expect(events.map((m) => main.listeners(m))).toEqual([0, 0, 0]);
+		expect(main.evaluated).toEqual([]);
+		expect(tap.since(0)).toEqual([]);
+	});
+
+	it("records a target re-attached while its cancelled attach is still in flight", async () => {
+		const tap = createConsoleTap();
+		const main = new FakeCdp();
+		const cancelledEnable = main.hold("Runtime.enable");
+		const cancelled = tap.attach(main, "main");
+		tap.detach(main);
+		const reEnable = main.hold("Runtime.enable");
+		const reattached = tap.attach(main, "main");
+
+		cancelledEnable.release();
+		await cancelled;
+		reEnable.release();
+		await reattached;
+		main.consoleCall("error", "once");
+		main.evaluated.length = 0;
+		await tap.collect();
+
+		expect(main.listeners("Runtime.consoleAPICalled")).toBe(1);
+		expect(main.evaluated).toEqual([IN_PAGE_DRAIN]);
+		expect(tap.since(0).map((e) => e.text)).toEqual(["once"]);
 	});
 });
