@@ -5,7 +5,7 @@
  * fresh build with Hashi enabled; the profile lists only that vault and
  * disables app updates.
  */
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -149,11 +149,57 @@ describe("vaultWriter (restart mutations, T2.3)", () => {
 		await expect(readFile(path.join(vault, "a.md"))).rejects.toThrow(/ENOENT/);
 	});
 
-	it.each(["../outside.md", "/etc/passwd", "a/../../x", "", ".", "a/.."])("refuses %j (outside the temp vault)", async (rel) => {
+	it.each(["../outside.md", "/etc/passwd", "a/../../x", "", ".", "a/..", "./", "a/../", "x/..", "x/../", "..\\outside.md"])("refuses %j (outside the temp vault, or the vault itself)", async (rel) => {
 		const vault = await createTempVault({}, { pluginDir, tmpRoot: scratch });
 		const writer = vaultWriter(vault);
 		await expect(writer.write(rel, "x")).rejects.toThrow(/vault-relative/);
 		await expect(writer.remove(rel)).rejects.toThrow(/vault-relative/);
 		expect(await readdir(scratch)).not.toContain("outside.md");
+	});
+
+	it("never removes the vault itself", async () => {
+		const vault = await createTempVault({ "keep.md": "k" }, { pluginDir, tmpRoot: scratch });
+		const writer = vaultWriter(vault);
+		for (const rel of ["./", "a/../", "x/.."]) await expect(writer.remove(rel)).rejects.toThrow(/vault-relative/);
+		expect(await read(vault, "keep.md")).toBe("k");
+	});
+
+	it("accepts a file whose name starts with two dots", async () => {
+		const vault = await createTempVault({}, { pluginDir, tmpRoot: scratch });
+		const writer = vaultWriter(vault);
+		await writer.write("..notes.md", "dots");
+		expect(await read(vault, "..notes.md")).toBe("dots");
+	});
+
+	describe("symlinks inside the vault that point outside", () => {
+		let outside: string;
+		let vault: string;
+		beforeEach(async () => {
+			outside = path.join(scratch, "outside");
+			await mkdir(outside);
+			await writeFile(path.join(outside, "secret.md"), "secret");
+			vault = await createTempVault({}, { pluginDir, tmpRoot: scratch });
+			await symlink(outside, path.join(vault, "link"));
+			await symlink(path.join(outside, "secret.md"), path.join(vault, "file-link.md"));
+		});
+
+		it("refuses to write, read or remove through a linked folder", async () => {
+			const writer = vaultWriter(vault);
+			await expect(writer.write("link/new.md", "x")).rejects.toThrow(/outside the vault/);
+			await expect(writer.write("link/deep/new.md", "x")).rejects.toThrow(/outside the vault/);
+			await expect(writer.read("link/secret.md")).rejects.toThrow(/outside the vault/);
+			await expect(writer.remove("link/secret.md")).rejects.toThrow(/outside the vault/);
+			expect(await readdir(outside)).toEqual(["secret.md"]);
+		});
+
+		it("refuses to write or read through a linked file, but removes the link itself", async () => {
+			const writer = vaultWriter(vault);
+			await expect(writer.write("file-link.md", "x")).rejects.toThrow(/outside the vault/);
+			await expect(writer.read("file-link.md")).rejects.toThrow(/outside the vault/);
+			await writer.remove("file-link.md");
+			await writer.remove("link");
+			expect(await readFile(path.join(outside, "secret.md"), "utf8")).toBe("secret");
+			expect(await readdir(vault)).not.toContain("link");
+		});
 	});
 });

@@ -22,7 +22,7 @@
  *   … s.driver.openSettings(); … await s.restart((v) => v.write(DATA_JSON, json)); … await s.close();
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, type WriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -50,6 +50,7 @@ import {
 	restartSequence,
 	stopProcess,
 } from "./lifecycle";
+import { captureOutput, type OutputCapture } from "./output";
 import type { SettingsState } from "./page";
 import { obsidianVersionLine } from "./runLog";
 import { freePort } from "./standins";
@@ -106,18 +107,8 @@ async function tryEvaluate<T>(cdp: CdpClient, expression: string): Promise<T | n
 	}
 }
 
-/** Writes Obsidian's output to `log` (never the terminal); returns its last lines for launch errors. */
-function outputTail(child: ChildProcess, log: WriteStream, maxLines = 40): () => string {
-	const lines: string[] = [];
-	const push = (chunk: Buffer) => {
-		log.write(chunk);
-		lines.push(...chunk.toString("utf8").split("\n").filter((l) => l.trim() !== ""));
-		lines.splice(0, Math.max(0, lines.length - maxLines));
-	};
-	child.stdout?.on("data", push);
-	child.stderr?.on("data", push);
-	return () => (lines.length === 0 ? "(no output)" : lines.join("\n"));
-}
+/** Obsidian is gone (exited, or never started): fails a launch wait at once, with the output tail. */
+class ObsidianExited extends Error {}
 
 interface AttachedWindow {
 	client: CdpClient;
@@ -134,7 +125,10 @@ class HarnessSession implements LiveSession {
 	logFile = "";
 
 	private child: ChildProcess | null = null;
-	private log: WriteStream | null = null;
+	/** Obsidian's stdout/stderr → `logFile` of the current launch. */
+	private output: OutputCapture | null = null;
+	/** The spawn error of the current launch (ENOENT, EACCES), reported by findWindow. */
+	private spawnFailure: Error | null = null;
 	private mainId = "";
 	private readonly windows = new Map<string, AttachedWindow>();
 	private syncing: Promise<unknown> = Promise.resolve();
@@ -173,16 +167,17 @@ class HarnessSession implements LiveSession {
 
 		await mkdir(cfg.outputDir, { recursive: true });
 		this.logFile = path.join(cfg.outputDir, `obsidian-${slug(this.label)}-${++this.launches}.log`);
-		const log = createWriteStream(this.logFile);
-		this.log = log;
 
+		this.spawnFailure = null;
 		const child = spawn(plan.bin, plan.args, { stdio: ["ignore", "pipe", "pipe"] });
 		this.child = child;
-		const tail = outputTail(child, log);
-		const spawnError = new Promise<never>((_, reject) => child.once("error", (e) => reject(new Error(`Cannot start ${plan.bin}: ${e.message}`))));
-		spawnError.catch(() => undefined); // only the race below reports it
+		// `on`, not `once`: a second 'error' (e.g. a failed kill) must not become uncaught.
+		child.on("error", (e) => {
+			this.spawnFailure ??= new Error(`Cannot start ${plan.bin}: ${e.message}`);
+		});
+		this.output = captureOutput([child.stdout, child.stderr], createWriteStream(this.logFile));
 
-		const target = await Promise.race([this.findWindow(child, tail), spawnError]);
+		const target = await this.findWindow(child);
 		this.mainId = target.id;
 		const cdp = new CdpClient(await connectWebSocket(target.webSocketDebuggerUrl ?? ""));
 		this.cdp = cdp;
@@ -195,7 +190,10 @@ class HarnessSession implements LiveSession {
 
 		// Version gate before any check (F2 AC3, F9 AC1/AC2).
 		this.appVersion = gateVersion({
-			userAgent: await cdp.evaluate<string>("navigator.userAgent"),
+			userAgent: await cdp.evaluate<string>("navigator.userAgent").catch((error: unknown) => {
+				this.assertRunning();
+				throw error;
+			}),
 			minAppVersion,
 			bin: cfg.bin,
 			...(cfg.expectVersion === undefined ? {} : { expectVersion: cfg.expectVersion }),
@@ -265,8 +263,9 @@ class HarnessSession implements LiveSession {
 	/** Readiness wait; a timeout throws with the diagnose state and writes launch evidence. */
 	private async ready(cdp: CdpClient, what: string, timeoutMs: number, expression: string): Promise<void> {
 		try {
-			await until(() => tryEvaluate<boolean>(cdp, expression), { timeoutMs, what });
+			await until(() => this.probe<boolean>(cdp, expression), { timeoutMs, what });
 		} catch (error) {
+			if (error instanceof ObsidianExited) throw error; // no page left to diagnose
 			const state = (await tryEvaluate<unknown>(cdp, READINESS_STATE)) ?? "(no answer from the main window)";
 			let evidenceDir: string | undefined;
 			try {
@@ -294,27 +293,56 @@ class HarnessSession implements LiveSession {
 	private async enableCommunityPlugins(cdp: CdpClient): Promise<void> {
 		if (await tryEvaluate<boolean>(cdp, PLUGINS_ON)) return;
 		await cdp.evaluate(ENABLE_BY_FLAG);
-		const enabled = await until(() => tryEvaluate<boolean>(cdp, PLUGINS_ON), {
+		const enabled = await until(() => this.probe<boolean>(cdp, PLUGINS_ON), {
 			timeoutMs: TIMEOUTS.layout,
 			what: "the workspace to come back with community plugins on after the reload",
-		}).catch(() => false);
+		}).catch((error: unknown) => {
+			if (error instanceof ObsidianExited) throw error;
+			return false;
+		});
 		if (enabled) return;
 		await this.ready(cdp, "workspace layout ready", TIMEOUTS.layout, LAYOUT_READY);
 		await cdp.evaluate(ENABLE_BY_API);
 	}
 
-	private async findWindow(child: ChildProcess, tail: () => string): Promise<CdpTarget> {
+	/** Throws when Obsidian is gone, so a wait fails at once instead of running into its timeout. */
+	private assertRunning(): void {
+		const child = this.child;
+		if (child === null || !hasExited(child)) return;
+		if (child.pid === undefined) throw new ObsidianExited(`${this.spawnFailure?.message ?? `Obsidian did not start (${this.cfg.bin})`}\nOutput:\n${this.tail()}`);
+		throw new ObsidianExited(`Obsidian exited during start (code ${String(child.exitCode)}, signal ${String(child.signalCode)})\nOutput:\n${this.tail()}`);
+	}
+
+	/** A readiness probe: null while the page reloads, throws once Obsidian exited. */
+	private async probe<T>(cdp: CdpClient, expression: string): Promise<T | null> {
+		this.assertRunning();
+		const value = await tryEvaluate<T>(cdp, expression);
+		if (value === null) this.assertRunning();
+		return value;
+	}
+
+	private tail(): string {
+		return this.output?.tail() ?? "(no output)";
+	}
+
+	private async findWindow(child: ChildProcess): Promise<CdpTarget> {
+		// A failed spawn has no pid and never exits; its 'error' arrives on the next tick.
+		if (child.pid === undefined) {
+			await new Promise((resolve) => setImmediate(resolve));
+			this.assertRunning();
+		}
 		let lastTargets: CdpTarget[] = [];
 		return until(
 			async () => {
-				if (hasExited(child)) throw new Error(`Obsidian exited during start (code ${String(child.exitCode)}, signal ${String(child.signalCode)})`);
+				this.assertRunning();
 				lastTargets = await listTargets(this.port).catch(() => []);
 				return mainTarget(lastTargets);
 			},
 			{ timeoutMs: TIMEOUTS.window, what: "the vault window's CDP target" },
 		).catch((error: unknown) => {
+			if (error instanceof ObsidianExited) throw error;
 			const chooser = showsVaultChooser(lastTargets) ? " Obsidian shows its vault chooser: the temp profile's vault registry was not used." : "";
-			throw new Error(`${messageOf(error)}.${chooser}\nTargets: ${JSON.stringify(lastTargets)}\nOutput:\n${tail()}`);
+			throw new Error(`${messageOf(error)}.${chooser}\nTargets: ${JSON.stringify(lastTargets)}\nOutput:\n${this.tail()}`);
 		});
 	}
 
@@ -373,8 +401,8 @@ class HarnessSession implements LiveSession {
 			const result = await stopProcess(child);
 			if (result === "unkillable") console.warn(`[obsidian-live] Obsidian (pid ${String(child.pid)}) did not exit after SIGKILL`);
 		}
-		await new Promise<void>((resolve) => (this.log ? this.log.end(resolve) : resolve()));
-		this.log = null;
+		// Listeners off before the log ends: helpers holding the pipes may still write.
+		await this.output?.finish();
 	}
 }
 

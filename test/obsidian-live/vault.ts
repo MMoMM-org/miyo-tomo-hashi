@@ -118,24 +118,51 @@ export async function writeProfile(profileDir: string, options: ProfileOptions):
 export interface VaultWriter {
 	write(rel: string, content: string | Uint8Array): Promise<void>;
 	read(rel: string): Promise<string>;
-	/** Removes a file or folder; a missing one is fine. */
+	/** Removes a file or folder; a missing one is fine. A symlink is removed itself, never its target. */
 	remove(rel: string): Promise<void>;
 }
 
+/** True when `target` lies strictly inside `root` (never `root` itself). */
+function strictlyInside(root: string, target: string): boolean {
+	const rel = path.relative(root, target);
+	return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/** Real path of `file`, or of its nearest existing ancestor when it does not exist yet. */
+async function realpathOfExisting(file: string): Promise<string> {
+	try {
+		return await realpath(file);
+	} catch (error) {
+		const parent = path.dirname(file);
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === file) throw error;
+		return realpathOfExisting(parent);
+	}
+}
+
+/**
+ * Confinement is checked twice: lexically (the joined path must lie strictly inside the vault — never
+ * the vault itself, so `remove("./")` cannot wipe it) and by real path (a symlink inside the vault must
+ * not lead outside it). write/read follow the leaf, so the leaf's real path is checked; remove deletes a
+ * symlinked leaf itself, so only its parent folder's real path is checked.
+ */
 export function vaultWriter(vault: string): VaultWriter {
-	const abs = (rel: string): string => {
-		const normal = vaultRelative(rel);
-		// "." would be the vault itself: remove() must never delete the whole vault.
-		if (normal === ".") throw new Error(`Path must be vault-relative inside the vault, not the vault itself: ${JSON.stringify(rel)}`);
-		return path.join(vault, ...normal.split("/"));
+	const refuse = (rel: string, why: string): Error => new Error(`Path must be vault-relative inside the vault (${why}): ${JSON.stringify(rel)}`);
+	const abs = async (rel: string, followLeaf: boolean): Promise<string> => {
+		const target = path.join(vault, ...vaultRelative(rel).split("/"));
+		if (!strictlyInside(vault, target)) throw refuse(rel, "not the vault itself or above it");
+		const realVault = await realpath(vault);
+		const real = await realpathOfExisting(followLeaf ? target : path.dirname(target));
+		// `real` may be the vault itself: the nearest existing ancestor of a new file, or a remove's parent.
+		if (real !== realVault && !strictlyInside(realVault, real)) throw refuse(rel, "a symlink leads outside the vault");
+		return target;
 	};
 	return {
 		async write(rel, content) {
-			const target = abs(rel);
+			const target = await abs(rel, true);
 			await mkdir(path.dirname(target), { recursive: true });
 			await writeFile(target, content);
 		},
-		read: (rel) => readFile(abs(rel), "utf8"),
-		remove: async (rel) => rm(abs(rel), { recursive: true, force: true }),
+		read: async (rel) => readFile(await abs(rel, true), "utf8"),
+		remove: async (rel) => rm(await abs(rel, false), { recursive: true, force: true }),
 	};
 }

@@ -27,14 +27,17 @@ export const TIMEOUTS = {
 
 /** The parts of a `ChildProcess` the quit ladder uses. */
 export interface ChildLike {
+	/** Undefined when the spawn failed (ENOENT, EACCES): such a child never emits 'exit'. */
+	readonly pid?: number | undefined;
 	exitCode: number | null;
 	signalCode: string | null;
 	kill(signal?: NodeJS.Signals): boolean;
 	once(event: "exit", cb: () => void): unknown;
 }
 
+/** True once the child exited — or never ran at all (failed spawn: no pid, exit/signal code stay null). */
 export function hasExited(child: ChildLike): boolean {
-	return child.exitCode !== null || child.signalCode !== null;
+	return child.pid === undefined || child.exitCode !== null || child.signalCode !== null;
 }
 
 /** True once the child exited, false after `timeoutMs`. */

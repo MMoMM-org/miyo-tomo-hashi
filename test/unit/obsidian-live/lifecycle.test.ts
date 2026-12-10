@@ -7,14 +7,16 @@
  */
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { appVersionFrom, gateVersion, readinessFailure, restartSequence, stopProcess, TIMEOUTS, type ChildLike } from "../../obsidian-live/lifecycle";
+import { appVersionFrom, gateVersion, hasExited, readinessFailure, restartSequence, stopProcess, TIMEOUTS, type ChildLike } from "../../obsidian-live/lifecycle";
 
 /** A child process that exits on the signals listed in `exitsOn`. */
-function fakeChild(exitsOn: readonly string[], running = true) {
+/** `spawned: false` = a failed spawn (ENOENT/EACCES): no pid. */
+function fakeChild(exitsOn: readonly string[], running = true, spawned = true) {
 	const events = new EventEmitter();
 	const signals: string[] = [];
 	const child: ChildLike & { signals: string[] } = {
 		signals,
+		pid: spawned ? 4242 : undefined,
 		exitCode: running ? null : 0,
 		signalCode: null,
 		kill(signal) {
@@ -65,8 +67,39 @@ describe("stopProcess", () => {
 		expect(child.signals).toEqual([]);
 	});
 
+	it("treats a child that never spawned (ENOENT/EACCES: no pid, never exits) as not running", async () => {
+		vi.useFakeTimers();
+		try {
+			const child = fakeChild(["SIGTERM", "SIGKILL"], true, false);
+			const stopped = stopProcess(child, { quitMs: 10_000, killMs: 5_000 });
+			// Resolves without any timer running down: no 10 s wait, no SIGKILL, no "unkillable".
+			await vi.advanceTimersByTimeAsync(0);
+			expect(await stopped).toBe("not-running");
+			expect(child.signals).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("defaults to the SDD ladder: 10 s quit", () => {
 		expect(TIMEOUTS.quit).toBe(10_000);
+	});
+});
+
+describe("hasExited", () => {
+	it("is false for a spawned, running child", () => {
+		expect(hasExited(fakeChild([]))).toBe(false);
+	});
+
+	it("is true once the child exited or was killed by a signal", () => {
+		expect(hasExited(fakeChild([], false))).toBe(true);
+		const killed = fakeChild([]);
+		killed.signalCode = "SIGKILL";
+		expect(hasExited(killed)).toBe(true);
+	});
+
+	it("is true for a child that never spawned (pid undefined, exit/signal code still null)", () => {
+		expect(hasExited(fakeChild([], true, false))).toBe(true);
 	});
 });
 
