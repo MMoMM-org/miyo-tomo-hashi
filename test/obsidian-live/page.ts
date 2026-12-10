@@ -22,7 +22,8 @@
  *
  * Core-Obsidian class assumptions (not rendered by Hashi; confirm on the first
  * host run, T2.4 discovery probe): `.modal-container`, `.modal`, `.mod-settings`,
- * `.prompt`, `.modal-title`, `.modal-content`, `.vertical-tab-content(-container)`,
+ * `.prompt`, `.prompt-results .suggestion-item(.is-selected)`, `.modal-title`,
+ * `.modal-content`, `.vertical-tab-content(-container)`,
  * `.vertical-tab-nav-item(.is-active)`, `.setting-item`, `.setting-item-info`,
  * `.setting-item-name`, `.setting-item-description`, `.setting-item-control`,
  * `.setting-item-heading`, `.setting-group`, `.checkbox-container(.is-enabled)`,
@@ -30,7 +31,9 @@
  * classes (`.setting-search-*`, from manabi's 1.15.0 probe) and the list editor
  * markup (empty state = list group text without entries, `+` = `[aria-label]`).
  * The inline text-field suggest popup (`.suggestion-container .suggestion-item(.is-selected)`
- * outside any modal) is a core-Obsidian assumption for the discovery run too.
+ * outside any modal), notices (`.notice-container .notice`, bare `.notice`
+ * fallback) and where a declarative `validate` message sits (in the row, else
+ * right below it) are core-Obsidian assumptions for the discovery run too.
  * Hashi's own classes: `.hashi-settings-header` (rows.ts), `.hashi-ide-bridge-token-row`
  * / `.hashi-ide-bridge-token` (rows.ts), `.hashi-status-bar` (友, StatusBarIcon.ts),
  * `.hashi-status-bar-bridge` (橋, statusBar.ts).
@@ -64,8 +67,10 @@ export const HASHI_ICON_PATH_PREFIX = "M56 38.2L74.5 38.2L74.5 46.7L56 46.7Z";
 /**
  * Every document Obsidian may render into, as a self-contained expression: the
  * page's own document, the focused window (`activeDocument`), the settings'
- * document (`app.setting.containerEl`/`modalEl`) and every workspace popout.
- * Documents of closed windows are left out.
+ * document (`app.setting.containerEl`/`modalEl`), the main window's
+ * (`app.workspace.containerEl` — from a separate settings window's own target
+ * only when `app` is defined there) and every workspace popout. Documents of
+ * closed windows are left out.
  */
 export const DOCUMENTS = `(() => {
 	const docs = [document];
@@ -74,7 +79,9 @@ export const DOCUMENTS = `(() => {
 	const a = typeof app !== "undefined" ? app : null;
 	const s = a ? a.setting : null;
 	if (s) for (const el of [s.containerEl, s.modalEl]) if (el && el.ownerDocument) add(el.ownerDocument);
-	const floating = a && a.workspace && a.workspace.floatingSplit ? a.workspace.floatingSplit.children || [] : [];
+	const ws = a ? a.workspace : null;
+	if (ws && ws.containerEl && ws.containerEl.ownerDocument) add(ws.containerEl.ownerDocument);
+	const floating = ws && ws.floatingSplit ? ws.floatingSplit.children || [] : [];
 	for (const w of floating) add(w.doc || (w.win && w.win.document));
 	return docs;
 })()`;
@@ -220,9 +227,12 @@ export interface SettingRow {
 	control: ControlState;
 	buttons: { label: string; disabled: boolean }[];
 	/**
-	 * An inline validation message (ADR-11: element unknown): the first element in
-	 * the row whose class contains "error"/"warning" or with role=alert, and which
-	 * class matched. `invalid` mirrors `aria-invalid` / an invalid class on the input.
+	 * An inline validation message (ADR-11: element unknown; the typings put a
+	 * declarative `validate` message "below the setting"): the first visible element
+	 * with text whose class contains "error"/"warning" or with role=alert — in the
+	 * row, else right below it (siblings up to the next row; `via` then starts with
+	 * "below:") — and which class matched. `invalid` mirrors `aria-invalid` / an
+	 * invalid class on the input.
 	 */
 	error: { text: string; via: string } | null;
 	invalid: boolean;
@@ -249,7 +259,11 @@ export function settingRowSnippet(name: string): string {
 	} else if (input) {
 		control = { kind: input.type === "number" ? "number" : "text", value: input.value, disabled: input.disabled || input.readOnly, placeholder: input.getAttribute("placeholder") || "" };
 	} else control = { kind: "none", value: null, disabled: false };
-	const errEl = [...row.querySelectorAll("*")].find((el) => el.getAttribute("role") === "alert" || __cls(el).some((c) => /error|warning/.test(c)));
+	const isError = (el) => (el.getAttribute("role") === "alert" || __cls(el).some((c) => /error|warning/.test(c))) && __visible(el);
+	const below = [];
+	for (let s = row.nextElementSibling; s && !s.classList.contains("setting-item"); s = s.nextElementSibling) below.push(s, ...s.querySelectorAll("*"));
+	const inRow = [...row.querySelectorAll("*")].find(isError);
+	const errEl = inRow || below.find(isError);
 	const invalid = !!input && (input.getAttribute("aria-invalid") === "true" || __cls(input).some((c) => /invalid|error/.test(c)));
 	const token = row.classList.contains("hashi-ide-bridge-token-row") ? __text(row.querySelector(".hashi-ide-bridge-token")) : null;
 	return {
@@ -258,7 +272,7 @@ export function settingRowSnippet(name: string): string {
 		group: __groupOf(row),
 		control,
 		buttons: [...ctl.querySelectorAll("button")].map((b) => ({ label: __text(b), disabled: b.disabled })),
-		error: errEl ? { text: __text(errEl), via: __cls(errEl).join(".") || "role=alert" } : null,
+		error: errEl ? { text: __visibleText(errEl), via: (inRow ? "" : "below:") + (__cls(errEl).join(".") || "role=alert") } : null,
 		invalid,
 		token,
 		mainDocument: row.ownerDocument === document,
@@ -272,6 +286,8 @@ export interface HeaderState {
 	identity: string;
 	tagline: string;
 	hankoAlt: string | null;
+	/** The header's links (author, "Documentation" — 007 1.1), href as written. */
+	links: { text: string; href: string }[];
 	/** Whether the header is the first row of the tab, before any heading (007 1.1). */
 	first: boolean;
 	/** Whether the plugin name shows as a visible row name or description elsewhere (007 1.2). */
@@ -303,6 +319,7 @@ export function headerSnippet(): string {
 		identity: __text(h.querySelector(".hashi-header-identity")),
 		tagline: __text(h.querySelector(".hashi-tagline")),
 		hankoAlt: img ? img.getAttribute("alt") : null,
+		links: [...h.querySelectorAll("a")].map((a) => ({ text: __text(a), href: a.getAttribute("href") || "" })),
 		first,
 		nameRepeated: visibleTexts.indexOf(name) !== -1,
 		border: st ? { top: side(st.borderTopWidth, st.borderTopStyle), bottom: side(st.borderBottomWidth, st.borderBottomStyle) } : null,
@@ -451,7 +468,7 @@ export function activateSearchResultSnippet(name: string): string {
 	return { clicked: true, seen: [best.tab + " › " + best.text], mainDocument: best.item.ownerDocument === document };`);
 }
 
-// ── Nav icon, status bar, modals ──────────────────────────────────────
+// ── Nav icon, status bar, modals, notices ─────────────────────────────
 
 export interface NavItemState {
 	name: string;
@@ -518,6 +535,13 @@ export interface ModalState {
 	title: string;
 	/** Rendered text of the content: `[hidden]` and display:none descendants (a stale hint) left out. */
 	text: string;
+	/**
+	 * Prompt only: each result's text (`.prompt-results .suggestion-item`), so
+	 * names with spaces stay apart (folder pickers, 007 9.3/9.20); [] for a modal.
+	 */
+	items: string[];
+	/** Prompt only: the highlighted result (`.is-selected` / aria-selected), else null. */
+	selected: string | null;
 	/** Visible inline hints/warnings (`.mod-warning` or a class containing "hint"; buttons excluded). */
 	hints: string[];
 	buttons: string[];
@@ -531,10 +555,14 @@ export function modalsSnippet(): string {
 	return sync(`return __all(".modal-container .modal, .modal-container .prompt").filter((m) => !m.classList.contains("mod-settings") && __shown(m)).map((m) => {
 		const prompt = m.classList.contains("prompt");
 		const input = m.querySelector("input");
+		const items = prompt ? [...m.querySelectorAll(".prompt-results .suggestion-item")].filter(__shown) : [];
+		const selected = items.find((el) => el.classList.contains("is-selected") || el.getAttribute("aria-selected") === "true");
 		return {
 			kind: prompt ? "prompt" : "modal",
 			title: __text(m.querySelector(".modal-title")) || __text(m.querySelector(".modal-content h1, .modal-content h2, .modal-content h3")),
 			text: __visibleText(prompt ? m.querySelector(".prompt-results") : m.querySelector(".modal-content") || m),
+			items: items.map(__text),
+			selected: selected ? __text(selected) : null,
 			hints: [...m.querySelectorAll('.mod-warning, [class*="hint"]')].filter((el) => el.tagName !== "BUTTON" && __visible(el)).map(__visibleText),
 			buttons: [...m.querySelectorAll("button")].filter(__shown).map(__text),
 			input: input ? { placeholder: input.getAttribute("placeholder") || "", value: input.value } : null,
@@ -569,6 +597,41 @@ export function suggestionsSnippet(): string {
 	if (popup) return read("suggestion-container", [...popup.querySelectorAll(".suggestion-item")]);
 	const leaves = __all('[class*="suggestion"]').filter((el) => outside(el) && !el.querySelector('[class*="suggest"]') && __text(el) !== "" && el.parentElement && /suggest/.test(el.parentElement.getAttribute("class") || ""));
 	return leaves.length > 0 ? read("generic", leaves) : null;`);
+}
+
+export interface NoticeItem {
+	/** Rendered text of the notice: `[hidden]` and display:none descendants left out. */
+	text: string;
+	/** Whether the notice is in the document the snippet ran in. */
+	mainDocument: boolean;
+	/** Whether the clean-state style (which always hides notices) is active in the notice's document: present, but not on screenshots. */
+	hiddenByCleanState: boolean;
+}
+
+export interface NoticesState {
+	/** "notice-container": `.notice-container .notice`; "notice": bare `.notice` fallback; "none": no notice reachable. */
+	via: "notice-container" | "notice" | "none";
+	/** In document order. */
+	notices: NoticeItem[];
+}
+
+/**
+ * Obsidian notices (`new Notice`, raised by Hashi through `deps.notice`, e.g.
+ * 007 7.8 "IDE bridge token regenerated") in every reachable document — the
+ * main window's and, when Obsidian shows one there, the settings window's.
+ * Read from the DOM regardless of the clean-state style: Obsidian removes a
+ * notice when it hides it, so presence means raised; `hiddenByCleanState` says
+ * a screenshot will not show it. Evaluate it in the main target: from a
+ * separate settings window's own target where `app` is not defined, the main
+ * document is out of reach and the result is `{ via: "none", notices: [] }`.
+ */
+export function noticesSnippet(): string {
+	return sync(`const shown = (selector) => __all(selector).filter(__shown);
+	const contained = shown(".notice-container .notice");
+	const found = contained.length > 0 ? contained : shown(".notice");
+	const via = contained.length > 0 ? "notice-container" : found.length > 0 ? "notice" : "none";
+	const cleanState = (doc) => doc.querySelector("style[" + ${lit(CLEAN_STATE_MARK)} + "]") !== null;
+	return { via, notices: found.map((n) => ({ text: __visibleText(n), mainDocument: n.ownerDocument === document, hiddenByCleanState: cleanState(n.ownerDocument) })) };`);
 }
 
 // ── Theme, clean state, console tap ───────────────────────────────────

@@ -5,6 +5,39 @@
  * (definitions.ts, rows.ts, HeaderSection.ts, statusBar.ts, StatusBarIcon.ts)
  * wrapped in Obsidian's core settings markup, with a fake `app`. Each settings
  * case runs in both modes: a modal in the main document and a window of its own.
+ *
+ * 007 row → snippet map (T2.1 self-audit, rows 1.1–10.2): every surface a row's
+ * Expected column names maps to a snippet tested here. "driver" = T2.2: Input.*
+ * click/type/toggle/select (its targets need a locator T2.2 adds), openTabById,
+ * plugin disable, theme, drag, clipboard, disk reads. Standins, consoleTap and
+ * fixtures/restart are Phase 1 / T2.3.
+ *   1.1  header (identity, links, tagline, hankoAlt, first) + outline[0] = header
+ *   1.2  header.count, .nameRepeated      1.3  header.border
+ *   1.4  setSearchQuery + searchHits (no header text among the hits)
+ *   1.5  header.count + settingsState.activeTab per cycle; consoleTap; driver: tab switch
+ *   2.1  navItem (hashiGlyph, iconColor = a core entry's) + themeProbe light   2.2  same, dark
+ *   2.3  navItem → null, navItem(core).iconClasses; driver: disable Hashi
+ *   3.1  outline headings   3.2  heading names   3.3  outline rows / settingRow.group
+ *   3.4  settingRow.desc + list (via next-group)   3.5  settingRow.desc   3.6  control.options
+ *   4.1  settingRow control.value ×11 + token, list.entries ×2   4.5  same after restart
+ *   4.2  settingRow control (value, label)   4.3  settingRow empty values + list.empty
+ *   4.4  settingRow value, buttons (no save button); driver: type/toggle/select, disk read
+ *   5.1–5.7  settingRow.error (in the row, else below it) + .invalid; driver: type, disk read
+ *   5.8, 5.9  settingRow.error null; disk read   5.10–5.12  suggestions (items, selected)
+ *   6.1  settingRow("Connection") desc + buttons   6.2  modals (picker open); driver: Connect
+ *   6.3–6.5  manual (same settingRow reads)
+ *   7.1–7.5  settingRow: Status desc, Enable value, Port disabled/value, token; standins;
+ *            consoleTap (7.5 error once)
+ *   7.6  settingRow.buttons ("Copied!" → "Copy"), notices (copy failure); driver: clipboard
+ *   7.7  modals ("Regenerate token?" buttons) + token   7.8  notices + token; standins
+ *   7.9  settingRow("Status").desc per cycle; consoleTap
+ *   8.1–8.25  setSearchQuery + searchHits (tab, text)
+ *   8.26  activateSearchResult + settingsState.hashiTab + settingRow (row shown)
+ *   9.1, 9.10, 9.18  list.empty   9.2  list.addLabel   9.3, 9.20  modals prompt items
+ *   9.4–9.6, 9.8, 9.9, 9.14, 9.16, 9.18, 9.19  list.entries (+ disk read)
+ *   9.7, 9.11  driver drag + list.entries   9.12, 9.13, 9.15, 9.17  modals (title, input,
+ *            buttons, hints) + list.entries   9.20  driver: open a suggestions doc, its pickers
+ *   10.1  disk read (manifest)   10.2  manual, not tested
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +59,7 @@ import {
 	lit,
 	modalsSnippet,
 	navItemSnippet,
+	noticesSnippet,
 	openSettingsSnippet,
 	pageStateSnippet,
 	searchHitsSnippet,
@@ -41,6 +75,7 @@ import {
 	type ListState,
 	type ModalState,
 	type NavItemState,
+	type NoticesState,
 	type OutlineItem,
 	type SearchHits,
 	type SearchResultClick,
@@ -307,6 +342,22 @@ describe.each(MODES)("settingRowSnippet (%s)", (mode) => {
 		expect(r.invalid).toBe(true);
 	});
 
+	it("finds an inline error rendered below the row, never the next row's (ADR-11 fallback, 5.1–5.7)", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		const portRow = [...doc.querySelectorAll(".setting-item")].find((el) => el.querySelector(".setting-item-name")?.textContent === "Port");
+		portRow?.insertAdjacentHTML("afterend", `<div class="setting-item-error">Port 23026 is reserved for Kado.</div>`);
+		expect(run<SettingRow>(settingRowSnippet("Port")).error).toEqual({ text: "Port 23026 is reserved for Kado.", via: "below:setting-item-error" });
+		expect(run<SettingRow>(settingRowSnippet("Enable")).error).toBeNull();
+		expect(run<SettingRow>(settingRowSnippet("Auth token")).error).toBeNull();
+	});
+
+	it("reports no error for an empty or hidden error element (5.4, 5.8, 5.9)", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		const input = doc.querySelector(".setting-item input[type=text]");
+		input?.insertAdjacentHTML("afterend", `<div class="setting-item-error"></div><div class="mod-warning" hidden>Invalid path (absolute path)</div>`);
+		expect(run<SettingRow>(settingRowSnippet("Container component")).error).toBeNull();
+	});
+
 	it("reads the auth token and its buttons", () => {
 		mountSettings(mode, settingsShell(hashiTab()));
 		expect(run<SettingRow>(settingRowSnippet("Auth token"))).toMatchObject({ token: "tok-123", buttons: [{ label: "Copy" }, { label: "Regenerate" }] });
@@ -332,6 +383,10 @@ describe.each(MODES)("header, outline and lists (%s)", (mode) => {
 			identity: "MiYo Tomo Hashi v0.33.4 · Marcus Breiden · Documentation",
 			tagline: "Bridge to your Tomo session — chat, review, run.",
 			hankoAlt: "MiYo Tomo Hashi hanko",
+			links: [
+				{ text: "Marcus Breiden", href: "https://www.mmomm.org" },
+				{ text: "Documentation", href: "https://github.com/MMoMM-org/miyo-tomo-hashi" },
+			],
 			first: true,
 			nameRepeated: false,
 			border: { top: { width: "0px", style: "none" }, bottom: { width: "0px", style: "none" } },
@@ -472,7 +527,7 @@ describe.each(MODES)("modalsSnippet (%s)", (mode) => {
 		const modals = run<ModalState[]>(modalsSnippet());
 		const byTitle = Object.fromEntries(modals.map((m) => [m.title, m]));
 		expect(Object.keys(byTitle).sort()).toEqual(["Add tag filter", "Regenerate token?"]);
-		expect(byTitle["Add tag filter"]).toMatchObject({ kind: "modal", buttons: ["Add", "Cancel"], input: { placeholder: "topic/", value: "" }, mainDocument: mode === "modal" });
+		expect(byTitle["Add tag filter"]).toMatchObject({ kind: "modal", items: [], selected: null, buttons: ["Add", "Cancel"], input: { placeholder: "topic/", value: "" }, mainDocument: mode === "modal" });
 		expect(byTitle["Add tag filter"]?.text).toContain("Enter a value.");
 		expect(byTitle["Add tag filter"]?.hints).toEqual(["Enter a value."]);
 		expect(byTitle["Regenerate token?"]).toMatchObject({ buttons: ["Cancel", "Regenerate"], input: null, hints: [], mainDocument: true });
@@ -495,7 +550,20 @@ describe.each(MODES)("modalsSnippet (%s)", (mode) => {
 	it("reports a suggest prompt as a prompt", () => {
 		mountSettings(mode, settingsShell(hashiTab()));
 		document.body.insertAdjacentHTML("beforeend", `<div class="modal-container"><div class="prompt"><input class="prompt-input" placeholder="Type a folder"><div class="prompt-results"><div class="suggestion-item">Notes</div></div></div></div>`);
-		expect(run<ModalState[]>(modalsSnippet())).toEqual([{ kind: "prompt", title: "", text: "Notes", hints: [], buttons: [], input: { placeholder: "Type a folder", value: "" }, mainDocument: true }]);
+		expect(run<ModalState[]>(modalsSnippet())).toEqual([{ kind: "prompt", title: "", text: "Notes", items: ["Notes"], selected: null, hints: [], buttons: [], input: { placeholder: "Type a folder", value: "" }, mainDocument: true }]);
+	});
+
+	it("lists a picker prompt's items one by one and the selected one (LocationPicker, 9.3/9.20)", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		const item = (html: string, selected = false) => `<div class="suggestion-item${selected ? " is-selected" : ""}">${html}</div>`;
+		const picker = (results: string) =>
+			`<div class="modal-container"><div class="prompt"><div class="prompt-input-container"><input class="prompt-input" placeholder="Choose a location…"></div><div class="prompt-results">${results}</div></div></div>`;
+		doc.body.insertAdjacentHTML("beforeend", picker(item(`<span class="fuzzy-match">1</span>00 Inbox`, true) + item("Notes/Daily") + item("/")));
+		const [prompt] = run<ModalState[]>(modalsSnippet());
+		expect(prompt).toMatchObject({ kind: "prompt", items: ["100 Inbox", "Notes/Daily", "/"], selected: "100 Inbox", input: { placeholder: "Choose a location…" }, mainDocument: mode === "modal" });
+		doc.body.lastElementChild?.remove();
+		doc.body.insertAdjacentHTML("beforeend", picker(`<div class="suggestion-empty">No match found.</div>`));
+		expect(run<ModalState[]>(modalsSnippet())).toEqual([expect.objectContaining({ kind: "prompt", text: "No match found.", items: [], selected: null })]);
 	});
 });
 
@@ -523,6 +591,77 @@ describe.each(MODES)("suggestionsSnippet (%s, 007 5.10–5.12)", (mode) => {
 		const doc = mountSettings(mode, settingsShell(hashiTab()));
 		doc.body.insertAdjacentHTML("beforeend", `<div class="input-suggest"><div class="input-suggestion is-selected">Inbox</div><div class="input-suggestion">Archive</div></div>`);
 		expect(run<SuggestionsState>(suggestionsSnippet())).toEqual({ via: "generic", items: ["Inbox", "Archive"], selected: "Inbox", mainDocument: mode === "modal" });
+	});
+});
+
+/** Obsidian's Notice markup: one container per document body, one `.notice` per message. */
+const noticeContainer = (...messages: string[]) => `<div class="notice-container">${messages.map((m) => `<div class="notice">${m}</div>`).join("")}</div>`;
+const REGENERATED = "IDE bridge token regenerated";
+
+describe.each(MODES)("noticesSnippet (%s, 007 7.8)", (mode) => {
+	it("reads a notice in the main document while the settings are open", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		document.body.insertAdjacentHTML("beforeend", noticeContainer(REGENERATED));
+		const state = run<NoticesState>(noticesSnippet());
+		expect(state).toEqual({ via: "notice-container", notices: [{ text: REGENERATED, mainDocument: true, hiddenByCleanState: false }] });
+		expect(roundTrip(state)).toEqual(state);
+	});
+
+	it("reads a notice shown in the settings' own document", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		doc.body.insertAdjacentHTML("beforeend", noticeContainer(REGENERATED));
+		expect(run<NoticesState>(noticesSnippet()).notices).toEqual([{ text: REGENERATED, mainDocument: mode === "modal", hiddenByCleanState: false }]);
+	});
+
+	it("reads each notice's visible text in document order (message element, hidden parts left out)", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		document.body.insertAdjacentHTML("beforeend", noticeContainer(`<div class="notice-message">Failed to copy to clipboard</div>`, `${REGENERATED}<span hidden>stale</span>`));
+		expect(run<NoticesState>(noticesSnippet()).notices.map((n) => n.text)).toEqual(["Failed to copy to clipboard", REGENERATED]);
+	});
+
+	it("falls back to bare .notice elements, and reports none without notices", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		expect(run<NoticesState>(noticesSnippet())).toEqual({ via: "none", notices: [] });
+		document.body.insertAdjacentHTML("beforeend", `<div class="notice">${REGENERATED}</div><div class="notice" hidden>Old notice</div>`);
+		expect(run<NoticesState>(noticesSnippet())).toEqual({ via: "notice", notices: [{ text: REGENERATED, mainDocument: true, hiddenByCleanState: false }] });
+	});
+
+	it("still reads a notice the clean-state style hides, flagged hiddenByCleanState", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		document.body.insertAdjacentHTML("beforeend", noticeContainer(REGENERATED));
+		run(cleanStateSnippet());
+		expect(getComputedStyle(document.querySelector(".notice") as Element).display).toBe("none");
+		expect(run<NoticesState>(noticesSnippet())).toEqual({ via: "notice-container", notices: [{ text: REGENERATED, mainDocument: true, hiddenByCleanState: true }] });
+		run(undoCleanStateSnippet());
+		expect(run<NoticesState>(noticesSnippet()).notices[0]?.hiddenByCleanState).toBe(false);
+	});
+});
+
+describe("noticesSnippet evaluated in a separate settings window's own target", () => {
+	/** The main window holding the workspace and the notice; this page's own document plays the settings window. */
+	function mainWindowWithNotice(): Document {
+		const main = otherDocument("Obsidian");
+		main.body.innerHTML = `<div class="workspace"></div>${noticeContainer(REGENERATED)}`;
+		return main;
+	}
+
+	it("returns none when app is not defined there: the main document is out of reach", () => {
+		mainWindowWithNotice();
+		document.body.innerHTML = settingsShell(hashiTab());
+		expect(run<NoticesState>(noticesSnippet())).toEqual({ via: "none", notices: [] });
+	});
+
+	it("reaches the main document through app.workspace when app is defined there", () => {
+		const main = mainWindowWithNotice();
+		document.body.innerHTML = settingsShell(hashiTab());
+		g.app = { workspace: { containerEl: main.querySelector(".workspace") }, setting: { containerEl: document.querySelector(".modal-container") } };
+		expect(run<NoticesState>(noticesSnippet())).toEqual({ via: "notice-container", notices: [{ text: REGENERATED, mainDocument: false, hiddenByCleanState: false }] });
+	});
+
+	it("reads a notice the settings window shows itself", () => {
+		mainWindowWithNotice();
+		document.body.innerHTML = settingsShell(hashiTab()) + noticeContainer(REGENERATED);
+		expect(run<NoticesState>(noticesSnippet()).notices).toEqual([{ text: REGENERATED, mainDocument: true, hiddenByCleanState: false }]);
 	});
 });
 
@@ -591,6 +730,7 @@ describe("tolerance and serialisability", () => {
 		["statusBar", statusBarSnippet()],
 		["modals", modalsSnippet()],
 		["suggestions", suggestionsSnippet()],
+		["notices", noticesSnippet()],
 		["theme", themeProbeSnippet()],
 		["pageState", pageStateSnippet()],
 	];
