@@ -391,6 +391,7 @@ describe("hostile arguments are data, never code", () => {
 		expect(document.documentElement.getAttribute(TARGET_MARK)).toBe(HOSTILE);
 		const settings: Record<string, unknown> = {};
 		g.app = { plugins: { plugins: { "miyo-tomo-hashi": { settings, saveSettings: async () => undefined } } }, vault: { getAbstractFileByPath: () => null }, workspace: { getLeavesOfType: () => [] } };
+		// @ts-expect-error -- not a PluginSettings key: a typo'd key fails to compile (npm run build gates this)
 		expect(await runAsync<boolean>(setPluginSettingSnippet(HOSTILE, [HOSTILE]))).toBe(true);
 		expect(settings[HOSTILE]).toEqual([HOSTILE]);
 		expect(await runAsync<boolean>(openFileSnippet(HOSTILE))).toBe(false);

@@ -21,7 +21,7 @@
  * drags go through the UI with real input.
  *
  * Drag checks (9.7, 9.11, 9.18) assert `DragOutcome.ok` and log `via`/`tried`.
- * For the lone entry of 9.11, `ok` means a drag ran and the list never changed
+ * For the lone entry of 9.11, `ok` means a real mouse drag ran and the list never changed
  * (listActions `dragInPlace`).
  *
  * Titles start `[007 x.y]` (ADR-6); the expected values are the checklist's
@@ -112,7 +112,12 @@ describe.skipIf(!liveConfig.available)(`007 settings lists${skipNote}`, () => {
 		await d.pick(folder);
 	};
 
-	/** Waits until the open picker `placeholder` offers exactly `expected` (any order) and returns its items sorted. */
+	/**
+	 * Waits until the open picker `placeholder` offers exactly `expected` (any order) and returns its items sorted.
+	 * Two waits on purpose: the outer 3 s `until` re-reads the picker while its items fill in (each read waits for the
+	 * picker itself to be open); when the items never match, the `.catch` reads the picker once more and returns what it
+	 * offers, so the caller's `toEqual` fails with the actual items instead of a bare timeout.
+	 */
 	const pickerItems = async (placeholder: string, expected: string[]): Promise<string[]> => {
 		const sorted = [...expected].sort();
 		const shown = await s.driver

@@ -20,6 +20,7 @@
  * shared prelude comes from page.ts's `sync`. jsdom-tested in
  * test/unit/obsidian-live/pageActions.test.ts.
  */
+import type { PluginSettings } from "../../src/types/index";
 import { lit, SEARCH_HITS, sync } from "./page";
 import type { Rect } from "./types";
 import { PLUGIN_ID } from "./vault";
@@ -343,8 +344,9 @@ export function suggestionCardButtonPointSnippet(suggestionId: string, label: st
  * data.json (async expression; CDP awaits it) — how a check puts a list into the
  * state it starts from (or restores it), never the action a 007 row tests. False
  * when Hashi is not loaded. Settings tabs already open keep showing the old value.
+ * `key` is typed to Hashi's settings, so a typo (or `__proto__`) fails to compile.
  */
-export function setPluginSettingSnippet(key: string, value: unknown): string {
+export function setPluginSettingSnippet<K extends keyof PluginSettings>(key: K, value: PluginSettings[K]): string {
 	return `(async () => {
 		const p = app.plugins.plugins[${lit(PLUGIN_ID)}];
 		if (!p || !p.settings) return false;

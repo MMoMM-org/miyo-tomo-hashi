@@ -255,6 +255,32 @@ describe("dragInPlace (007 9.11: a lone entry cannot move)", () => {
 		]);
 	});
 
+	it("not ok when only the synthetic html5 events ran: no real input reached the list", async () => {
+		const hashi = hashiWith({ lists: { [TAGS.intro]: ["a/"] } });
+		hashi.answers.push(['"kind":"handle"', () => null]);
+		hashi.answers.push(["dragstart", () => true]);
+		const { d } = fakeDriver(hashi);
+		const outcome = await dragInPlace(d, TAGS, "a/", 0);
+		expect(outcome.ok).toBe(false);
+		expect(outcome.via).toBe("html5-events");
+		expect(outcome.tried).toEqual([
+			'mouse: no drag handle for "a/"',
+			'mouse-slow: no drag handle for "a/"',
+			"no mouse drag ran: only synthetic html5-events reached the list",
+		]);
+	});
+
+	it("ok when one mouse way ran, even though the other failed", async () => {
+		const hashi = hashiWith({ lists: { [TAGS.intro]: ["a/"] } });
+		let handleReads = 0;
+		hashi.answers.push(['"kind":"handle"', () => (++handleReads === 1 ? null : point(100))]);
+		hashi.answers.push(['"kind":"entry"', () => point(100, true, "entry")]);
+		hashi.answers.push(["dragstart", () => true]);
+		const { d } = fakeDriver(hashi);
+		const outcome = await dragInPlace(d, TAGS, "a/", 0);
+		expect(outcome).toEqual({ ok: true, via: "mouse-slow+html5-events", attempts: 3, tried: ['mouse: no drag handle for "a/"'] });
+	});
+
 	it("throws when the entry is not listed (a setup error, not a drag outcome)", async () => {
 		const hashi = hashiWith({ lists: { [TAGS.intro]: ["a/"] } });
 		const { d } = fakeDriver(hashi);
