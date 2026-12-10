@@ -1,0 +1,565 @@
+// Ported from MMoMM-org/obsidian-manabi test/live/page.ts (MIT). Changes: Hashi
+// selectors (settings rows, lists, header, nav icon, status bar) replace Manabi's
+// form snippets; settings location reports which ADR-11 fallback matched; clean
+// state and the console tap reach every document; capture marks, layout, region,
+// form, link and input-event snippets dropped.
+/**
+ * In-page snippets of the Obsidian live harness (spec 008, SDD component `page`).
+ *
+ * Why this file exists: every live check reads Obsidian's DOM through
+ * `cdp.evaluate`. Each builder here returns one self-contained JS expression
+ * (arguments embedded as JSON literals, never spliced as code) that yields plain
+ * JSON — so a failing check can print what it saw — and returns null / [] /
+ * false instead of throwing when an element is missing. The snippets are
+ * unit-tested in jsdom (test/unit/obsidian-live/page.test.ts) against markup
+ * mirrored from Hashi's settings code.
+ *
+ * Settings live either in a modal of the main window or in a window of their
+ * own (Obsidian 1.15 desktop; 1.14.4 unknown — SDD ADR-11). Snippets therefore
+ * search every document reachable from the page they run in (see DOCUMENTS),
+ * and work unchanged when evaluated directly in the settings window's own CDP
+ * target (where `app` may be missing: every `app` access is guarded).
+ *
+ * Core-Obsidian class assumptions (not rendered by Hashi; confirm on the first
+ * host run, T2.4 discovery probe): `.modal-container`, `.modal`, `.mod-settings`,
+ * `.prompt`, `.modal-title`, `.modal-content`, `.vertical-tab-content(-container)`,
+ * `.vertical-tab-nav-item(.is-active)`, `.setting-item`, `.setting-item-info`,
+ * `.setting-item-name`, `.setting-item-description`, `.setting-item-control`,
+ * `.setting-item-heading`, `.setting-group`, `.checkbox-container(.is-enabled)`,
+ * `select.dropdown`, `svg.svg-icon.<icon id>`, `.status-bar`, the settings search
+ * classes (`.setting-search-*`, from manabi's 1.15.0 probe) and the list editor
+ * markup (empty state = list group text without entries, `+` = `[aria-label]`).
+ * Hashi's own classes: `.hashi-settings-header` (rows.ts), `.hashi-ide-bridge-token-row`
+ * / `.hashi-ide-bridge-token` (rows.ts), `.hashi-status-bar` (友, StatusBarIcon.ts),
+ * `.hashi-status-bar-bridge` (橋, statusBar.ts).
+ */
+
+import { IN_PAGE_TAP } from "./consoleTap";
+
+/** The in-page console tap (owned by consoleTap.ts), re-exported for snippet users. */
+export { IN_PAGE_TAP };
+
+/** Embeds a value as a JS literal. */
+export function lit(value: unknown): string {
+	return JSON.stringify(value) ?? "undefined";
+}
+
+/** Hashi's settings tab id (= manifest id) and its nav label (= manifest name). */
+export const HASHI_TAB_ID = "miyo-tomo-hashi";
+export const HASHI_TAB_NAME = "MiYo Tomo Hashi";
+
+/**
+ * Start of the 橋 icon's path data (src/settings/hashiIcon.ts, which imports
+ * `obsidian` and so cannot be imported here); page.test.ts guards the prefix.
+ */
+export const HASHI_ICON_PATH_PREFIX = "M56 38.2L74.5 38.2L74.5 46.7L56 46.7Z";
+
+/**
+ * Every document Obsidian may render into, as a self-contained expression: the
+ * page's own document, the focused window (`activeDocument`), the settings'
+ * document (`app.setting.containerEl`/`modalEl`) and every workspace popout.
+ * Documents of closed windows are left out.
+ */
+export const DOCUMENTS = `(() => {
+	const docs = [document];
+	const add = (d) => { if (d && d.querySelectorAll && docs.indexOf(d) === -1 && d.defaultView && !d.defaultView.closed) docs.push(d); };
+	if (typeof activeDocument !== "undefined") add(activeDocument);
+	const a = typeof app !== "undefined" ? app : null;
+	const s = a ? a.setting : null;
+	if (s) for (const el of [s.containerEl, s.modalEl]) if (el && el.ownerDocument) add(el.ownerDocument);
+	const floating = a && a.workspace && a.workspace.floatingSplit ? a.workspace.floatingSplit.children || [] : [];
+	for (const w of floating) add(w.doc || (w.win && w.win.document));
+	return docs;
+})()`;
+
+/** Shared helpers every snippet starts with. Raw: `\s` stays a regex escape. */
+const PRELUDE = String.raw`
+	const __app = typeof app !== "undefined" ? app : null;
+	const __text = (el) => (el ? el.textContent || "" : "").replace(/\s+/g, " ").trim();
+	const __cls = (el) => String(el.getAttribute("class") || "").split(/\s+/).filter(Boolean);
+	const __shown = (el) => !!el && el.isConnected && !el.closest("[hidden]");
+	const __docs = () => ${DOCUMENTS};
+	const __all = (selector) => { const out = []; for (const d of __docs()) out.push(...d.querySelectorAll(selector)); return out; };
+	const __win = (el) => (el.ownerDocument && el.ownerDocument.defaultView) || window;
+	// ADR-11 fallback chain for the settings root; "via" names the path that matched.
+	const __settings = () => {
+		const s = __app ? __app.setting : null;
+		if (s) for (const [via, el] of [["app.setting.containerEl", s.containerEl], ["app.setting.modalEl", s.modalEl]]) {
+			if (el && el.isConnected && el.querySelector) return { root: el.closest(".modal-container") || el, via };
+		}
+		for (const sel of [".modal.mod-settings", ".vertical-tab-content-container"]) {
+			const hit = __all(sel)[0];
+			if (hit) return { root: hit.closest(".modal-container") || hit.closest(".modal") || hit.parentElement || hit, via: "dom:" + sel };
+		}
+		return null;
+	};
+	const __content = (root) => (root ? (root.matches(".vertical-tab-content") ? root : root.querySelector(".vertical-tab-content")) : null);
+	const __activeTab = (root) => (root ? __text(root.querySelector(".vertical-tab-nav-item.is-active")) : "");
+	// The Hashi tab's content, or null when the settings are closed or show another tab.
+	const __hashi = () => {
+		const found = __settings();
+		const content = __content(found && found.root);
+		if (!content) return null;
+		const ours = content.querySelector(".hashi-settings-header") !== null || __activeTab(found.root) === ${lit(HASHI_TAB_NAME)};
+		return ours ? content : null;
+	};
+	const __isHeading = (row) => row.classList.contains("setting-item-heading");
+	const __rowName = (row) => __text(row.querySelector(".setting-item-name"));
+	const __rows = (content) => [...content.querySelectorAll(".setting-item")].filter((r) => !__isHeading(r) && !r.classList.contains("hashi-settings-header") && __shown(r.querySelector(".setting-item-name")));
+	const __findRow = (name) => { const c = __hashi(); return c ? __rows(c).find((r) => __rowName(r) === name) || null : null; };
+	const __groupOf = (row) => {
+		const g = row.closest(".setting-group");
+		const h = g ? g.querySelector(".setting-item-heading") : null;
+		return h ? __rowName(h) : null;
+	};
+`;
+
+function sync(body: string): string {
+	return `(() => {${PRELUDE}\n${body}\n})()`;
+}
+
+// ── Settings location (ADR-11) ────────────────────────────────────────
+
+export interface SettingsState {
+	open: boolean;
+	/**
+	 * "window": another document than the page's own; "modal": inside a `.modal-container`
+	 * of this document. Evaluated in a separate settings window's own target, a root
+	 * inside a `.modal-container` there also reads "modal" — the harness knows which
+	 * target it asked, and the raw `via`/`mainDocument` are reported for the discovery log.
+	 */
+	mode: "window" | "modal" | null;
+	/** Which fallback found the settings root (`app.setting.containerEl`, `app.setting.modalEl`, `dom:<selector>`). */
+	via: string | null;
+	/** Whether the settings root is in the document the snippet ran in. */
+	mainDocument: boolean | null;
+	/** Label of the active settings tab. */
+	activeTab: string;
+	/** Whether the active tab is Hashi's (header row or tab label). */
+	hashiTab: boolean;
+}
+
+/** Where Obsidian's settings are, how they were found, and whether Hashi's tab is shown. */
+export function settingsStateSnippet(): string {
+	return sync(`const found = __settings();
+	if (!found) return { open: false, mode: null, via: null, mainDocument: null, activeTab: "", hashiTab: false };
+	const main = found.root.ownerDocument === document;
+	const mode = !main ? "window" : found.root.closest(".modal-container") ? "modal" : "window";
+	return { open: true, mode, via: found.via, mainDocument: main, activeTab: __activeTab(found.root), hashiTab: __hashi() !== null };`);
+}
+
+/** Opens Obsidian's settings at Hashi's tab (or the first tab); false when `app.setting` is missing. */
+export function openSettingsSnippet(tab: "hashi" | "first"): string {
+	return sync(`const s = __app ? __app.setting : null;
+	if (!s || typeof s.open !== "function") return false;
+	s.open();
+	if (${lit(tab)} === "hashi" && typeof s.openTabById === "function") s.openTabById(${lit(HASHI_TAB_ID)});
+	return true;`);
+}
+
+/**
+ * Closes the settings if open; true when a close was called. A settings window
+ * of its own that `close()` leaves open is closed too — never the page's own
+ * window or a workspace popout.
+ */
+export function closeSettingsSnippet(): string {
+	return sync(`const found = __settings();
+	const s = __app ? __app.setting : null;
+	if (!found || !s || typeof s.close !== "function") return false;
+	const doc = found.root.ownerDocument;
+	s.close();
+	const floating = __app.workspace && __app.workspace.floatingSplit ? __app.workspace.floatingSplit.children || [] : [];
+	const popouts = floating.map((w) => w.doc || (w.win && w.win.document));
+	const win = doc.defaultView;
+	if (doc !== document && win && !win.closed && popouts.indexOf(doc) === -1 && typeof win.close === "function") win.close();
+	return true;`);
+}
+
+// ── Hashi tab: rows, header, outline, lists ───────────────────────────
+
+export interface ControlState {
+	kind: "toggle" | "dropdown" | "text" | "number" | "none";
+	/** Toggle: boolean; dropdown: option value; text/number: input value; none: null. */
+	value: boolean | string | null;
+	disabled: boolean;
+	/** Dropdown: the selected option's label. */
+	label?: string;
+	placeholder?: string;
+	options?: { value: string; label: string }[];
+}
+
+export interface SettingRow {
+	name: string;
+	desc: string;
+	/** Heading of the enclosing group, null for headingless groups. */
+	group: string | null;
+	control: ControlState;
+	buttons: { label: string; disabled: boolean }[];
+	/**
+	 * An inline validation message (ADR-11: element unknown): the first element in
+	 * the row whose class contains "error"/"warning" or with role=alert, and which
+	 * class matched. `invalid` mirrors `aria-invalid` / an invalid class on the input.
+	 */
+	error: { text: string; via: string } | null;
+	invalid: boolean;
+	/** Auth token row only: the token text. */
+	token: string | null;
+	mainDocument: boolean;
+}
+
+/** The visible row named `name` in Hashi's tab (headings and the header excluded), or null. */
+export function settingRowSnippet(name: string): string {
+	return sync(`const row = __findRow(${lit(name)});
+	if (!row) return null;
+	const ctl = row.querySelector(".setting-item-control") || row;
+	const toggle = ctl.querySelector(".checkbox-container");
+	const select = ctl.querySelector("select");
+	const input = ctl.querySelector("input:not([type=checkbox]), textarea");
+	let control;
+	if (toggle) {
+		const box = toggle.querySelector("input[type=checkbox]");
+		control = { kind: "toggle", value: toggle.classList.contains("is-enabled") || (!!box && box.checked), disabled: toggle.classList.contains("is-disabled") || (!!box && box.disabled) };
+	} else if (select) {
+		const opt = select.options[select.selectedIndex];
+		control = { kind: "dropdown", value: select.value, label: opt ? __text(opt) : "", disabled: select.disabled, options: [...select.options].map((o) => ({ value: o.value, label: __text(o) })) };
+	} else if (input) {
+		control = { kind: input.type === "number" ? "number" : "text", value: input.value, disabled: input.disabled || input.readOnly, placeholder: input.getAttribute("placeholder") || "" };
+	} else control = { kind: "none", value: null, disabled: false };
+	const errEl = [...row.querySelectorAll("*")].find((el) => el.getAttribute("role") === "alert" || __cls(el).some((c) => /error|warning/.test(c)));
+	const invalid = !!input && (input.getAttribute("aria-invalid") === "true" || __cls(input).some((c) => /invalid|error/.test(c)));
+	const token = row.classList.contains("hashi-ide-bridge-token-row") ? __text(row.querySelector(".hashi-ide-bridge-token")) : null;
+	return {
+		name: __rowName(row),
+		desc: __text(row.querySelector(".setting-item-description")),
+		group: __groupOf(row),
+		control,
+		buttons: [...ctl.querySelectorAll("button")].map((b) => ({ label: __text(b), disabled: b.disabled })),
+		error: errEl ? { text: __text(errEl), via: __cls(errEl).join(".") || "role=alert" } : null,
+		invalid,
+		token,
+		mainDocument: row.ownerDocument === document,
+	};`);
+}
+
+export interface HeaderState {
+	/** Header rows in the tab (007 1.2 / 1.5 expect exactly one). */
+	count: number;
+	/** Identity line: name, version, author, "Documentation". */
+	identity: string;
+	tagline: string;
+	hankoAlt: string | null;
+	/** Whether the header is the first row of the tab, before any heading (007 1.1). */
+	first: boolean;
+	/** Whether the plugin name shows as a visible row name or description elsewhere (007 1.2). */
+	nameRepeated: boolean;
+}
+
+/** Hashi's brand header row in its tab, or null when the tab is not shown or has no header. */
+export function headerSnippet(): string {
+	return sync(`const content = __hashi();
+	if (!content) return null;
+	const headers = [...content.querySelectorAll(".hashi-settings-header")];
+	const h = headers[0];
+	if (!h) return null;
+	const img = h.querySelector(".hashi-header-hanko");
+	const first = content.querySelector(".setting-item") === h;
+	const name = ${lit(HASHI_TAB_NAME)};
+	const visibleTexts = [...content.querySelectorAll(".setting-item-name, .setting-item-description")].filter(__shown).map(__text);
+	return {
+		count: headers.length,
+		identity: __text(h.querySelector(".hashi-header-identity")),
+		tagline: __text(h.querySelector(".hashi-tagline")),
+		hankoAlt: img ? img.getAttribute("alt") : null,
+		first,
+		nameRepeated: visibleTexts.indexOf(name) !== -1,
+	};`);
+}
+
+export interface OutlineItem {
+	kind: "header" | "heading" | "row";
+	name: string;
+	desc: string;
+}
+
+/** Hashi's tab top to bottom: header, group headings and visible rows (list entries included), or [] when not shown. */
+export function settingsOutlineSnippet(): string {
+	return sync(`const content = __hashi();
+	if (!content) return [];
+	const out = [];
+	for (const el of content.querySelectorAll(".setting-item")) {
+		if (el.classList.contains("hashi-settings-header")) { out.push({ kind: "header", name: "", desc: "" }); continue; }
+		const nameEl = el.querySelector(".setting-item-name");
+		if (!__shown(nameEl)) continue;
+		out.push({ kind: __isHeading(el) ? "heading" : "row", name: __text(nameEl), desc: __text(el.querySelector(".setting-item-description")) });
+	}
+	return out;`);
+}
+
+export interface ListState {
+	entries: string[];
+	/** The empty-state text when there are no entries, else null. */
+	empty: string | null;
+	/** Tooltip/label of the `+` affordance ("Add folder", "Add tag filter"), null when not found. */
+	addLabel: string | null;
+	/** How the list group was found: the `.setting-group` after the intro row's group, or the intro group itself. */
+	via: "next-group" | "same-group";
+}
+
+/**
+ * The list editor that follows the intro row `introName` ("Location folders",
+ * "Tag filters"; definitions.ts puts the searchable intro in its own group right
+ * before the list), or null.
+ */
+export function listSnippet(introName: string): string {
+	return sync(`const intro = __findRow(${lit(introName)});
+	if (!intro) return null;
+	const introGroup = intro.closest(".setting-group");
+	let list = introGroup ? introGroup.nextElementSibling : null;
+	while (list && !list.classList.contains("setting-group")) list = list.nextElementSibling;
+	const via = list ? "next-group" : "same-group";
+	if (!list) list = introGroup;
+	if (!list) return null;
+	const entries = [...list.querySelectorAll(".setting-item")].filter((r) => r !== intro && !__isHeading(r) && __shown(r.querySelector(".setting-item-name"))).map(__rowName);
+	let empty = null;
+	if (entries.length === 0) {
+		const copy = list.cloneNode(true);
+		copy.querySelectorAll("button, [aria-label], .setting-item-heading").forEach((el) => el.remove());
+		empty = __text(copy) || null;
+	}
+	const add = [...list.querySelectorAll("[aria-label]")].find((el) => /^Add /.test(el.getAttribute("aria-label") || ""));
+	return { entries, empty, addLabel: add ? add.getAttribute("aria-label") : null, via };`);
+}
+
+// ── Settings search ───────────────────────────────────────────────────
+
+export interface SearchHit {
+	/** The tab the hit belongs to ("" when the markup does not say). */
+	tab: string;
+	text: string;
+}
+
+export interface SearchHits {
+	/** "groups": 1.15.0 markup (`.setting-search-result-group`); "generic": any `[class*=search-result]` leaf; "none". */
+	via: "groups" | "generic" | "none";
+	hits: SearchHit[];
+}
+
+/** Settings search hits; ADR-11: 1.14.4 classes unknown, so a generic fallback follows the 1.15.0 markup. */
+const SEARCH_HITS = String.raw`
+	const __hits = () => {
+		const hits = [];
+		for (const group of __all(".setting-search-result-group")) {
+			const tab = __text(group.querySelector(".setting-search-result-tab-label"));
+			for (const item of group.querySelectorAll(".setting-search-result-item")) hits.push({ item, tab, text: __text(item) });
+		}
+		if (hits.length > 0) return { via: "groups", hits };
+		const leaves = __all('[class*="search-result"]').filter((el) => !el.querySelector('[class*="search-result"]') && __text(el) !== "");
+		return { via: leaves.length > 0 ? "generic" : "none", hits: leaves.map((item) => ({ item, tab: "", text: __text(item) })) };
+	};
+`;
+
+/** Every settings search hit (tab + text), with the markup path used. */
+export function searchHitsSnippet(): string {
+	return sync(`${SEARCH_HITS}
+	const { via, hits } = __hits();
+	return { via, hits: hits.map((h) => ({ tab: h.tab, text: h.text })) };`);
+}
+
+/** Types `query` into the settings search input (input event in its own window); false when there is none. */
+export function setSearchQuerySnippet(query: string): string {
+	return sync(`const input = __all(".setting-search-container input, .vertical-tab-header .search-input-container input").find(__shown);
+	if (!input) return false;
+	input.focus();
+	// The element's own prototype and realm: the settings window has its own (fallback: this page's Event).
+	Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value").set.call(input, ${lit(query)});
+	input.dispatchEvent(new (__win(input).Event || Event)("input", { bubbles: true }));
+	return true;`);
+}
+
+export interface SearchResultClick {
+	clicked: boolean;
+	/** The hit chosen ("<tab> › <text>"), or every hit seen when none matched. */
+	seen: string[];
+	mainDocument: boolean;
+}
+
+/**
+ * Clicks the search hit for `name`: exact text first, then starts-with, Hashi's
+ * group first.
+ */
+export function activateSearchResultSnippet(name: string): string {
+	return sync(`${SEARCH_HITS}
+	const wanted = ${lit(name)}.toLowerCase();
+	const { hits } = __hits();
+	const rank = (h) => (h.tab === ${lit(HASHI_TAB_NAME)} ? 0 : 10) + (h.text.toLowerCase() === wanted ? 0 : h.text.toLowerCase().startsWith(wanted) ? 1 : 5);
+	const best = hits.filter((h) => h.text.toLowerCase().indexOf(wanted) !== -1).sort((a, b) => rank(a) - rank(b))[0];
+	if (!best) return { clicked: false, seen: hits.map((h) => h.tab + " › " + h.text), mainDocument: false };
+	best.item.click();
+	return { clicked: true, seen: [best.tab + " › " + best.text], mainDocument: best.item.ownerDocument === document };`);
+}
+
+// ── Nav icon, status bar, modals ──────────────────────────────────────
+
+export interface NavItemState {
+	name: string;
+	active: boolean;
+	/** Classes of the nav item's svg other than `svg-icon` (Obsidian adds the icon id), [] without svg. */
+	iconClasses: string[];
+	/** Whether the svg draws the 橋 path (HASHI_ICON_PATH_PREFIX). */
+	hashiGlyph: boolean;
+	/** Computed colour of the svg (theme icon colour, 007 2.1/2.2), "" without svg. */
+	iconColor: string;
+	mainDocument: boolean;
+}
+
+/** The settings sidebar entry labelled `name` (default Hashi's), or null when absent (007 2.3). */
+export function navItemSnippet(name: string = HASHI_TAB_NAME): string {
+	return sync(`const item = __all(".vertical-tab-nav-item").find((el) => !el.closest('[class*="search-result"]') && __text(el) === ${lit(name)});
+	if (!item) return null;
+	const svg = item.querySelector("svg");
+	let color = "";
+	if (svg) { try { color = __win(svg).getComputedStyle(svg).color || ""; } catch (e) { color = ""; } }
+	return {
+		name: __text(item),
+		active: item.classList.contains("is-active"),
+		iconClasses: svg ? __cls(svg).filter((c) => c !== "svg-icon") : [],
+		hashiGlyph: !!svg && [...svg.querySelectorAll("path")].some((p) => (p.getAttribute("d") || "").indexOf(${lit(HASHI_ICON_PATH_PREFIX)}) === 0),
+		iconColor: color,
+		mainDocument: item.ownerDocument === document,
+	};`);
+}
+
+export interface StatusBarItem {
+	/** The state class (友: is-connected / is-reconnecting / is-disconnected / is-error; 橋: is-idle / is-running / is-error). */
+	state: string | null;
+	/** aria-label (folds the tooltip and, for 友, the IDE bridge line). */
+	label: string;
+	/** 橋 only: the screen-reader announcement ("Hashi idle" …). */
+	announcement?: string;
+}
+
+export interface StatusBarState {
+	/** 友 — Tomo connection + IDE bridge (src/ui/status-bar/StatusBarIcon.ts). */
+	tomo: StatusBarItem | null;
+	/** 橋 — instruction executor (src/ui/statusBar.ts). */
+	executor: StatusBarItem | null;
+}
+
+/** Hashi's two status-bar items (main window only), null where absent. */
+export function statusBarSnippet(): string {
+	return sync(`const read = (sel, states) => {
+		const el = document.querySelector(sel);
+		if (!el) return null;
+		return { state: states.find((c) => el.classList.contains(c)) || null, label: el.getAttribute("aria-label") || "" };
+	};
+	const tomo = read(".hashi-status-bar", ["is-connected", "is-reconnecting", "is-disconnected", "is-error"]);
+	const executor = read(".hashi-status-bar-bridge", ["is-idle", "is-running", "is-error"]);
+	if (executor) executor.announcement = __text(document.querySelector(".hashi-status-bar-bridge .hashi-status-bar-bridge-sr"));
+	return { tomo, executor };`);
+}
+
+export interface ModalState {
+	/** "modal" for a Modal, "prompt" for a SuggestModal (bare `.prompt`). */
+	kind: "modal" | "prompt";
+	/** `.modal-title`, else the first heading in the content (ConfirmModal uses an h3). */
+	title: string;
+	text: string;
+	buttons: string[];
+	/** The first input's placeholder and value, null without one. */
+	input: { placeholder: string; value: string } | null;
+	mainDocument: boolean;
+}
+
+/** Open dialogs in every document, bottom to top — the settings modal itself excluded. */
+export function modalsSnippet(): string {
+	return sync(`return __all(".modal-container .modal, .modal-container .prompt").filter((m) => !m.classList.contains("mod-settings") && __shown(m)).map((m) => {
+		const prompt = m.classList.contains("prompt");
+		const input = m.querySelector("input");
+		return {
+			kind: prompt ? "prompt" : "modal",
+			title: __text(m.querySelector(".modal-title")) || __text(m.querySelector(".modal-content h1, .modal-content h2, .modal-content h3")),
+			text: __text(prompt ? m.querySelector(".prompt-results") : m.querySelector(".modal-content") || m),
+			buttons: [...m.querySelectorAll("button")].filter(__shown).map(__text),
+			input: input ? { placeholder: input.getAttribute("placeholder") || "", value: input.value } : null,
+			mainDocument: m.ownerDocument === document,
+		};
+	});`);
+}
+
+// ── Theme, clean state, console tap ───────────────────────────────────
+
+/** The theme each reachable document's body shows ("light", "dark" or "" when neither class is set). */
+export function themeProbeSnippet(): string {
+	return sync(`return __docs().map((d) => ({ mainDocument: d === document, theme: d.body && d.body.classList.contains("theme-dark") ? "dark" : d.body && d.body.classList.contains("theme-light") ? "light" : "" }));`);
+}
+
+export const CLEAN_STATE_MARK = "data-hashi-clean-state";
+
+/** What the clean state hides before a shot: carets, tooltips, hover popovers, notices. */
+const CLEAN_STATE_CSS = `*, *::before, *::after { caret-color: transparent !important; }
+.cm-cursorLayer, .cm-dropCursor { visibility: hidden !important; }
+.tooltip, .popover.hover-popover, .notice-container, .notice { display: none !important; }`;
+
+const HIDE_STATUS_BAR_CSS = `.status-bar { display: none !important; }`;
+
+/**
+ * Puts the clean-state style into every reachable document (one style each; a
+ * second call replaces its text) and blurs the active element. Returns the
+ * number of documents styled.
+ */
+export function cleanStateSnippet(options: { hideStatusBar?: boolean } = {}): string {
+	const css = options.hideStatusBar === true ? `${CLEAN_STATE_CSS}\n${HIDE_STATUS_BAR_CSS}` : CLEAN_STATE_CSS;
+	return sync(`const docs = __docs();
+	for (const doc of docs) {
+		let style = doc.querySelector("style[" + ${lit(CLEAN_STATE_MARK)} + "]");
+		if (!style) {
+			style = doc.createElement("style");
+			style.setAttribute(${lit(CLEAN_STATE_MARK)}, "");
+			(doc.head || doc.documentElement).append(style);
+		}
+		style.textContent = ${lit(css)};
+		const active = doc.activeElement;
+		if (active && active !== doc.body && typeof active.blur === "function") active.blur();
+	}
+	return docs.length;`);
+}
+
+/** Removes the clean-state style from every reachable document; returns how many it removed. */
+export function undoCleanStateSnippet(): string {
+	return sync(`const styles = __all("style[" + ${lit(CLEAN_STATE_MARK)} + "]");
+	styles.forEach((el) => el.remove());
+	return styles.length;`);
+}
+
+/**
+ * Installs the in-page console tap (IN_PAGE_TAP, idempotent per window) into the
+ * window of every reachable document. Returns how many windows were reached and
+ * how many got a new tap. A settings window outside this page's reach gets it
+ * from consoleTap.attach on its own target.
+ */
+export function installConsoleTapSnippet(): string {
+	return sync(`let windows = 0;
+	let installed = 0;
+	for (const d of __docs()) {
+		const w = d.defaultView;
+		if (!w || typeof w.eval !== "function") continue;
+		windows++;
+		const had = !!w.__hashiConsoleTap;
+		w.eval(${lit(IN_PAGE_TAP)});
+		if (!had && w.__hashiConsoleTap) installed++;
+	}
+	return { windows, installed };`);
+}
+
+// ── Diagnostics ───────────────────────────────────────────────────────
+
+/** A compact page state for failure evidence and readiness diagnosis. */
+export function pageStateSnippet(): string {
+	return sync(`const plugins = __app && __app.plugins ? __app.plugins.plugins || {} : null;
+	return {
+		pluginLoaded: plugins ? !!plugins[${lit(HASHI_TAB_ID)}] : null,
+		documents: __docs().length,
+		modals: __all(".modal-container").length,
+		activeElement: document.activeElement ? document.activeElement.tagName.toLowerCase() : null,
+	};`);
+}

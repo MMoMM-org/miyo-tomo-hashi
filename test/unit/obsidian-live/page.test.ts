@@ -1,0 +1,553 @@
+// @vitest-environment jsdom
+/**
+ * In-page snippets of the Obsidian live harness (spec 008 T2.1, SDD component
+ * `page`), run in jsdom against markup mirrored from Hashi's settings code
+ * (definitions.ts, rows.ts, HeaderSection.ts, statusBar.ts, StatusBarIcon.ts)
+ * wrapped in Obsidian's core settings markup, with a fake `app`. Each settings
+ * case runs in both modes: a modal in the main document and a window of its own.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import "obsidian";
+import { IN_PAGE_TAP as TAP_FROM_CONSOLE_TAP } from "../../obsidian-live/consoleTap";
+import {
+	activateSearchResultSnippet,
+	cleanStateSnippet,
+	CLEAN_STATE_MARK,
+	closeSettingsSnippet,
+	HASHI_ICON_PATH_PREFIX,
+	HASHI_TAB_ID,
+	HASHI_TAB_NAME,
+	headerSnippet,
+	IN_PAGE_TAP,
+	installConsoleTapSnippet,
+	listSnippet,
+	lit,
+	modalsSnippet,
+	navItemSnippet,
+	openSettingsSnippet,
+	pageStateSnippet,
+	searchHitsSnippet,
+	setSearchQuerySnippet,
+	settingRowSnippet,
+	settingsOutlineSnippet,
+	settingsStateSnippet,
+	statusBarSnippet,
+	themeProbeSnippet,
+	undoCleanStateSnippet,
+	type HeaderState,
+	type ListState,
+	type ModalState,
+	type NavItemState,
+	type OutlineItem,
+	type SearchHits,
+	type SearchResultClick,
+	type SettingRow,
+	type SettingsState,
+	type StatusBarState,
+} from "../../obsidian-live/page";
+import { HASHI_ICON_SVG } from "../../../src/settings/hashiIcon";
+
+type Global = typeof globalThis & { app?: unknown; __hashiConsoleTap?: unknown };
+const g = globalThis as Global;
+
+/** Indirect eval: the snippet sees only globals, as in the Obsidian window. */
+const run = <T>(expression: string): T => (0, eval)(expression) as T;
+
+/** JSON round trip: what CDP `returnByValue` hands back. */
+const roundTrip = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+interface FakeView {
+	closed: boolean;
+	close?: () => void;
+	eval?: (src: string) => unknown;
+	__hashiConsoleTap?: unknown;
+	getComputedStyle?: (el: Element) => { color: string };
+}
+
+/** The document of another window (settings, popout); jsdom gives a created document no window. */
+function otherDocument(title: string, view: FakeView = { closed: false }): Document {
+	const doc = document.implementation.createHTMLDocument(title);
+	Object.defineProperty(doc, "defaultView", { get: () => view });
+	return doc;
+}
+
+// ── Markup mirrored from Hashi's settings code ────────────────────────
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+/** One Setting row: Obsidian's `.setting-item` with info + control. */
+function row(name: string, opts: { desc?: string; control?: string; cls?: string; extra?: string } = {}): string {
+	return `<div class="setting-item${opts.cls ? " " + opts.cls : ""}"><div class="setting-item-info"><div class="setting-item-name">${esc(name)}</div><div class="setting-item-description">${esc(opts.desc ?? "")}</div></div><div class="setting-item-control">${opts.control ?? ""}</div>${opts.extra ?? ""}</div>`;
+}
+const heading = (name: string) => `<div class="setting-item setting-item-heading"><div class="setting-item-info"><div class="setting-item-name">${esc(name)}</div><div class="setting-item-description"></div></div><div class="setting-item-control"></div></div>`;
+const group = (head: string | null, rows: string) => `<div class="setting-group">${head === null ? "" : heading(head)}<div class="setting-items">${rows}</div></div>`;
+const text = (value: string, placeholder = "") => `<input type="text" placeholder="${esc(placeholder)}" value="${esc(value)}">`;
+const toggle = (on: boolean) => `<div class="checkbox-container${on ? " is-enabled" : ""}"><input type="checkbox"${on ? " checked" : ""}></div>`;
+const dropdown = (options: Record<string, string>, value: string) =>
+	`<select class="dropdown">${Object.entries(options).map(([v, l]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+const button = (label: string, cls = "") => `<button${cls ? ` class="${cls}"` : ""}>${esc(label)}</button>`;
+
+/** HeaderSection.render into the header row (rows.ts hides the infoEl). */
+const HEADER = `<div class="setting-item hashi-settings-header"><div class="setting-item-info" hidden><div class="setting-item-name">MiYo Tomo Hashi</div><div class="setting-item-description"></div></div><div class="setting-item-control"></div>
+	<div class="hashi-header-text"><div class="hashi-header-identity"><span class="hashi-plugin-name">MiYo Tomo Hashi</span><span> v0.33.4</span><span class="hashi-header-sep"> · </span><a href="https://www.mmomm.org">Marcus Breiden</a><span class="hashi-header-sep"> · </span><a href="https://github.com/MMoMM-org/miyo-tomo-hashi">Documentation</a></div>
+	<p class="hashi-tagline">Bridge to your Tomo session — chat, review, run.</p></div><img class="hashi-header-hanko" alt="MiYo Tomo Hashi hanko"></div>`;
+
+interface TabOptions {
+	portDisabled?: boolean;
+	enabled?: boolean;
+	portError?: string;
+	tags?: string[];
+}
+
+/** The Hashi tab as definitions.ts lays it out. */
+function hashiTab(o: TabOptions = {}): string {
+	const tags = o.tags ?? [];
+	const portError = o.portError ? `<div class="setting-item-error-hint mod-error">${esc(o.portError)}</div>` : "";
+	return [
+		HEADER,
+		group("Tomo chat", row("Container component", { desc: "Docker label value matched as miyo.component=<value>.", control: text("tomo", "tomo") }) + row("Connection", { desc: "Disconnected", control: button("Connect") })),
+		group(
+			"Tomo context",
+			row("Status", { desc: "Stopped" }) +
+				row("Enable", { desc: "Run the bridge server.", control: toggle(o.enabled ?? false) }) +
+				row("Port", { desc: "1024–65535, not 23026 (Kado). Locked while the bridge is running.", control: `<input type="number" value="23027"${o.portDisabled ? " disabled" : ""}${o.portError ? ' aria-invalid="true"' : ""}>${portError}` }) +
+				row("Auth token", { cls: "hashi-ide-bridge-token-row", control: button("Copy") + button("Regenerate"), extra: `<span class="hashi-ide-bridge-token">tok-123</span>` }),
+		),
+		group(
+			"Instruction executor",
+			row("Tomo inbox folder", { desc: "Vault-relative path to the folder watched for _instructions.json files.", control: text("") }) +
+				row("Execution mode", { desc: "How the executor presents a run before executing.", control: dropdown({ confirm: "Confirm before run", "auto-run": "Auto-run with preview", silent: "Silent" }, "confirm") }),
+		),
+		group(null, row("Location folders", { desc: "Limit the location picker to these folders (subfolders included). Empty = all folders." })),
+		`<div class="setting-group mod-list"><div class="setting-group-header"><div class="clickable-icon" aria-label="Add folder"></div></div><div class="setting-items"><div class="setting-list-empty">All folders are offered.</div></div></div>`,
+		group(null, row("Tag filters", { desc: "Limit the tag picker to these tag prefixes (e.g. topic/). Empty = all tags." })),
+		`<div class="setting-group mod-list"><div class="setting-group-header"><div class="clickable-icon" aria-label="Add tag filter"></div></div><div class="setting-items">${
+			tags.length === 0 ? `<div class="setting-list-empty">All tags are offered.</div>` : tags.map((t) => row(t, { control: `<div class="clickable-icon" aria-label="Delete"></div>` })).join("")
+		}</div></div>`,
+	].join("");
+}
+
+const ICON = `<svg class="svg-icon ${HASHI_TAB_ID}" viewBox="0 0 100 100">${HASHI_ICON_SVG}</svg>`;
+
+/** Obsidian's settings shell around the active tab's content. */
+function settingsShell(content: string, active: "hashi" | "general" = "hashi", searchResults = ""): string {
+	return `<div class="modal-container mod-dim"><div class="modal-bg"></div><div class="modal mod-settings mod-sidebar-layout">
+		<div class="vertical-tab-header">
+			<div class="setting-search-container"><div class="search-input-container"><input type="search"></div></div>
+			${searchResults}
+			<div class="vertical-tab-nav-item${active === "general" ? " is-active" : ""}"><div class="vertical-tab-nav-item-icon"><svg class="svg-icon lucide-settings"></svg></div>General</div>
+			<div class="vertical-tab-nav-item${active === "hashi" ? " is-active" : ""}"><div class="vertical-tab-nav-item-icon">${ICON}</div>${HASHI_TAB_NAME}</div>
+		</div>
+		<div class="vertical-tab-content-container"><div class="vertical-tab-content">${content}</div></div>
+	</div></div>`;
+}
+
+type Mode = "modal" | "window";
+
+/** Mounts the settings in the main document (modal) or in a document of their own (window); returns that document. */
+function mountSettings(mode: Mode, markup: string, appExtra: Record<string, unknown> = {}): Document {
+	const doc = mode === "modal" ? document : otherDocument("Settings");
+	const holder = doc.createElement("div");
+	holder.innerHTML = markup;
+	doc.body.append(holder);
+	g.app = { workspace: {}, setting: { containerEl: doc.querySelector(".modal-container"), close: () => undefined }, ...appExtra };
+	return doc;
+}
+
+const MODES: Mode[] = ["modal", "window"];
+
+afterEach(() => {
+	document.head.innerHTML = "";
+	document.body.innerHTML = "";
+	document.body.className = "";
+	delete g.app;
+	delete g.__hashiConsoleTap;
+});
+
+describe("lit and constants", () => {
+	it("embeds values as JSON literals, never as code", () => {
+		expect(lit('a"); alert(1); ("')).toBe('"a\\"); alert(1); (\\""');
+		expect(run<string>(lit("x`${y}`"))).toBe("x`${y}`");
+	});
+
+	it("names Hashi's tab after the manifest and recognises the 橋 icon path", () => {
+		const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../manifest.json"), "utf8")) as { id: string; name: string };
+		expect(HASHI_TAB_ID).toBe(manifest.id);
+		expect(HASHI_TAB_NAME).toBe(manifest.name);
+		expect(HASHI_ICON_SVG).toContain(`d="${HASHI_ICON_PATH_PREFIX}`);
+	});
+
+	it("re-exports consoleTap's in-page tap instead of a copy", () => {
+		expect(IN_PAGE_TAP).toBe(TAP_FROM_CONSOLE_TAP);
+	});
+});
+
+describe("settingsStateSnippet (ADR-11 settings location)", () => {
+	it("reports closed settings without app or DOM", () => {
+		expect(run<SettingsState>(settingsStateSnippet())).toEqual({ open: false, mode: null, via: null, mainDocument: null, activeTab: "", hashiTab: false });
+	});
+
+	it("finds a settings modal in the main document through app.setting", () => {
+		mountSettings("modal", settingsShell(hashiTab()));
+		expect(run<SettingsState>(settingsStateSnippet())).toEqual({ open: true, mode: "modal", via: "app.setting.containerEl", mainDocument: true, activeTab: HASHI_TAB_NAME, hashiTab: true });
+	});
+
+	it("finds a settings window of its own through app.setting", () => {
+		mountSettings("window", settingsShell(hashiTab()));
+		expect(run<SettingsState>(settingsStateSnippet())).toMatchObject({ open: true, mode: "window", via: "app.setting.containerEl", mainDocument: false, hashiTab: true });
+	});
+
+	it("falls back to app.setting.modalEl, then to the DOM when app is missing", () => {
+		mountSettings("modal", settingsShell(hashiTab()));
+		g.app = { workspace: {}, setting: { containerEl: null, modalEl: document.querySelector(".modal.mod-settings") } };
+		expect(run<SettingsState>(settingsStateSnippet()).via).toBe("app.setting.modalEl");
+		delete g.app;
+		expect(run<SettingsState>(settingsStateSnippet())).toMatchObject({ open: true, mode: "modal", via: "dom:.modal.mod-settings" });
+	});
+
+	it("reaches a settings window held as a workspace popout", () => {
+		const popout = otherDocument("popout");
+		popout.body.innerHTML = settingsShell(hashiTab());
+		g.app = { workspace: { floatingSplit: { children: [{ doc: popout }] } } };
+		expect(run<SettingsState>(settingsStateSnippet())).toMatchObject({ open: true, mode: "window", via: "dom:.modal.mod-settings" });
+	});
+
+	it("skips the document of a closed window", () => {
+		const closed = otherDocument("closed settings", { closed: true });
+		closed.body.innerHTML = settingsShell(hashiTab());
+		g.app = { workspace: { floatingSplit: { children: [{ doc: closed }] } } };
+		expect(run<SettingsState>(settingsStateSnippet()).open).toBe(false);
+	});
+
+	it("tells another active tab from Hashi's", () => {
+		mountSettings("modal", settingsShell(row("Vim key bindings"), "general"));
+		expect(run<SettingsState>(settingsStateSnippet())).toMatchObject({ open: true, activeTab: "General", hashiTab: false });
+	});
+});
+
+describe("openSettingsSnippet / closeSettingsSnippet", () => {
+	it("opens at Hashi's tab id, and reports false without app.setting", () => {
+		const calls: string[] = [];
+		g.app = { setting: { open: () => calls.push("open"), openTabById: (id: string) => calls.push(id) } };
+		expect(run<boolean>(openSettingsSnippet("hashi"))).toBe(true);
+		expect(run<boolean>(openSettingsSnippet("first"))).toBe(true);
+		expect(calls).toEqual(["open", HASHI_TAB_ID, "open"]);
+		delete g.app;
+		expect(run<boolean>(openSettingsSnippet("hashi"))).toBe(false);
+	});
+
+	it("closes the settings' own window too, never a workspace popout", () => {
+		const closed: string[] = [];
+		const settingsDoc = otherDocument("settings", { closed: false, close: () => closed.push("settings window") });
+		settingsDoc.body.innerHTML = settingsShell(hashiTab());
+		g.app = { workspace: {}, setting: { containerEl: settingsDoc.querySelector(".modal-container"), close: () => closed.push("app.setting.close") } };
+		expect(run<boolean>(closeSettingsSnippet())).toBe(true);
+		expect(closed).toEqual(["app.setting.close", "settings window"]);
+
+		closed.length = 0;
+		const popout = otherDocument("popout", { closed: false, close: () => closed.push("popout") });
+		popout.body.innerHTML = settingsShell(hashiTab());
+		g.app = { workspace: { floatingSplit: { children: [{ doc: popout }] } }, setting: { containerEl: popout.querySelector(".modal-container"), close: () => closed.push("app.setting.close") } };
+		run(closeSettingsSnippet());
+		expect(closed).toEqual(["app.setting.close"]);
+	});
+
+	it("reports false when the settings are not open", () => {
+		g.app = { workspace: {}, setting: { close: () => undefined } };
+		expect(run<boolean>(closeSettingsSnippet())).toBe(false);
+	});
+});
+
+describe.each(MODES)("settingRowSnippet (%s)", (mode) => {
+	it("reads a text row: name, description, group, value, placeholder", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		const r = run<SettingRow>(settingRowSnippet("Container component"));
+		expect(r).toMatchObject({ name: "Container component", group: "Tomo chat", control: { kind: "text", value: "tomo", placeholder: "tomo", disabled: false }, buttons: [], error: null, invalid: false, token: null, mainDocument: mode === "modal" });
+		expect(r.desc).toContain("miyo.component=<value>");
+		expect(roundTrip(r)).toEqual(r);
+	});
+
+	it("reads a status row's description and button (Connection)", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		expect(run<SettingRow>(settingRowSnippet("Connection"))).toMatchObject({ desc: "Disconnected", control: { kind: "none", value: null }, buttons: [{ label: "Connect", disabled: false }] });
+	});
+
+	it("reads a toggle off and on", () => {
+		mountSettings(mode, settingsShell(hashiTab({ enabled: false })));
+		expect(run<SettingRow>(settingRowSnippet("Enable")).control).toEqual({ kind: "toggle", value: false, disabled: false });
+		document.body.innerHTML = "";
+		mountSettings(mode, settingsShell(hashiTab({ enabled: true })));
+		expect(run<SettingRow>(settingRowSnippet("Enable")).control.value).toBe(true);
+	});
+
+	it("reads a dropdown's value, label and options", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		expect(run<SettingRow>(settingRowSnippet("Execution mode")).control).toEqual({
+			kind: "dropdown",
+			value: "confirm",
+			label: "Confirm before run",
+			disabled: false,
+			options: [
+				{ value: "confirm", label: "Confirm before run" },
+				{ value: "auto-run", label: "Auto-run with preview" },
+				{ value: "silent", label: "Silent" },
+			],
+		});
+	});
+
+	it("reads a number control, its lock and an inline error", () => {
+		mountSettings(mode, settingsShell(hashiTab({ portDisabled: true, portError: "Port 23026 is reserved for Kado." })));
+		const r = run<SettingRow>(settingRowSnippet("Port"));
+		expect(r.control).toMatchObject({ kind: "number", value: "23027", disabled: true });
+		expect(r.error).toEqual({ text: "Port 23026 is reserved for Kado.", via: "setting-item-error-hint.mod-error" });
+		expect(r.invalid).toBe(true);
+	});
+
+	it("reads the auth token and its buttons", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		expect(run<SettingRow>(settingRowSnippet("Auth token"))).toMatchObject({ token: "tok-123", buttons: [{ label: "Copy" }, { label: "Regenerate" }] });
+	});
+
+	it("returns null for a missing row, a heading, the hidden header name, and another tab", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		expect(run(settingRowSnippet("No such setting"))).toBeNull();
+		expect(run(settingRowSnippet("Tomo chat"))).toBeNull();
+		expect(run(settingRowSnippet(HASHI_TAB_NAME))).toBeNull();
+		document.body.innerHTML = "";
+		mountSettings(mode, settingsShell(row("Container component"), "general"));
+		expect(run(settingRowSnippet("Container component"))).toBeNull();
+	});
+});
+
+describe.each(MODES)("header, outline and lists (%s)", (mode) => {
+	it("reads the header: one, first, identity, tagline, hanko, name not repeated", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		const h = run<HeaderState>(headerSnippet());
+		expect(h).toEqual({
+			count: 1,
+			identity: "MiYo Tomo Hashi v0.33.4 · Marcus Breiden · Documentation",
+			tagline: "Bridge to your Tomo session — chat, review, run.",
+			hankoAlt: "MiYo Tomo Hashi hanko",
+			first: true,
+			nameRepeated: false,
+		});
+	});
+
+	it("notices a second header and a repeated plugin name", () => {
+		mountSettings(mode, settingsShell(HEADER + hashiTab() + row(HASHI_TAB_NAME)));
+		expect(run<HeaderState>(headerSnippet())).toMatchObject({ count: 2, nameRepeated: true });
+	});
+
+	it("lists the tab top to bottom: header, headings, visible rows", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		const outline = run<OutlineItem[]>(settingsOutlineSnippet());
+		expect(outline[0]).toEqual({ kind: "header", name: "", desc: "" });
+		expect(outline.filter((i) => i.kind === "heading").map((i) => i.name)).toEqual(["Tomo chat", "Tomo context", "Instruction executor"]);
+		expect(outline.filter((i) => i.kind === "row").map((i) => i.name)).toEqual([
+			"Container component", "Connection", "Status", "Enable", "Port", "Auth token", "Tomo inbox folder", "Execution mode", "Location folders", "Tag filters",
+		]);
+	});
+
+	it("reads an empty list's state and add label, and a list's entries", () => {
+		mountSettings(mode, settingsShell(hashiTab({ tags: ["a/", "b/"] })));
+		expect(run<ListState>(listSnippet("Location folders"))).toEqual({ entries: [], empty: "All folders are offered.", addLabel: "Add folder", via: "next-group" });
+		expect(run<ListState>(listSnippet("Tag filters"))).toEqual({ entries: ["a/", "b/"], empty: null, addLabel: "Add tag filter", via: "next-group" });
+	});
+
+	it("returns null / [] when the tab is not shown", () => {
+		mountSettings(mode, settingsShell(row("Vim key bindings"), "general"));
+		expect(run(headerSnippet())).toBeNull();
+		expect(run(settingsOutlineSnippet())).toEqual([]);
+		expect(run(listSnippet("Location folders"))).toBeNull();
+	});
+});
+
+describe.each(MODES)("settings search (%s)", (mode) => {
+	/** The 1.15.0 result markup (manabi host probe). */
+	const RESULTS = `<div class="setting-search-results">
+		<div class="setting-search-result-group"><div class="vertical-tab-nav-item setting-search-result-tab"><div class="setting-search-result-tab-label">Other plugin</div></div>
+			<div class="setting-search-result-group-items"><div class="vertical-tab-nav-item setting-search-result-item">Port</div></div></div>
+		<div class="setting-search-result-group"><div class="vertical-tab-nav-item setting-search-result-tab"><div class="setting-search-result-tab-label">${HASHI_TAB_NAME}</div></div>
+			<div class="setting-search-result-group-items"><div class="vertical-tab-nav-item setting-search-result-item">Hooks directory</div><div class="vertical-tab-nav-item setting-search-result-item">Port</div></div></div>
+	</div>`;
+
+	it("lists hits by tab from the grouped markup", () => {
+		mountSettings(mode, settingsShell(hashiTab(), "hashi", RESULTS));
+		const hits = run<SearchHits>(searchHitsSnippet());
+		expect(hits).toEqual({ via: "groups", hits: [{ tab: "Other plugin", text: "Port" }, { tab: HASHI_TAB_NAME, text: "Hooks directory" }, { tab: HASHI_TAB_NAME, text: "Port" }] });
+	});
+
+	it("falls back to generic search-result leaves (ADR-11) and reports none", () => {
+		mountSettings(mode, settingsShell(hashiTab(), "hashi", `<div class="search-results"><div class="search-result-row">Port</div></div>`));
+		expect(run<SearchHits>(searchHitsSnippet())).toEqual({ via: "generic", hits: [{ tab: "", text: "Port" }] });
+		document.body.innerHTML = "";
+		mountSettings(mode, settingsShell(hashiTab()));
+		expect(run<SearchHits>(searchHitsSnippet())).toEqual({ via: "none", hits: [] });
+	});
+
+	it("clicks the Hashi hit first, exact before starts-with", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab(), "hashi", RESULTS));
+		const clicked: string[] = [];
+		doc.querySelectorAll(".setting-search-result-item").forEach((el, i) => el.addEventListener("click", () => clicked.push(`${i}`)));
+		expect(run<SearchResultClick>(activateSearchResultSnippet("port"))).toEqual({ clicked: true, seen: [`${HASHI_TAB_NAME} › Port`], mainDocument: mode === "modal" });
+		expect(run<SearchResultClick>(activateSearchResultSnippet("Hooks"))).toMatchObject({ seen: [`${HASHI_TAB_NAME} › Hooks directory`] });
+		expect(clicked).toEqual(["2", "1"]);
+		expect(run<SearchResultClick>(activateSearchResultSnippet("Debug logging"))).toEqual({ clicked: false, seen: ["Other plugin › Port", `${HASHI_TAB_NAME} › Hooks directory`, `${HASHI_TAB_NAME} › Port`], mainDocument: false });
+	});
+
+	it("types a query into the search input with an input event", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		const input = doc.querySelector<HTMLInputElement>(".setting-search-container input");
+		const seen: string[] = [];
+		input?.addEventListener("input", () => seen.push(input.value));
+		expect(run<boolean>(setSearchQuerySnippet("websocket"))).toBe(true);
+		expect(seen).toEqual(["websocket"]);
+	});
+
+	it("finds the Hashi nav icon with the 橋 glyph", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		const nav = run<NavItemState>(navItemSnippet());
+		expect(nav).toMatchObject({ name: HASHI_TAB_NAME, active: true, iconClasses: [HASHI_TAB_ID], hashiGlyph: true, mainDocument: mode === "modal" });
+		expect(run<NavItemState>(navItemSnippet("General"))).toMatchObject({ iconClasses: ["lucide-settings"], hashiGlyph: false });
+	});
+});
+
+describe("navItemSnippet without Hashi", () => {
+	it("returns null when the entry is absent (007 2.3) and ignores search-result nav items", () => {
+		mountSettings("modal", settingsShell(row("x"), "general").replace(new RegExp(`<div class="vertical-tab-nav-item"><div class="vertical-tab-nav-item-icon"><svg class="svg-icon ${HASHI_TAB_ID}"[\\s\\S]*?</svg></div>${HASHI_TAB_NAME}</div>`), ""));
+		expect(run(navItemSnippet())).toBeNull();
+		document.body.innerHTML = `<div class="setting-search-result-group"><div class="vertical-tab-nav-item setting-search-result-item">${HASHI_TAB_NAME}</div></div>`;
+		expect(run(navItemSnippet())).toBeNull();
+	});
+});
+
+describe("statusBarSnippet", () => {
+	it("reads 友 and 橋 state classes and labels", () => {
+		document.body.innerHTML = `<div class="status-bar">
+			<div class="status-bar-item hashi-status-bar is-disconnected" role="button" aria-label="Tomo: disconnected | IDE Bridge: listening :23027"><span class="hashi-status-bar-glyph">友</span><span class="hashi-status-bar-indicator"></span></div>
+			<div class="status-bar-item hashi-status-bar-bridge is-running" role="status" aria-label="Hashi: running — 1 of 3 actions"><span class="hashi-status-bar-bridge-glyph">橋</span><span class="hashi-status-bar-bridge-sr">Hashi running</span></div>
+		</div>`;
+		const state = run<StatusBarState>(statusBarSnippet());
+		expect(state).toEqual({
+			tomo: { state: "is-disconnected", label: "Tomo: disconnected | IDE Bridge: listening :23027" },
+			executor: { state: "is-running", label: "Hashi: running — 1 of 3 actions", announcement: "Hashi running" },
+		});
+		expect(roundTrip(state)).toEqual(state);
+	});
+
+	it("reports null items when the status bar has none", () => {
+		expect(run<StatusBarState>(statusBarSnippet())).toEqual({ tomo: null, executor: null });
+	});
+});
+
+describe.each(MODES)("modalsSnippet (%s)", (mode) => {
+	it("lists dialogs over the settings, never the settings modal itself", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		expect(run<ModalState[]>(modalsSnippet())).toEqual([]);
+		const holder = doc.createElement("div");
+		holder.innerHTML = `<div class="modal-container"><div class="modal-bg"></div><div class="modal"><div class="modal-title">Add tag filter</div><div class="modal-content"><input class="hashi-text-prompt-input" type="text" placeholder="topic/"><p class="hashi-text-prompt-hint mod-warning">Enter a value.</p><div class="hashi-text-prompt-buttons"><button class="mod-cta">Add</button><button>Cancel</button></div></div></div></div>`;
+		doc.body.append(holder);
+		document.body.insertAdjacentHTML("beforeend", `<div class="modal-container"><div class="modal"><div class="modal-content"><h3>Regenerate token?</h3><p>Connected clients will be disconnected.</p><div class="hashi-confirm-buttons"><button>Cancel</button><button class="mod-warning">Regenerate</button></div></div></div></div>`);
+		const modals = run<ModalState[]>(modalsSnippet());
+		const byTitle = Object.fromEntries(modals.map((m) => [m.title, m]));
+		expect(Object.keys(byTitle).sort()).toEqual(["Add tag filter", "Regenerate token?"]);
+		expect(byTitle["Add tag filter"]).toMatchObject({ kind: "modal", buttons: ["Add", "Cancel"], input: { placeholder: "topic/", value: "" }, mainDocument: mode === "modal" });
+		expect(byTitle["Add tag filter"]?.text).toContain("Enter a value.");
+		expect(byTitle["Regenerate token?"]).toMatchObject({ buttons: ["Cancel", "Regenerate"], input: null, mainDocument: true });
+	});
+
+	it("reports a suggest prompt as a prompt", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		document.body.insertAdjacentHTML("beforeend", `<div class="modal-container"><div class="prompt"><input class="prompt-input" placeholder="Type a folder"><div class="prompt-results"><div class="suggestion-item">Notes</div></div></div></div>`);
+		expect(run<ModalState[]>(modalsSnippet())).toEqual([{ kind: "prompt", title: "", text: "Notes", buttons: [], input: { placeholder: "Type a folder", value: "" }, mainDocument: true }]);
+	});
+});
+
+describe("theme, clean state and console tap", () => {
+	const styles = (doc: Document) => doc.querySelectorAll(`style[${CLEAN_STATE_MARK}]`);
+
+	it("probes each document's theme", () => {
+		const doc = mountSettings("window", settingsShell(hashiTab()));
+		document.body.classList.add("theme-dark");
+		doc.body.classList.add("theme-light");
+		expect(run(themeProbeSnippet())).toEqual([{ mainDocument: true, theme: "dark" }, { mainDocument: false, theme: "light" }]);
+	});
+
+	it("styles every document once, hides notices, blurs, and is removable", () => {
+		const settingsDoc = mountSettings("window", settingsShell(hashiTab()));
+		document.body.insertAdjacentHTML("beforeend", `<input id="focused"><div class="notice">Saved</div><div class="status-bar"></div>`);
+		document.querySelector<HTMLInputElement>("#focused")?.focus();
+		expect(run<number>(cleanStateSnippet())).toBe(2);
+		expect(run<number>(cleanStateSnippet({ hideStatusBar: true }))).toBe(2);
+		expect(styles(document)).toHaveLength(1);
+		expect(styles(settingsDoc)).toHaveLength(1);
+		expect(document.activeElement?.id).not.toBe("focused");
+		expect(getComputedStyle(document.querySelector(".notice") as Element).display).toBe("none");
+		expect(getComputedStyle(document.querySelector(".status-bar") as Element).display).toBe("none");
+		run(cleanStateSnippet());
+		expect(getComputedStyle(document.querySelector(".status-bar") as Element).display).not.toBe("none");
+		expect(run<number>(undoCleanStateSnippet())).toBe(2);
+		expect(styles(document)).toHaveLength(0);
+		expect(styles(settingsDoc)).toHaveLength(0);
+		expect(run<number>(undoCleanStateSnippet())).toBe(0);
+	});
+
+	it("installs the console tap once per reachable window", () => {
+		const pristine = console.error;
+		const view: FakeView = { closed: false };
+		view.eval = (src: string) => {
+			// Runs the tap with this fake window as its global (it reads globalThis + window).
+			return new Function("globalThis", "window", "console", `return ${src}`)(view, { addEventListener: () => undefined }, { error: () => undefined });
+		};
+		const settingsDoc = otherDocument("Settings", view);
+		settingsDoc.body.innerHTML = settingsShell(hashiTab());
+		g.app = { workspace: {}, setting: { containerEl: settingsDoc.querySelector(".modal-container") } };
+		try {
+			expect(run(installConsoleTapSnippet())).toEqual({ windows: 2, installed: 2 });
+			expect(run(installConsoleTapSnippet())).toEqual({ windows: 2, installed: 0 });
+			expect(Array.isArray(g.__hashiConsoleTap)).toBe(true);
+			expect(Array.isArray(view.__hashiConsoleTap)).toBe(true);
+		} finally {
+			console.error = pristine;
+		}
+	});
+});
+
+describe("tolerance and serialisability", () => {
+	const ALL: Array<[string, string]> = [
+		["settingsState", settingsStateSnippet()],
+		["closeSettings", closeSettingsSnippet()],
+		["settingRow", settingRowSnippet("Port")],
+		["header", headerSnippet()],
+		["outline", settingsOutlineSnippet()],
+		["list", listSnippet("Tag filters")],
+		["searchHits", searchHitsSnippet()],
+		["setSearchQuery", setSearchQuerySnippet("x")],
+		["activateSearch", activateSearchResultSnippet("Port")],
+		["navItem", navItemSnippet()],
+		["statusBar", statusBarSnippet()],
+		["modals", modalsSnippet()],
+		["theme", themeProbeSnippet()],
+		["pageState", pageStateSnippet()],
+	];
+
+	it.each(ALL)("%s runs on an empty page without app and returns plain JSON", (_name, snippet) => {
+		const value = run<unknown>(snippet);
+		expect(roundTrip(value)).toEqual(value);
+	});
+
+	it("returns null for missing elements rather than throwing", () => {
+		expect(run(settingRowSnippet("Port"))).toBeNull();
+		expect(run(headerSnippet())).toBeNull();
+		expect(run(listSnippet("Tag filters"))).toBeNull();
+		expect(run(navItemSnippet())).toBeNull();
+		expect(run(openSettingsSnippet("hashi"))).toBe(false);
+	});
+
+	it("reports the plugin load state for diagnosis", () => {
+		g.app = { plugins: { plugins: { [HASHI_TAB_ID]: {} } }, workspace: {} };
+		expect(run(pageStateSnippet())).toMatchObject({ pluginLoaded: true, documents: 1, modals: 0 });
+	});
+});
