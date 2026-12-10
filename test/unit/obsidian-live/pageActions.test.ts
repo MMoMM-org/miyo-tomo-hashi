@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "obsidian";
 import {
+	detachLeavesSnippet,
 	focusModalInputSnippet,
 	focusRowInputSnippet,
 	groupPointSnippet,
@@ -19,6 +20,7 @@ import {
 	markSettingsDocumentSnippet,
 	modalButtonPointSnippet,
 	navItemPointSnippet,
+	openFileSnippet,
 	pickerItemPointSnippet,
 	readClipboardSnippet,
 	readMarkSnippet,
@@ -28,6 +30,8 @@ import {
 	searchHitPointSnippet,
 	selectOptionSnippet,
 	selectorPointSnippet,
+	setPluginSettingSnippet,
+	suggestionCardButtonPointSnippet,
 	TARGET_MARK,
 	writeClipboardSnippet,
 	type ActionPoint,
@@ -287,6 +291,59 @@ describe("dialogs, pickers and reset", () => {
 	});
 });
 
+describe("Suggestions editor card buttons (007 9.20)", () => {
+	const card = (id: string) =>
+		`<div class="hashi-se-card" data-suggestion-id="${id}"><div class="hashi-se-meta">` +
+		`<div class="hashi-se-field"><label>Template</label><button class="hashi-se-mini-pick">t_note.md</button></div>` +
+		`<div class="hashi-se-field"><label>Location</label><button class="hashi-se-mini-pick">Atlas/</button></div></div>` +
+		`<div class="hashi-se-tags"><span>Tags</span><button class="hashi-se-tag hashi-se-add">＋ tag</button></div></div>`;
+
+	it("finds a field's button by its label and a button by its text, in the named card only", () => {
+		document.body.innerHTML = card("S01") + card("S07");
+		const location = run<ActionPoint>(suggestionCardButtonPointSnippet("S07", "Location"));
+		expect(location).toMatchObject({ via: "field:Location", mainDocument: true });
+		expect(run<ActionPoint>(suggestionCardButtonPointSnippet("S07", "＋ tag"))).toMatchObject({ via: "button" });
+		const picked = document.querySelectorAll('[data-suggestion-id="S07"] button');
+		picked[1]?.setAttribute("data-top", "300");
+		expect(run<ActionPoint>(suggestionCardButtonPointSnippet("S07", "Location"))?.y).toBe(310);
+		expect(run(suggestionCardButtonPointSnippet("S99", "Location"))).toBeNull();
+		expect(run(suggestionCardButtonPointSnippet("S07", "Missing"))).toBeNull();
+	});
+});
+
+describe("plugin settings and workspace setup snippets", () => {
+	it("writes one Hashi setting in memory and saves it; false when Hashi is not loaded", async () => {
+		let saved = 0;
+		const settings: Record<string, unknown> = { suggestionsTagFilters: ["a/"] };
+		g.app = { plugins: { plugins: { "miyo-tomo-hashi": { settings, saveSettings: async () => void saved++ } } } };
+		expect(await runAsync<boolean>(setPluginSettingSnippet("suggestionsTagFilters", ["b/", "c/"]))).toBe(true);
+		expect(settings["suggestionsTagFilters"]).toEqual(["b/", "c/"]);
+		expect(saved).toBe(1);
+		g.app = { plugins: { plugins: {} } };
+		expect(await runAsync<boolean>(setPluginSettingSnippet("suggestionsTagFilters", []))).toBe(false);
+	});
+
+	it("opens a vault file in a leaf; false when the file is missing", async () => {
+		const opened: unknown[] = [];
+		const file = { path: "Inbox/run_suggestions.md" };
+		g.app = {
+			vault: { getAbstractFileByPath: (p: string) => (p === file.path ? file : null) },
+			workspace: { getLeaf: () => ({ openFile: async (f: unknown) => void opened.push(f) }) },
+		};
+		expect(await runAsync<boolean>(openFileSnippet(file.path))).toBe(true);
+		expect(opened).toEqual([file]);
+		expect(await runAsync<boolean>(openFileSnippet("Inbox/missing.md"))).toBe(false);
+	});
+
+	it("detaches the leaves of a view type and returns how many there were", () => {
+		const detached: string[] = [];
+		g.app = { workspace: { getLeavesOfType: (t: string) => (t === "miyo-suggestions-editor" ? [{ detach: () => detached.push("a") }, { detach: () => detached.push("b") }] : []) } };
+		expect(run<number>(detachLeavesSnippet("miyo-suggestions-editor"))).toBe(2);
+		expect(detached).toEqual(["a", "b"]);
+		expect(run<number>(detachLeavesSnippet("other"))).toBe(0);
+	});
+});
+
 describe("clipboard snippets", () => {
 	afterEach(() => {
 		dropRequire();
@@ -326,11 +383,18 @@ describe("hostile arguments are data, never code", () => {
 			rowInViewSnippet(HOSTILE),
 			selectorPointSnippet(`[data-x=${JSON.stringify(HOSTILE)}]`),
 			markSettingsDocumentSnippet(HOSTILE),
+			suggestionCardButtonPointSnippet(HOSTILE, HOSTILE),
 		];
 		for (const s of snippets) expect(() => run(s)).not.toThrow();
 		expect(await runAsync<string>(writeClipboardSnippet(HOSTILE))).toBe("electron");
 		expect(box.clip).toBe(HOSTILE);
 		expect(document.documentElement.getAttribute(TARGET_MARK)).toBe(HOSTILE);
+		const settings: Record<string, unknown> = {};
+		g.app = { plugins: { plugins: { "miyo-tomo-hashi": { settings, saveSettings: async () => undefined } } }, vault: { getAbstractFileByPath: () => null }, workspace: { getLeavesOfType: () => [] } };
+		expect(await runAsync<boolean>(setPluginSettingSnippet(HOSTILE, [HOSTILE]))).toBe(true);
+		expect(settings[HOSTILE]).toEqual([HOSTILE]);
+		expect(await runAsync<boolean>(openFileSnippet(HOSTILE))).toBe(false);
+		expect(run<number>(detachLeavesSnippet(HOSTILE))).toBe(0);
 		expect(g.__pwned).toBeUndefined();
 		dropRequire();
 	});

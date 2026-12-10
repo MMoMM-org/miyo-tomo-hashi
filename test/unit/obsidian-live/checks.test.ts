@@ -19,6 +19,7 @@ import {
 	controlMismatches,
 	DIALOG_COPY,
 	folderSuggestionProblems,
+	foldersUnder,
 	HASHI_SEARCH_ALIASES,
 	HASHI_SEARCH_ROWS,
 	hashiRowListed,
@@ -27,11 +28,17 @@ import {
 	HEADER_TAGLINE,
 	INLINE_ERRORS,
 	isHiddenPath,
+	LIST_COPY,
 	listenErrorEntries,
 	missingRows,
+	PICKER_PLACEHOLDERS,
+	sameEntries,
 	searchSettler,
+	seededTags,
 	sentenceCaseProblem,
+	TAG_PROMPT_COPY,
 	shownSettings,
+	SUGGESTIONS_EDITOR,
 	TOKEN_FORMAT,
 	visibleFolders,
 	type ShownValue,
@@ -337,5 +344,70 @@ describe("settings search rows (007 8.1–8.25)", () => {
 		const shown = hits(["Files and links", "Zebrafinch notes"], [HASHI_TAB_NAME, "Location folders"]);
 		expect(hitsContaining(shown, "zebrafinch")).toEqual([{ tab: "Files and links", text: "Zebrafinch notes" }]);
 		expect(hitsContaining(shown, "quokka")).toEqual([]);
+	});
+});
+
+describe("settings lists (007 9.1–9.18, 9.20)", () => {
+	const src = (rel: string) => readFileSync(path.resolve(__dirname, "../../../src", rel), "utf8");
+
+	it("LIST_COPY matches the lists' empty states and + labels (src/settings/lists.ts)", () => {
+		const lists = src("settings/lists.ts");
+		for (const list of [LIST_COPY.locations, LIST_COPY.tags]) {
+			expect(lists).toContain(`"${list.key}", ${JSON.stringify(list.empty)}`);
+			expect(lists).toContain(`name: ${JSON.stringify(list.add)}`);
+		}
+		expect(LIST_COPY.locations.intro).toBe("Location folders");
+		expect(LIST_COPY.tags.intro).toBe("Tag filters");
+	});
+
+	it("TAG_PROMPT_COPY matches the tag prompt (lists.ts) and its hints and Cancel (TextPromptModal.ts)", () => {
+		const lists = src("settings/lists.ts");
+		const modal = src("settings/TextPromptModal.ts");
+		expect(lists).toContain(`title: ${JSON.stringify(TAG_PROMPT_COPY.title)}`);
+		expect(lists).toContain(`placeholder: ${JSON.stringify(TAG_PROMPT_COPY.placeholder)}`);
+		expect(lists).toContain(`submitLabel: ${JSON.stringify(TAG_PROMPT_COPY.add)}`);
+		expect(modal).toContain(`text: ${JSON.stringify(TAG_PROMPT_COPY.cancel)}`);
+		expect(modal).toContain(`HINT_EMPTY = ${JSON.stringify(TAG_PROMPT_COPY.emptyHint)}`);
+		expect(modal).toContain(`HINT_DUPLICATE = ${JSON.stringify(TAG_PROMPT_COPY.duplicateHint)}`);
+	});
+
+	it("SUGGESTIONS_EDITOR names the editor's view type and its open command", () => {
+		expect(src("ui/suggestions-view/index.ts")).toContain(`VIEW_TYPE_SUGGESTIONS_EDITOR = ${JSON.stringify(SUGGESTIONS_EDITOR.viewType)}`);
+		const [plugin, id] = SUGGESTIONS_EDITOR.command.split(":");
+		expect(plugin).toBe("miyo-tomo-hashi");
+		expect(src("commands/registerCommands.ts")).toContain(`OPEN_SUGGESTIONS_EDITOR_ID = ${JSON.stringify(id)}`);
+	});
+
+	it("PICKER_PLACEHOLDERS match the Location and Tag pickers", () => {
+		expect(src("ui/suggestions-view/pickers/LocationPicker.ts")).toContain(JSON.stringify(PICKER_PLACEHOLDERS.location));
+		expect(src("ui/suggestions-view/pickers/TagPicker.ts")).toContain(JSON.stringify(PICKER_PLACEHOLDERS.tag));
+	});
+
+	it("sameEntries compares a saved value with a list, in order", () => {
+		expect(sameEntries(["a/", "b/"], ["a/", "b/"])).toBe(true);
+		expect(sameEntries([], [])).toBe(true);
+		expect(sameEntries(["b/", "a/"], ["a/", "b/"])).toBe(false);
+		expect(sameEntries(["a/"], ["a/", "a/"])).toBe(false);
+		expect(sameEntries(undefined, [])).toBe(false);
+		expect(sameEntries("a/", ["a/"])).toBe(false);
+		expect(sameEntries([1], ["1"])).toBe(false);
+	});
+
+	it("foldersUnder keeps the roots and their nested folders, not name prefixes", () => {
+		const folders = ["Areas", "Projects", "Projects/Birdhouse", "ProjectsOld", "Templates"];
+		expect(foldersUnder(folders, ["Projects"])).toEqual(["Projects", "Projects/Birdhouse"]);
+		expect(foldersUnder(folders, ["Projects", "Areas"])).toEqual(["Areas", "Projects", "Projects/Birdhouse"]);
+		expect(foldersUnder(folders, [])).toEqual([]);
+	});
+
+	it("seededTags lists the frontmatter tags of a file map with Obsidian's leading #, sorted and unique", () => {
+		const files = {
+			"Projects/Birdhouse.md": "---\ntags: [project/birdhouse]\n---\n\n# Birdhouse\n",
+			"Areas/Garden.md": "---\ntags: [area/garden, project/birdhouse]\n---\n",
+			"Welcome.md": "# Welcome\n\ntags: [not/frontmatter]\n",
+			"data.json": "{}",
+			"image.png": new Uint8Array([1, 2]),
+		};
+		expect(seededTags(files)).toEqual(["#area/garden", "#project/birdhouse"]);
 	});
 });

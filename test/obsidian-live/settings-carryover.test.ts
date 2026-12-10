@@ -19,7 +19,7 @@
  * "Expected" column.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { controlMismatches, shownSettings } from "./checks";
+import { controlMismatches, LIST_COPY, shownSettings } from "./checks";
 import { buildVault, hashiData, MISSING_FOLDER, SEED_TOKEN } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
 import { freePort } from "./standins";
@@ -29,9 +29,6 @@ import type { PluginSettings } from "../../src/types/index";
 const OLD_TAG_FILTERS = ["a/", "b/"];
 
 const OVERRIDES: Partial<PluginSettings> = { suggestionsTagFilters: OLD_TAG_FILTERS };
-
-/** Label of a list entry's delete button (Obsidian core list; ADR-11 — confirmed on the host run, T5.2). */
-const DELETE_LABEL = "Delete";
 
 const skipNote = liveConfig.available ? "" : ` — skipped: ${liveConfig.skipReason ?? "Obsidian unavailable"}`;
 
@@ -77,7 +74,7 @@ describe.skipIf(!liveConfig.available)(`007 settings carry-over: old list values
 		expect((await d.list("Tag filters"))?.entries).toEqual(OLD_TAG_FILTERS);
 		const folders = (await d.list("Location folders"))?.entries ?? [];
 		expect(folders, "the folder the vault does not have is still listed").toContain(MISSING_FOLDER);
-		await d.listEntryButton("Location folders", MISSING_FOLDER, DELETE_LABEL);
+		await d.listEntryButton("Location folders", MISSING_FOLDER, LIST_COPY.delete);
 		const remaining = folders.filter((f) => f !== MISSING_FOLDER);
 		await d.until(
 			() => d.list("Location folders"),

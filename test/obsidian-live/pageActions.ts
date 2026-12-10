@@ -22,6 +22,7 @@
  */
 import { lit, SEARCH_HITS, sync } from "./page";
 import type { Rect } from "./types";
+import { PLUGIN_ID } from "./vault";
 
 /** Where to click: centre and rect in CSS px of the element's own window. */
 export interface ActionPoint {
@@ -317,6 +318,55 @@ export function markSettingsDocumentSnippet(token: string): string {
 /** The mark of the document this snippet runs in (evaluated in each candidate target), or null. */
 export function readMarkSnippet(): string {
 	return `document.documentElement.getAttribute(${lit(TARGET_MARK)})`;
+}
+
+// ── Suggestions editor (007 9.20) ─────────────────────────────────────
+
+/**
+ * A button of the Suggestions editor's card `suggestionId` (`data-suggestion-id`):
+ * the button of the field labelled `label` ("Location", via "field:<label>"), else
+ * the button whose text or aria-label is `label` ("＋ tag", via "button"); null when absent.
+ */
+export function suggestionCardButtonPointSnippet(suggestionId: string, label: string): string {
+	return action(`const card = __all(".hashi-se-card").find((c) => c.getAttribute("data-suggestion-id") === ${lit(suggestionId)});
+	if (!card) return null;
+	const field = [...card.querySelectorAll(".hashi-se-field")].find((f) => __text(f.querySelector("label")) === ${lit(label)});
+	const fieldButton = field ? field.querySelector("button") : null;
+	if (fieldButton) return __point(fieldButton, "field:" + ${lit(label)});
+	return __point(__button(card, ${lit(label)}), "button");`);
+}
+
+// ── Check setup: Hashi settings and workspace leaves ──────────────────
+
+/**
+ * Sets Hashi's setting `key` to `value` in the loaded plugin and saves it to
+ * data.json (async expression; CDP awaits it) — how a check puts a list into the
+ * state it starts from (or restores it), never the action a 007 row tests. False
+ * when Hashi is not loaded. Settings tabs already open keep showing the old value.
+ */
+export function setPluginSettingSnippet(key: string, value: unknown): string {
+	return `(async () => {
+		const p = app.plugins.plugins[${lit(PLUGIN_ID)}];
+		if (!p || !p.settings) return false;
+		p.settings[${lit(key)}] = ${lit(value)};
+		await p.saveSettings();
+		return true;
+	})()`;
+}
+
+/** Opens the vault file at `path` in the workspace (making it the active file); false when there is no such file. */
+export function openFileSnippet(path: string): string {
+	return `(async () => {
+		const file = app.vault.getAbstractFileByPath(${lit(path)});
+		if (!file) return false;
+		await app.workspace.getLeaf(false).openFile(file);
+		return true;
+	})()`;
+}
+
+/** Closes every workspace leaf of view type `viewType`; returns how many there were. */
+export function detachLeavesSnippet(viewType: string): string {
+	return `(() => { const leaves = app.workspace.getLeavesOfType(${lit(viewType)}); leaves.forEach((l) => l.detach()); return leaves.length; })()`;
 }
 
 // ── Clipboard (007 7.6) ───────────────────────────────────────────────

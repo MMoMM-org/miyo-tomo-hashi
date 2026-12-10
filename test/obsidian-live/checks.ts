@@ -285,3 +285,71 @@ export function listenErrorEntries(entries: readonly ConsoleEntry[], port: numbe
 	const names = new RegExp(`(?<!\\d)${port}(?!\\d)`);
 	return unexpectedEntries(entries).filter((e) => names.test(e.text) && /in use|EADDRINUSE/i.test(e.text));
 }
+
+// ── Settings lists (007 9.1–9.18, 9.20) ───────────────────────────────
+
+/** One of Hashi's two settings lists: its intro row, settings key, empty state and `+` label. */
+export interface ListSpec {
+	intro: string;
+	key: "suggestionsLocationFolders" | "suggestionsTagFilters";
+	empty: string;
+	add: string;
+}
+
+/** The two lists (src/settings/lists.ts; checks.test.ts guards the copy) and the entries' delete button. */
+export const LIST_COPY = {
+	locations: { intro: "Location folders", key: "suggestionsLocationFolders", empty: "All folders are offered.", add: "Add folder" },
+	tags: { intro: "Tag filters", key: "suggestionsTagFilters", empty: "All tags are offered.", add: "Add tag filter" },
+	/** Label of a list entry's delete button (Obsidian core list; ADR-11 — confirmed on the host run, T5.2). */
+	delete: "Delete",
+} as const satisfies { locations: ListSpec; tags: ListSpec; delete: string };
+
+/** The tag-filter prompt (src/settings/lists.ts + TextPromptModal.ts; checks.test.ts guards the copy). */
+export const TAG_PROMPT_COPY = {
+	title: "Add tag filter",
+	placeholder: "topic/",
+	add: "Add",
+	cancel: "Cancel",
+	emptyHint: "Enter a value.",
+	duplicateHint: "Already in the list.",
+} as const;
+
+/** Search-field placeholders of the Location and Tag pickers (src/ui/suggestions-view/pickers) — how a check tells the prompts apart. */
+export const PICKER_PLACEHOLDERS = {
+	location: "Choose a location…",
+	tag: "Choose a tag…",
+} as const;
+
+/** Whether a saved value (data.json or memory) is exactly the list `entries`, in order. */
+export function sameEntries(value: unknown, entries: readonly string[]): boolean {
+	return Array.isArray(value) && value.length === entries.length && value.every((v, i) => v === entries[i]);
+}
+
+/** The folders of `folders` that are one of `roots` or nested under one (a picker limited to the list entries, 007 9.20). */
+export function foldersUnder(folders: readonly string[], roots: readonly string[]): string[] {
+	return folders.filter((f) => roots.some((r) => f === r || f.startsWith(`${r}/`))).sort();
+}
+
+/**
+ * The tags a file map's notes declare in a `tags: [a, b]` frontmatter line, as
+ * Obsidian's tag index names them (leading `#`), sorted and unique — what an
+ * unlimited tag picker offers (007 9.20). Only inline-array frontmatter is read:
+ * the seeds use no other form.
+ */
+export function seededTags(files: Readonly<Record<string, unknown>>): string[] {
+	const tags = new Set<string>();
+	for (const [file, content] of Object.entries(files)) {
+		if (!file.endsWith(".md") || typeof content !== "string") continue;
+		const frontmatter = /^---\n([\s\S]*?)\n---/.exec(content)?.[1] ?? "";
+		const line = /^tags:\s*\[(.*)\]\s*$/m.exec(frontmatter)?.[1];
+		if (line === undefined) continue;
+		for (const tag of line.split(",").map((t) => t.trim()).filter((t) => t !== "")) tags.add(`#${tag}`);
+	}
+	return [...tags].sort();
+}
+
+/** The Suggestions editor's view type (src/ui/suggestions-view/index.ts) and Hashi's "Open Tomo editor" command (checks.test.ts guards both). */
+export const SUGGESTIONS_EDITOR = {
+	viewType: "miyo-suggestions-editor",
+	command: "miyo-tomo-hashi:open-suggestions-editor",
+} as const;
