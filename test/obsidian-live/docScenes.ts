@@ -17,6 +17,7 @@
  * Type-checked only (npm run build); it imports the driver, so unit tests never import it. Pure parts
  * live in docShotsPlan.ts (shot loop, clock) and docRunEnd.ts (ending a run, vault restore).
  */
+import { BRIDGE_COPY } from "./checks";
 import type { Cleanup } from "./cleanups";
 import { endRunThenRestore, type RunStep } from "./docRunEnd";
 import {
@@ -230,6 +231,18 @@ async function settingsScene(ctx: DocContext, region: Region): Promise<Region> {
 	return region;
 }
 
+/** The Tomo chat group in its disconnected state (PRD F6 AC1) — confirmed, not assumed from the docs vault having no Tomo instance. */
+async function settingsConnection(ctx: DocContext): Promise<Region> {
+	const d = ctx.d;
+	await d.openSettings("hashi");
+	await d.untilRow(
+		"Connection",
+		(r) => r.desc === BRIDGE_COPY.disconnected && r.buttons.some((b) => b.label === BRIDGE_COPY.connect),
+		`the Connection row disconnected ("${BRIDGE_COPY.disconnected}" with a "${BRIDGE_COPY.connect}" button; no Tomo container in the docs run)`,
+	);
+	return settingsGroupsRegion("the Tomo chat group", ["Tomo chat"]);
+}
+
 async function tomoStrip(ctx: DocContext): Promise<Region> {
 	const d = ctx.d;
 	ctx.onCleanup(() => d.eval(removeStripSnippet()).then(() => undefined));
@@ -352,7 +365,7 @@ export const DOC_SHOTS: readonly DocShot<DocContext>[] = [
 	{ name: "settings-tab-chat-context", scene: (c) => settingsScene(c, settingsGroupsRegion("the Tomo chat and Tomo context groups", ["Tomo chat", "Tomo context"])) },
 	{ name: "settings-tab-instruction-executor", scene: (c) => settingsScene(c, settingsGroupsRegion("the Instruction executor group", ["Instruction executor"])) },
 	{ name: "settings-suggestion-editor", scene: (c) => settingsScene(c, settingsGroupsRegion("the Suggestions editor group and its lists", ["Suggestions editor"], true)) },
-	{ name: "settings-connection", scene: (c) => settingsScene(c, settingsGroupsRegion("the Tomo chat group", ["Tomo chat"])) },
+	{ name: "settings-connection", scene: settingsConnection },
 	{ name: "status-bar-tomo", scene: tomoStrip },
 	{ name: "status-bar-tomo-popover", scene: tomoPopover, hideStatusBar: false },
 	{ name: "status-bar-bridge", scene: bridgeStrip },
