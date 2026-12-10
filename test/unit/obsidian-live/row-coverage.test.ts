@@ -43,9 +43,59 @@ describe("titlesOf (static title scan)", () => {
 		expect(titlesOf(String.raw`it("[007 5.2] C:\\x and \"q\"", () => {});`)).toEqual(['[007 5.2] C:\\x and "q"']);
 	});
 
-	it("reads modifier chains (it.skip, it.skipIf(c), test.only)", () => {
-		const src = `it.skip("[007 1.1] a", f);\nit.skipIf(!ok)("[007 1.2] b", f);\ntest.only("[007 1.3] c", f);`;
-		expect(titlesOf(src)).toEqual(["[007 1.1] a", "[007 1.2] b", "[007 1.3] c"]);
+	it("reads modifier chains (it.skipIf(c), it.skipIf with nested parentheses, test.only, it.concurrent)", () => {
+		const src = [
+			`it.skipIf(!ok)("[007 1.2] b", f);`,
+			`test.only("[007 1.3] c", f);`,
+			`it.concurrent("[007 1.4] d", f);`,
+			`it.skipIf(!(a && b("x)")))("[007 1.5] e", f);`,
+		].join("\n");
+		expect(titlesOf(src)).toEqual(["[007 1.2] b", "[007 1.3] c", "[007 1.4] d", "[007 1.5] e"]);
+	});
+
+	it("rejects hard-skipped and todo checks: nothing runs, so they cannot cover a row", () => {
+		expect(() => titlesOf(`it.skip("[007 1.1] a", f);`)).toThrow(/skip.*cannot cover/);
+		expect(() => titlesOf(`test.skip("[007 1.1] a", f);`)).toThrow(/skip.*cannot cover/);
+		expect(() => titlesOf(`it.todo("[007 1.1] a");`)).toThrow(/todo.*cannot cover/);
+		expect(() => titlesOf(`test.todo("[007 1.1] a");`)).toThrow(/todo.*cannot cover/);
+		expect(() => titlesOf(`it.concurrent.skip("[007 1.1] a", f);`)).toThrow(/skip.*cannot cover/);
+	});
+
+	it("ignores commented-out checks (line and block comments)", () => {
+		const src = [
+			`// it("[007 1.1] gone", f);`,
+			`/* test("[007 1.2] x", f) */`,
+			`/**`,
+			` * it("[007 1.3] doc", f);`,
+			` */`,
+			`it("[007 1.4] kept", f); // trailing it("[007 1.5] no", f)`,
+		].join("\n");
+		expect(titlesOf(src)).toEqual(["[007 1.4] kept"]);
+	});
+
+	it("does not mistake prose in comments or strings for a check", () => {
+		const src = [
+			`// every it() must have a title`,
+			`/* test(x) too */`,
+			`const note = "see it(x)";`,
+			`const other = 'and test(y)';`,
+			"const tpl = `it(z) ${'it(w)'}`;",
+			`const re = /"it(/;`,
+			`it("[007 1.1] real", f);`,
+		].join("\n");
+		expect(titlesOf(src)).toEqual(["[007 1.1] real"]);
+	});
+
+	it("rejects a title that continues past its closing quote", () => {
+		expect(() => titlesOf(`it("[007 1.1] a" + " b", f);`)).toThrow(/not a plain literal/);
+		expect(() => titlesOf("it(`[007 1.1] a`.trim(), f);")).toThrow(/not a plain literal/);
+		expect(titlesOf(`it("[007 1.1] a" /* c */ , f);\nit(\n\t"[007 1.2] b"\n);`)).toEqual(["[007 1.1] a", "[007 1.2] b"]);
+	});
+
+	it("rejects escapes it cannot reproduce exactly (unicode, hex, line continuation)", () => {
+		expect(() => titlesOf(String.raw`it("[007 1.1] caf\u00e9", f);`)).toThrow(/escape/);
+		expect(() => titlesOf(String.raw`it("[007 1.1] \x41", f);`)).toThrow(/escape/);
+		expect(() => titlesOf(`it("[007 1.1] a\\\nb", f);`)).toThrow(/escape/);
 	});
 
 	it("ignores describe titles, method calls named test and identifiers ending in it", () => {
@@ -78,6 +128,17 @@ describe("liveTitles / liveChecks (directory scan)", () => {
 			{ file: "b.test.ts", title: "[007 2.1] b" },
 		]);
 		expect(liveTitles(dir)).toEqual(["[007 1.1] a", "self-test", "[007 2.1] b"]);
+	});
+
+	it("throws when a suite file yields no checks, so a silently dropped file cannot hide", () => {
+		const empty = mkdtempSync(path.join(tmpdir(), "row-coverage-empty-"));
+		try {
+			writeFileSync(path.join(empty, "a.test.ts"), `it("[007 1.1] a", f);`);
+			writeFileSync(path.join(empty, "z.test.ts"), `// it("[007 2.1] commented out", f);`);
+			expect(() => liveChecks(empty)).toThrow(/z\.test\.ts.*no checks/);
+		} finally {
+			rmSync(empty, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -130,6 +191,10 @@ describe("parseAutomatedBy (the checklist column)", () => {
 		expect(() => parseAutomatedBy("| # | Automated by |\n|---|---|\n| 1.1 | a.test.ts |")).toThrow(/1\.1/);
 		expect(() => parseAutomatedBy("| # | Automated by |\n|---|---|\n| 1.1 | |")).toThrow(/1\.1/);
 	});
+
+	it("rejects a row id that appears twice", () => {
+		expect(() => parseAutomatedBy("| # | Automated by |\n|---|---|\n| 1.1 | manual |\n| 1.1 | manual |")).toThrow(/1\.1.*more than once/);
+	});
 });
 
 describe("automatedByProblems (column agrees with the titles)", () => {
@@ -165,19 +230,19 @@ describe("automatedByProblems (column agrees with the titles)", () => {
 describe("the gate on the real checklist and live suite", () => {
 	const reg = loadRegistry(CHECKLIST);
 	const checks = liveChecks(LIVE_DIR);
-	const covered = new Set(checks.map((c) => c.title).flatMap(rowsOf));
+	const claimed = checks.map((c) => c.title).flatMap(rowsOf);
 
 	it("every automatable 007 row has a live check and no manual row is claimed", () => {
-		expect(reg.automatable.filter((r) => !covered.has(r))).toEqual([]);
-		expect(reg.manual.filter((r) => covered.has(r))).toEqual([]);
-		expect([...covered].filter((r) => !reg.all.includes(r))).toEqual([]);
-		expect(reg.automatable.filter((r) => covered.has(r))).toHaveLength(89);
+		expect(coverageGaps(reg, claimed)).toEqual({ uncovered: [], manualClaimed: [], unknown: [] });
+		expect(reg.automatable).toHaveLength(89);
+		expect(new Set(claimed).size).toBe(reg.automatable.length);
 	});
 
 	it("the checklist's Automated by column agrees with the live check titles on every row", () => {
 		const column = parseAutomatedBy(readFileSync(CHECKLIST, "utf8"));
 		expect(automatedByProblems(reg, column, checks)).toEqual([]);
-		expect(column.size).toBe(93);
+		expect(reg.all).toHaveLength(93);
+		expect(column.size).toBe(reg.all.length);
 	});
 
 	it("fails when a row's only check is removed (negative case on the real data)", () => {

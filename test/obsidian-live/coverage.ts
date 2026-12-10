@@ -33,66 +33,257 @@ export interface CoverageGaps {
 	unknown: string[];
 }
 
-/** `it(` / `test(` with optional modifiers (`.skip`, `.skipIf(c)`, `.each(t)`), up to the title. */
-const CHECK_CALL = /\b(it|test)((?:\.\w+(?:\([^()]*\))?)*)\(\s*/g;
+const CHECK_NAME = /\b(it|test)\b/g;
 const IDENTIFIER_CHAR = /[\w$.]/;
+const MODIFIER = /^\.(\w+)/;
+/** Modifiers whose check never runs: such a check cannot cover a row. */
+const NOT_RUN = ["skip", "todo"];
 
 /**
  * The literal titles of the `it()` / `test()` calls in a suite's source, in order.
- * A title the scan cannot read for certain (table-driven `.each`, a computed
- * expression, an interpolated template) throws: the gate must never pass on rows it
- * did not see.
+ * Comments and string, template and regex literal bodies are not code: a check
+ * named there is ignored. A title the scan cannot read for certain (table-driven
+ * `.each`, a computed or concatenated expression, an interpolated template, an
+ * escape it cannot reproduce) throws, and so does a hard-skipped or todo check: the
+ * gate must never pass on rows it did not see run.
  */
 export function titlesOf(source: string): string[] {
+	const code = codeOnly(source);
 	const titles: string[] = [];
-	CHECK_CALL.lastIndex = 0;
-	let call: RegExpExecArray | null;
-	while ((call = CHECK_CALL.exec(source)) !== null) {
-		const before = call.index > 0 ? source.charAt(call.index - 1) : "";
+	CHECK_NAME.lastIndex = 0;
+	let name: RegExpExecArray | null;
+	while ((name = CHECK_NAME.exec(code)) !== null) {
+		const before = name.index > 0 ? code.charAt(name.index - 1) : "";
 		if (IDENTIFIER_CHAR.test(before)) continue; // `x.test(`, `submit(`: not a check
-		const at = call.index + call[0].length;
-		const where = `${call[1] ?? "it"}() at offset ${call.index}`;
-		if (/\.each\b/.test(call[2] ?? "")) throw new Error(`${where}: table-driven (.each) titles cannot be scanned statically`);
-		const literal = readStringLiteral(source, at);
+		const call = parseCall(code, name.index + name[0].length);
+		if (call === null) continue; // `it` / `test` not called: not a check
+		const where = `${name[1] ?? "it"}${call.modifiers.map((m) => `.${m}`).join("")}() at offset ${name.index}`;
+		if (call.modifiers.includes("each")) throw new Error(`${where}: table-driven (.each) titles cannot be scanned statically`);
+		const notRun = call.modifiers.find((m) => NOT_RUN.includes(m));
+		if (notRun !== undefined) {
+			throw new Error(`${where}: a .${notRun} check never runs and cannot cover a row (use .skipIf(condition) or remove it)`);
+		}
+		if (call.nested) throw new Error(`${where}: modifier arguments with unbalanced parentheses cannot be scanned`);
+		let at = call.argsAt;
+		while (/\s/.test(code.charAt(at))) at++;
+		const literal = readStringLiteral(source, at, where);
 		if (literal === null) throw new Error(`${where}: the title is not a string literal`);
-		titles.push(literal);
+		let after = literal.end;
+		while (/\s/.test(code.charAt(after))) after++;
+		const next = code.charAt(after);
+		if (next !== "," && next !== ")") throw new Error(`${where}: the title is not a plain literal (followed by ${JSON.stringify(next)})`);
+		titles.push(literal.text);
 	}
 	return titles;
 }
 
-/** The string literal starting at `at` (', " or ` without `${`), unescaped; null when there is none. */
-function readStringLiteral(source: string, at: number): string | null {
+interface ParsedCall {
+	modifiers: string[];
+	/** Offset just after the `(` that opens the check's arguments. */
+	argsAt: number;
+	/** A modifier's argument list never closes. */
+	nested: boolean;
+}
+
+/**
+ * The modifier chain and argument start of a call whose name ends at `at`
+ * (`it.skipIf(!(a && b))(` …), read on comment- and literal-free code so the
+ * parentheses balance. Null when the name is not called.
+ */
+function parseCall(code: string, at: number): ParsedCall | null {
+	const modifiers: string[] = [];
+	let i = at;
+	let argsTaken = true; // the bare name takes no modifier arguments
+	for (;;) {
+		const ch = code.charAt(i);
+		if (ch === ".") {
+			const m = MODIFIER.exec(code.slice(i));
+			if (m === null || m[1] === undefined) return null;
+			modifiers.push(m[1]);
+			i += m[0].length;
+			argsTaken = false;
+			continue;
+		}
+		if (ch !== "(") return null;
+		if (!argsTaken) {
+			const close = closingParen(code, i);
+			if (close === -1) return { modifiers, argsAt: i + 1, nested: true };
+			if (code.charAt(close + 1) === "(") {
+				i = close + 1;
+				argsTaken = true;
+				continue;
+			}
+		}
+		return { modifiers, argsAt: i + 1, nested: false };
+	}
+}
+
+function closingParen(code: string, open: number): number {
+	let depth = 0;
+	for (let i = open; i < code.length; i++) {
+		const ch = code.charAt(i);
+		if (ch === "(") depth++;
+		else if (ch === ")" && --depth === 0) return i;
+	}
+	return -1;
+}
+
+/** Characters after which a `/` starts a regex literal rather than a division. */
+const REGEX_PRECEDER = /[(,=:[!&|?{};+\-*%<>~^]/;
+const REGEX_KEYWORD = /\b(?:return|typeof|case|do|else|in|of|void|yield|await)$/;
+
+/**
+ * `source` with comments and the bodies of string, template and regex literals
+ * replaced by spaces (newlines kept, so offsets match). Quote characters and the
+ * code inside template `${…}` stay. A lexer-lite: enough for test sources.
+ */
+function codeOnly(source: string): string {
+	const out = source.split("");
+	const blank = (i: number): void => {
+		if (out[i] !== "\n") out[i] = " ";
+	};
+	const interpolations: number[] = []; // open-brace depth per enclosing `${`
+	let inTemplate = false;
+	let lastCode = ""; // last non-space code character, for the regex heuristic
+	let lastWordEnd = 0;
+	let i = 0;
+	while (i < source.length) {
+		const ch = source.charAt(i);
+		const next = source.charAt(i + 1);
+		if (inTemplate) {
+			if (ch === "\\") {
+				blank(i);
+				blank(i + 1);
+				i += 2;
+			} else if (ch === "`") {
+				inTemplate = false;
+				lastCode = "`";
+				i++;
+			} else if (ch === "$" && next === "{") {
+				blank(i);
+				blank(i + 1);
+				interpolations.push(0);
+				inTemplate = false;
+				lastCode = "{";
+				i += 2;
+			} else {
+				blank(i);
+				i++;
+			}
+			continue;
+		}
+		if (ch === "/" && next === "/") {
+			while (i < source.length && source.charAt(i) !== "\n") blank(i++);
+			continue;
+		}
+		if (ch === "/" && next === "*") {
+			const close = source.indexOf("*/", i + 2);
+			const stop = close === -1 ? source.length : close + 2;
+			while (i < stop) blank(i++);
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			i++;
+			while (i < source.length && source.charAt(i) !== ch && source.charAt(i) !== "\n") {
+				if (source.charAt(i) === "\\") blank(i++);
+				blank(i++);
+			}
+			lastCode = ch;
+			i++;
+			continue;
+		}
+		if (ch === "`") {
+			inTemplate = true;
+			i++;
+			continue;
+		}
+		if (ch === "/" && (lastCode === "" || REGEX_PRECEDER.test(lastCode) || REGEX_KEYWORD.test(source.slice(0, lastWordEnd)))) {
+			i++;
+			let inClass = false;
+			while (i < source.length && source.charAt(i) !== "\n") {
+				const c = source.charAt(i);
+				if (c === "\\") {
+					blank(i++);
+				} else if (c === "[") {
+					inClass = true;
+				} else if (c === "]") {
+					inClass = false;
+				} else if (c === "/" && !inClass) {
+					break;
+				}
+				blank(i++);
+			}
+			lastCode = "/";
+			i++;
+			continue;
+		}
+		if (interpolations.length > 0) {
+			const top = interpolations.length - 1;
+			if (ch === "{") interpolations[top] = (interpolations[top] ?? 0) + 1;
+			else if (ch === "}") {
+				if ((interpolations[top] ?? 0) === 0) {
+					interpolations.pop();
+					blank(i);
+					inTemplate = true;
+					i++;
+					continue;
+				}
+				interpolations[top] = (interpolations[top] ?? 0) - 1;
+			}
+		}
+		if (!/\s/.test(ch)) {
+			lastCode = ch;
+			lastWordEnd = i + 1;
+		}
+		i++;
+	}
+	return out.join("");
+}
+
+/** Escapes whose runtime value is the escaped character itself, or listed here. */
+const SIMPLE_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r" };
+
+/**
+ * The string literal starting at `at` (', " or ` without `${`), unescaped, and the
+ * offset after its closing quote; null when there is none.
+ */
+function readStringLiteral(source: string, at: number, where: string): { text: string; end: number } | null {
 	const quote = source.charAt(at);
 	if (quote !== '"' && quote !== "'" && quote !== "`") return null;
 	let out = "";
 	for (let i = at + 1; i < source.length; i++) {
 		const ch = source.charAt(i);
 		if (ch === "\\") {
-			out += unescapeChar(source.charAt(i + 1));
+			const escaped = source.charAt(i + 1);
+			if (escaped === "u" || escaped === "x" || escaped === "\n" || escaped === "\r" || /[0-9]/.test(escaped)) {
+				throw new Error(`${where}: the title uses an escape (\\${escaped === "\n" || escaped === "\r" ? "<newline>" : escaped}) the scan cannot reproduce; write the character plainly`);
+			}
+			out += SIMPLE_ESCAPES[escaped] ?? escaped;
 			i++;
 			continue;
 		}
-		if (ch === quote) return out;
+		if (ch === quote) return { text: out, end: i + 1 };
 		if (quote === "`" && ch === "$" && source.charAt(i + 1) === "{") {
-			throw new Error(`template title at offset ${at} is interpolated and cannot be scanned statically`);
+			throw new Error(`${where}: template title at offset ${at} is interpolated and cannot be scanned statically`);
 		}
 		out += ch;
 	}
 	return null;
 }
 
-function unescapeChar(ch: string): string {
-	if (ch === "n") return "\n";
-	if (ch === "t") return "\t";
-	return ch;
-}
-
-/** Every check of the `*.test.ts` files in `dir`, files in name order. */
+/**
+ * Every check of the `*.test.ts` files in `dir`, files in name order. A suite file
+ * without a single check throws, so a file the scan silently misreads cannot hide.
+ */
 export function liveChecks(dir: string): LiveCheck[] {
 	return readdirSync(dir)
 		.filter((name) => name.endsWith(".test.ts"))
 		.sort()
-		.flatMap((file) => titlesOf(readFileSync(path.join(dir, file), "utf8")).map((title) => ({ file, title })));
+		.flatMap((file) => {
+			const titles = titlesOf(readFileSync(path.join(dir, file), "utf8"));
+			if (titles.length === 0) throw new Error(`${file}: the scan found no checks in this suite file`);
+			return titles.map((title) => ({ file, title }));
+		});
 }
 
 /** The titles of `liveChecks(dir)` (SDD test example). */
@@ -133,6 +324,7 @@ export function parseAutomatedBy(markdown: string): Map<string, AutomatedBy> {
 			continue;
 		}
 		if (column === -1) throw new Error(`QA checklist row ${id}: its table has no "${COLUMN}" column`);
+		if (out.has(id)) throw new Error(`QA checklist row ${id} appears more than once`);
 		out.set(id, parseCell(id, cells[column] ?? ""));
 	}
 	return out;
