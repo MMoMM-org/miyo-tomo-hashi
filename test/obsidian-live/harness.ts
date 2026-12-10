@@ -90,6 +90,8 @@ export interface LiveSession {
 	 * Its worst case exceeds the 90 s testTimeout: a check calling it passes RESTART_TEST_TIMEOUT_MS (lifecycle.ts).
 	 */
 	restart(mutate?: (v: VaultWriter) => Promise<void>): Promise<void>;
+	/** Resolves once the current launch's Obsidian process exited (quit by the user or killed). */
+	readonly exited: Promise<void>;
 	/** Quits Obsidian and deletes the temp vault and profile (kept with HASHI_OBSIDIAN_KEEP=1). Safe to call twice. */
 	close(): Promise<void>;
 }
@@ -128,6 +130,7 @@ class HarnessSession implements LiveSession {
 	logFile = "";
 
 	private child: ChildProcess | null = null;
+	private childExited: Promise<void> = Promise.resolve();
 	/** Obsidian's stdout/stderr → `logFile` of the current launch. */
 	private output: OutputCapture | null = null;
 	/** The spawn error of the current launch (ENOENT, EACCES), reported by findWindow. */
@@ -155,6 +158,10 @@ class HarnessSession implements LiveSession {
 		this.unregister = emergency.register(this.emergencyEntry);
 	}
 
+	get exited(): Promise<void> {
+		return this.childExited;
+	}
+
 	get outputDir(): string {
 		return this.cfg.outputDir;
 	}
@@ -174,6 +181,7 @@ class HarnessSession implements LiveSession {
 		this.spawnFailure = null;
 		const child = spawn(plan.bin, plan.args, { stdio: ["ignore", "pipe", "pipe"] });
 		this.child = child;
+		this.childExited = new Promise((resolve) => child.once("exit", () => resolve()));
 		// `on`, not `once`: a second 'error' (e.g. a failed kill) must not become uncaught.
 		child.on("error", (e) => {
 			this.spawnFailure ??= new Error(`Cannot start ${plan.bin}: ${e.message}`);
@@ -423,8 +431,9 @@ async function readPluginMinAppVersion(pluginDir: string): Promise<string> {
  * Hashi is loaded and the version gate passed. On any failure Obsidian is
  * stopped and the temp files are removed before the error is thrown.
  */
-export async function launch(opts: { files: VaultFiles; label: string }): Promise<LiveSession> {
-	const cfg = liveConfig;
+export async function launch(opts: { files: VaultFiles; label: string; keep?: boolean }): Promise<LiveSession> {
+	// `keep` overrides HASHI_OBSIDIAN_KEEP for this launch (obsidian:open --keep).
+	const cfg: LiveConfig = opts.keep === undefined ? liveConfig : { ...liveConfig, keep: opts.keep };
 	if (!cfg.available) throw new Error(`Live Obsidian checks are unavailable: ${cfg.skipReason ?? "unknown reason"}`);
 	const minAppVersion = await readPluginMinAppVersion(cfg.pluginDir);
 	const vaultDir = await createTempVault(opts.files, { pluginDir: cfg.pluginDir });
