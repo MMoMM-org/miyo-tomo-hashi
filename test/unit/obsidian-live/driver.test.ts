@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReviewShots, type TargetLookup } from "../../obsidian-live/capture";
 import { DRAG_SETTLE_MS, Driver } from "../../obsidian-live/driver";
 import { DRAG_ATTEMPTS } from "../../obsidian-live/input";
-import { closeSettingsSnippet, listSnippet, settingRowSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
+import { closeSettingsSnippet, listSnippet, settingRowSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, suggestionsSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
 import { focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
 import type { CdpClient } from "../../obsidian-live/types";
 import { fakeCdp, type FakeCdp } from "./fakeCdp";
@@ -85,6 +85,93 @@ describe("input routing (main vs settings window target)", () => {
 		expect(settings.commands("Input.insertText")).toEqual([{ text: "23999" }]);
 		expect((settings.commands("Input.dispatchKeyEvent")[0] as { key: string }).key).toBe("Tab");
 		expect(main.sent).toEqual([]);
+	});
+});
+
+describe("clearing, committing and the folder picker (007 4.4, 5.9–5.12)", () => {
+	const settingsInput = (name: string) => (e: string) =>
+		e === rowPartPointSnippet(name, { kind: "input" }) ? POINT(false) : e === focusRowInputSnippet(name) ? { mainDocument: false, value: "Inbox" } : null;
+
+	it("clears a settings-window input with a real Backspace on its selected text, then commits", async () => {
+		const main = fakeCdp("main", { evaluate: settingsInput("Tomo inbox folder") });
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		await driver.clear("Tomo inbox folder");
+		const keys = settings.commands("Input.dispatchKeyEvent") as { type: string; key: string }[];
+		expect(clicks(settings)).toBe(1);
+		expect(keys.map((k) => `${k.type}:${k.key}`)).toEqual(["keyDown:Backspace", "keyUp:Backspace", "keyDown:Tab", "keyUp:Tab"]);
+		expect(settings.commands("Input.insertText")).toEqual([]);
+		expect(main.sent).toEqual([]);
+	});
+
+	it("leaves the cleared input focused without a commit key for commit \"none\" (opens the folder picker)", async () => {
+		const main = fakeCdp("main", { evaluate: settingsInput("Hooks directory") });
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		await driver.clear("Hooks directory", "none");
+		expect((settings.commands("Input.dispatchKeyEvent") as { key: string }[]).map((k) => k.key)).toEqual(["Backspace", "Backspace"]);
+	});
+
+	it("commits row input without changing it: focus in main's snippet, the key in the input's window", async () => {
+		const main = fakeCdp("main", { evaluate: settingsInput("Template folder") });
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		await driver.commit("Template folder", "enter");
+		expect(main.evaluated).toContain(focusRowInputSnippet("Template folder"));
+		expect((settings.commands("Input.dispatchKeyEvent") as { key: string }[]).map((k) => k.key)).toEqual(["Enter", "Enter"]);
+		expect(clicks(settings)).toBe(0);
+	});
+
+	it("fails naming the row when there is no input to commit", async () => {
+		const { driver } = driverWith(fakeCdp("main", { evaluate: () => null }), fakeCdp("settings"));
+		await expect(driver.commit("Gone", "tab")).rejects.toThrow(/input of row "Gone"/);
+	});
+
+	it("reads the open suggest popup", async () => {
+		const popup = { via: "suggestion-container", items: ["Inbox", "Projects"], selected: null, mainDocument: false };
+		const main = fakeCdp("main", { evaluate: (e) => (e === suggestionsSnippet() ? popup : null) });
+		const { driver } = driverWith(main, null);
+		await expect(driver.suggestions()).resolves.toEqual(popup);
+	});
+});
+
+describe("savedSetting (007 4.4, 5.x: on disk and in memory)", () => {
+	let dir = "";
+	afterEach(() => {
+		if (dir !== "") rmSync(dir, { recursive: true, force: true });
+	});
+
+	it("reads one key from data.json and from the loaded plugin's settings", async () => {
+		dir = mkdtempSync(path.join(tmpdir(), "hashi-driver-"));
+		mkdirSync(path.join(dir, ".obsidian/plugins/miyo-tomo-hashi"), { recursive: true });
+		writeFileSync(path.join(dir, ".obsidian/plugins/miyo-tomo-hashi/data.json"), JSON.stringify({ tomoInboxFolder: "Inbox" }));
+		const main = fakeCdp("main", { evaluate: (e) => (e.includes('"miyo-tomo-hashi"') && e.includes('"tomoInboxFolder"') ? "Projects" : null) });
+		const { driver } = driverWith(main, null, { vaultDir: dir });
+		await expect(driver.savedSetting("tomoInboxFolder")).resolves.toEqual({ disk: "Inbox", memory: "Projects" });
+	});
+
+	it("reads undefined on disk before the first save", async () => {
+		dir = mkdtempSync(path.join(tmpdir(), "hashi-driver-"));
+		const { driver } = driverWith(fakeCdp("main", { evaluate: () => "x" }), null, { vaultDir: dir });
+		await expect(driver.savedSetting("hooksDir")).resolves.toEqual({ disk: undefined, memory: "x" });
+	});
+
+	it("untilSaved waits for disk AND memory, and names the key when they never agree", async () => {
+		dir = mkdtempSync(path.join(tmpdir(), "hashi-driver-"));
+		mkdirSync(path.join(dir, ".obsidian/plugins/miyo-tomo-hashi"), { recursive: true });
+		writeFileSync(path.join(dir, ".obsidian/plugins/miyo-tomo-hashi/data.json"), JSON.stringify({ hooksDir: "Scripts/hooks" }));
+		let memory = "old";
+		const { driver } = driverWith(fakeCdp("main", { evaluate: () => memory }), null, { vaultDir: dir });
+		await expect(driver.untilSaved("hooksDir", "Scripts/hooks", 300)).rejects.toThrow(/hooksDir to be saved as "Scripts\/hooks"/);
+		memory = "Scripts/hooks";
+		await expect(driver.untilSaved("hooksDir", "Scripts/hooks", 300)).resolves.toEqual({ disk: "Scripts/hooks", memory: "Scripts/hooks" });
+	});
+
+	it("passes the key to the page as JSON, never as code", async () => {
+		const main = fakeCdp("main", { evaluate: () => null });
+		const { driver } = driverWith(main, null, { vaultDir: "/nonexistent-hashi-vault" });
+		await driver.savedSetting('x"]; alert(1); //').catch(() => undefined);
+		expect(main.evaluated.join("\n")).toContain(JSON.stringify('x"]; alert(1); //'));
 	});
 });
 

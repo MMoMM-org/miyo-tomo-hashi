@@ -20,7 +20,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { clientFor, clientOf, evidenceShots, ReviewShots, settingsShownIn, shootRegion, shootWindow, type ReviewShotResult, type TargetLookup, type WindowName } from "./capture";
 import { searchSettler, type SearchSettle } from "./checks";
-import { boundedDrag, clickAt, ENTER, insertText, mouseDrag, pressKey, TAB, type DragOutcome, type DragWay } from "./input";
+import { BACKSPACE, boundedDrag, clickAt, ENTER, insertText, mouseDrag, pressKey, TAB, type DragOutcome, type DragWay, type Key } from "./input";
 import {
 	closeSettingsSnippet,
 	listSnippet,
@@ -33,6 +33,7 @@ import {
 	setSearchQuerySnippet,
 	settingRowSnippet,
 	settingsStateSnippet,
+	suggestionsSnippet,
 	themeProbeSnippet,
 	type ListState,
 	type ModalState,
@@ -41,6 +42,7 @@ import {
 	type ControlState,
 	type SettingRow,
 	type SettingsState,
+	type SuggestionsState,
 } from "./page";
 import {
 	focusModalInputSnippet,
@@ -92,6 +94,14 @@ export interface DriverOptions {
 }
 
 export type Commit = "tab" | "enter" | "none";
+
+const COMMIT_KEYS: Record<Exclude<Commit, "none">, Key> = { tab: TAB, enter: ENTER };
+
+/** One setting as saved: in data.json on disk (undefined before the first save) and in the loaded plugin. */
+export interface SavedSetting {
+	disk: unknown;
+	memory: unknown;
+}
 
 export type ClipboardSession<T> = { available: true; value: T } | { available: false; reason: string };
 
@@ -242,11 +252,35 @@ export class Driver {
 	 * (ADR-11: the declarative commit event is unknown — Tab blurs, Enter submits).
 	 */
 	async type(name: string, text: string, commit: Commit = "tab"): Promise<void> {
+		const target = await this.clickAndSelect(name, "typing");
+		await insertText(target, text);
+		if (commit !== "none") await pressKey(target, COMMIT_KEYS[commit]);
+	}
+
+	/**
+	 * Empties row `name`'s input as a user does: a real click, its text selected,
+	 * Backspace, then the commit key (007 5.9/5.11). With `commit: "none"` the
+	 * input keeps the focus — the emptied folder field opens its picker (5.10–5.12).
+	 */
+	async clear(name: string, commit: Commit = "tab"): Promise<void> {
+		const target = await this.clickAndSelect(name, "clearing it");
+		await pressKey(target, BACKSPACE);
+		if (commit !== "none") await pressKey(target, COMMIT_KEYS[commit]);
+	}
+
+	/** Presses the commit key in row `name`'s input without changing its text (after a picker pick, 007 5.10). */
+	async commit(name: string, commit: Exclude<Commit, "none">): Promise<void> {
+		const focused = await this.eval<{ mainDocument: boolean } | null>(focusRowInputSnippet(name));
+		if (focused === null) throw new Error(`Cannot find the input of row "${name}" to commit.\nPage: ${show(await this.diagnose())}`);
+		await pressKey(await this.targetOf(focused.mainDocument), COMMIT_KEYS[commit]);
+	}
+
+	/** Real click on row `name`'s input, its text selected; returns the target that renders it. */
+	private async clickAndSelect(name: string, before: string): Promise<CdpClient> {
 		const { point, target } = await this.locate(rowPartPointSnippet(name, { kind: "input" }), `the input of row "${name}"`);
 		await clickAt(target, point);
-		if ((await this.eval<unknown>(focusRowInputSnippet(name))) === null) throw new Error(`The input of row "${name}" vanished before typing`);
-		await insertText(target, text);
-		if (commit !== "none") await pressKey(target, commit === "tab" ? TAB : ENTER);
+		if ((await this.eval<unknown>(focusRowInputSnippet(name))) === null) throw new Error(`The input of row "${name}" vanished before ${before}`);
+		return target;
 	}
 
 	/** Chooses option `value` of row `name`'s dropdown (change event in its window). */
@@ -306,6 +340,11 @@ export class Driver {
 	/** Clicks a picker item (suggest prompt, else the inline suggest popup). */
 	pick(text: string): Promise<ActionPoint> {
 		return this.clickPoint(pickerItemPointSnippet(text), `the picker item ${JSON.stringify(text)}`);
+	}
+
+	/** The open inline suggest popup (a folder field's picker), null when none is open. */
+	suggestions(): Promise<SuggestionsState | null> {
+		return this.eval<SuggestionsState | null>(suggestionsSnippet());
 	}
 
 	notices(): Promise<NoticesState> {
@@ -504,6 +543,18 @@ export class Driver {
 			if ((err as { code?: string }).code === "ENOENT") return null;
 			throw err;
 		});
+	}
+
+	/** Setting `key` as saved on disk (data.json) and as the loaded plugin holds it in memory. */
+	async savedSetting(key: string): Promise<SavedSetting> {
+		const memory = await this.eval<unknown>(`(() => { const p = app.plugins.plugins[${lit(PLUGIN_ID)}]; return p && p.settings ? p.settings[${lit(key)}] : undefined; })()`);
+		const data = await this.pluginData();
+		return { disk: data === null ? undefined : data[key], memory };
+	}
+
+	/** Waits until setting `key` is `value` both on disk and in memory (the write is async). */
+	untilSaved(key: string, value: unknown, timeoutMs = UI_TIMEOUT_MS): Promise<SavedSetting> {
+		return this.until(() => this.savedSetting(key), (v) => v.disk === value && v.memory === value, `${key} to be saved as ${JSON.stringify(value)} (data.json and memory)`, timeoutMs);
 	}
 
 	/** Waits until the parsed JSON at `rel` satisfies `accept` (settings saves are debounced). */

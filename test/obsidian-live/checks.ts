@@ -139,3 +139,49 @@ export function controlMismatches(expected: readonly ShownValue[], read: Readonl
 	}
 	return problems;
 }
+
+// ── Value validation and folder pickers (007 5.1–5.12) ────────────────
+
+/** The inline messages of 007 5.1–5.7, as the checklist words them (checks.test.ts guards them against settingValues.ts). */
+export const INLINE_ERRORS = {
+	absolutePath: "Invalid path (absolute path)",
+	driveLetter: "Invalid path (Windows drive letter)",
+	traversal: "Invalid path (traversal or empty segment)",
+	portRange: "Port must be a whole number from 1024 to 65535.",
+	portKado: "Port 23026 is reserved for Kado.",
+} as const;
+
+/** Whether a vault path is hidden: one of its segments starts with a dot (Obsidian does not index those folders). */
+export function isHiddenPath(p: string): boolean {
+	return p.split("/").some((seg) => seg.startsWith("."));
+}
+
+/** The non-hidden folders of a vault file map (vault-relative paths), nested ones included, sorted. */
+export function visibleFolders(files: Readonly<Record<string, unknown>>): string[] {
+	const folders = new Set<string>();
+	for (const file of Object.keys(files)) {
+		const segments = file.split("/").slice(0, -1);
+		for (let i = 1; i <= segments.length; i++) {
+			const folder = segments.slice(0, i).join("/");
+			if (isHiddenPath(folder)) break;
+			folders.add(folder);
+		}
+	}
+	return [...folders].sort();
+}
+
+/**
+ * Why the folder picker's items are not "only existing, non-hidden folders"
+ * (007 5.10–5.12): one line per hidden item or item that is not a folder of
+ * `folders` (the vault root "/" counts as one). An empty picker is a problem
+ * too — it would pass every other rule without showing anything.
+ */
+export function folderSuggestionProblems(items: readonly string[], folders: readonly string[]): string[] {
+	if (items.length === 0) return ["the picker offered no folder"];
+	const problems: string[] = [];
+	for (const item of items) {
+		if (isHiddenPath(item)) problems.push(`${JSON.stringify(item)}: hidden folder offered`);
+		else if (item !== "/" && !folders.includes(item)) problems.push(`${JSON.stringify(item)}: not an existing folder`);
+	}
+	return problems;
+}

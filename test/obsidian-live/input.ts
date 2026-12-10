@@ -38,6 +38,7 @@ export interface Key {
 export const ENTER: Key = { key: "Enter", code: "Enter", keyCode: 13, text: "\r" };
 export const TAB: Key = { key: "Tab", code: "Tab", keyCode: 9 };
 export const ESCAPE: Key = { key: "Escape", code: "Escape", keyCode: 27 };
+export const BACKSPACE: Key = { key: "Backspace", code: "Backspace", keyCode: 8 };
 
 type MouseType = "mouseMoved" | "mousePressed" | "mouseReleased";
 

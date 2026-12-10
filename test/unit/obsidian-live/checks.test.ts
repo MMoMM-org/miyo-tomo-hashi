@@ -10,7 +10,21 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../src/types/index";
-import { controlMismatches, hasHashiHit, headerSearchHits, HEADER_TAGLINE, searchSettler, sentenceCaseProblem, shownSettings, type ShownValue } from "../../obsidian-live/checks";
+import { validatePort, validateVaultPath } from "../../../src/settings/settingValues";
+import {
+	controlMismatches,
+	folderSuggestionProblems,
+	hasHashiHit,
+	headerSearchHits,
+	HEADER_TAGLINE,
+	INLINE_ERRORS,
+	isHiddenPath,
+	searchSettler,
+	sentenceCaseProblem,
+	shownSettings,
+	visibleFolders,
+	type ShownValue,
+} from "../../obsidian-live/checks";
 import { hashiData, MISSING_FOLDER, SEED_TOKEN } from "../../obsidian-live/fixtures";
 import { HASHI_TAB_NAME, type ControlState, type SearchHits } from "../../obsidian-live/page";
 
@@ -146,5 +160,65 @@ describe("controlMismatches (compare read controls with expected values)", () =>
 
 	it("does not treat a toggle's false as the text \"false\"", () => {
 		expect(controlMismatches([{ row: "Enable", value: false }], { Enable: ctl("false") })).toHaveLength(1);
+	});
+});
+
+describe("INLINE_ERRORS (007 5.1–5.7 inline messages)", () => {
+	it("are the messages Hashi's validators show (src/settings/settingValues.ts)", () => {
+		expect(validateVaultPath("/abs")).toBe(INLINE_ERRORS.absolutePath);
+		expect(validateVaultPath("C:\\x")).toBe(INLINE_ERRORS.driveLetter);
+		expect(validateVaultPath("a/../b")).toBe(INLINE_ERRORS.traversal);
+		expect(validateVaultPath("a//b")).toBe(INLINE_ERRORS.traversal);
+		expect(validatePort(80)).toBe(INLINE_ERRORS.portRange);
+		expect(validatePort(0)).toBe(INLINE_ERRORS.portRange);
+		expect(validatePort(12.5)).toBe(INLINE_ERRORS.portRange);
+		expect(validatePort(23026)).toBe(INLINE_ERRORS.portKado);
+	});
+
+	it("keep the checklist's wording", () => {
+		expect(INLINE_ERRORS.absolutePath).toBe("Invalid path (absolute path)");
+		expect(INLINE_ERRORS.driveLetter).toBe("Invalid path (Windows drive letter)");
+		expect(INLINE_ERRORS.traversal).toBe("Invalid path (traversal or empty segment)");
+		expect(INLINE_ERRORS.portRange).toBe("Port must be a whole number from 1024 to 65535.");
+		expect(INLINE_ERRORS.portKado).toBe("Port 23026 is reserved for Kado.");
+	});
+});
+
+describe("isHiddenPath / visibleFolders (007 5.10–5.12 folder pickers)", () => {
+	it("calls a path hidden when any segment starts with a dot", () => {
+		expect(isHiddenPath(".tomo-hashi")).toBe(true);
+		expect(isHiddenPath(".tomo-hashi/hooks")).toBe(true);
+		expect(isHiddenPath("Projects/.cache/x")).toBe(true);
+		expect(isHiddenPath("Projects/Birdhouse")).toBe(false);
+		expect(isHiddenPath("a..b")).toBe(false);
+	});
+
+	it("lists every non-hidden folder of a file map, nested ones included, sorted and once each", () => {
+		const files = { "Welcome.md": "", "Inbox/a.md": "", "Inbox/b.md": "", "Scripts/hooks/README.md": "", ".tomo-hashi/hooks/README.md": "", ".obsidian/app.json": "", "Projects/.cache/x.md": "" };
+		expect(visibleFolders(files)).toEqual(["Inbox", "Projects", "Scripts", "Scripts/hooks"]);
+	});
+
+	it("keeps a visible folder that only holds a hidden one", () => {
+		expect(visibleFolders({ "Projects/.cache/x.md": "" })).toEqual(["Projects"]);
+	});
+});
+
+describe("folderSuggestionProblems (007 5.10–5.12: only existing, non-hidden folders)", () => {
+	const folders = ["Inbox", "Projects", "Scripts", "Scripts/hooks"];
+
+	it("is empty when every item is an existing visible folder or the vault root", () => {
+		expect(folderSuggestionProblems(["/", "Inbox", "Scripts/hooks"], folders)).toEqual([]);
+	});
+
+	it("names hidden items and items that are not existing folders", () => {
+		const problems = folderSuggestionProblems(["Inbox", ".tomo-hashi/hooks", "Welcome.md", "Archive/Gone"], folders);
+		expect(problems).toHaveLength(3);
+		expect(problems[0]).toMatch(/"\.tomo-hashi\/hooks".*hidden/);
+		expect(problems[1]).toMatch(/"Welcome\.md".*not an existing folder/);
+		expect(problems[2]).toMatch(/"Archive\/Gone".*not an existing folder/);
+	});
+
+	it("reports an empty picker: nothing offered proves nothing", () => {
+		expect(folderSuggestionProblems([], folders)).toEqual(["the picker offered no folder"]);
 	});
 });
