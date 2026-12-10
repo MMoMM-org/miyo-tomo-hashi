@@ -35,7 +35,7 @@ Documents the harness and proves it end-to-end on the host — the gate for spec
 
   1. Prime: manabi `docs/live-testing.md`; Hashi `docs/development.md`, `docs/chat.md`, `docs/instruction-executor.md` `[ref: PRD/F8 AC1; SDD/Directory Map — docs/]`
   2. Test: a reader test of `docs/live-testing.md` against F8 AC1 (prerequisites: macOS, Obsidian ≥ `minAppVersion`; commands `test:obsidian`, `docs:screenshots`, `obsidian:open`, asar script; options `HASHI_OBSIDIAN_REVIEW_SHOTS`, `HASHI_OBSIDIAN_KEEP`, `--only`, `--empty|--docs|--keep`, `OBSIDIAN_BIN/ASAR/EXPECT_VERSION`; output folder layout; how to add a check incl. the row-id title rule and the coverage gate; warning: plain `npm run build`, never `HASHI_DEPLOY_VAULT`)
-  3. Implement: `docs/live-testing.md`; link from `docs/development.md`; status-bar image captions in `docs/chat.md` (友 strip: connected/reconnecting staged via CSS, disconnected real — say so) and `docs/instruction-executor.md` (橋 strip: real executor states idle/running/error); harness notes in `docs/ai/memory/tools.md`
+  3. Implement: `docs/live-testing.md`; link from `docs/development.md`; status-bar image captions in `docs/chat.md` (友 strip: connected/reconnecting staged via CSS, disconnected real — say so) and `docs/instruction-executor.md` (橋 strip: real executor states idle/running/error); harness notes in `docs/ai/memory/tools.md`; fix the two pre-existing broken image links found in the Phase 4 drift check — `instance-picker.png` (`docs/chat.md`) and `session-view-zoom.png` (`docs/session-view.md`) do not exist in `assets/` (remove/replace the links, or note them as images to add)
   4. Validate: links resolve; `npm run build`, `npm test`, `npm run lint` green
   5. Success: guide covers every F8 AC1 item `[ref: PRD/F8 AC1]`
 

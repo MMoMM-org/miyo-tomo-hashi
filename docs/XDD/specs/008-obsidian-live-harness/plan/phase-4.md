@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Docs screenshots, version pin and open command"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 4
 ---
@@ -67,6 +67,6 @@ Enables one-command regeneration of the documentation images, a pinned Obsidian 
   4. Validate: unit tests green; build; lint
   5. Success: seeded instance stays open until closed, then cleans up `[ref: PRD/F10 AC1]`; `--empty` opens with only Hashi `[ref: PRD/F10 AC2]`
 
-- [ ] **T4.5 Phase Validation** `[activity: validate]`
+- [x] **T4.5 Phase Validation** `[activity: validate]`
 
   - `npm run build`, `npm test`, `npm run lint` green; `npm run docs:screenshots` and `npm run obsidian:open` exit cleanly with the skip reason in the container. Drift check against `docShots`, `docScenes`, `docsVault`, `openSession`, the asar script.
