@@ -1,7 +1,7 @@
 // Ported from MMoMM-org/obsidian-manabi test/live/docScenes.ts (MIT). Changes: Hashi's 12 scenes on the
 // invented docs vault (docsVault.ts) replace Manabi's notes/forms/settings scenes; regions are in-page
 // snippets that name the window holding them (settings window on 1.15); status-bar strips are composed
-// in the page from clones of the real items; executor scenes hold the run at the `.cjs` gate hook.
+// in the page from clones of the real items (docStrip.ts); executor scenes hold the run at the `.cjs` gate hook.
 /**
  * The docs screenshot scenes (spec 008 T4.3, SDD ADR-9, PRD F6 AC1/AC5).
  *
@@ -30,6 +30,7 @@ import {
 	releaseDocGateSnippet,
 } from "./docsVault";
 import { DOC_SHOT_NAMES, type DocShot, type Region } from "./docShotsPlan";
+import { STRIP_ID, removeStripSnippet, showStripSnippet, snapshotSnippet } from "./docStrip";
 import type { Driver } from "./driver";
 import { ESCAPE, clickAt, mouse, pressKey } from "./input";
 import { lit, statusBarSnippet, sync, type ModalState, type StatusBarState } from "./page";
@@ -97,53 +98,6 @@ const UNION = String.raw`const __hashiUnion = (els, pad) => {
 		const bottom = Math.min(win.innerHeight, Math.ceil(Math.max(...rs.map((r) => r.bottom)) + pad));
 		return { rect: { x: left, y: top, width: right - left, height: bottom - top }, mainDocument: els[0].ownerDocument === document };
 	};`;
-
-// ── Status-bar strips (in-page) ───────────────────────────────────────
-
-const STRIP_ID = "hashi-doc-strip";
-const STRIP_GLOBAL = "__hashiDocStrip";
-
-/**
- * Clones the status-bar item `selector` into the strip's list with `caption`. `stage` swaps the clone's
- * state class (staged 友 states); without it the clone shows the item's real state. Returns its class list.
- */
-function snapshotSnippet(selector: string, caption: string, stage?: { states: readonly string[]; set: string }): string {
-	return `(() => {
-		const el = document.querySelector(${lit(selector)});
-		if (!el) return null;
-		const clone = el.cloneNode(true);
-		clone.removeAttribute("id");
-		${stage === undefined ? "" : `for (const c of ${lit(stage.states)}) clone.classList.remove(c); clone.classList.add(${lit(stage.set)});`}
-		(window.${STRIP_GLOBAL} = window.${STRIP_GLOBAL} || []).push({ clone, caption: ${lit(caption)} });
-		return [...clone.classList];
-	})()`;
-}
-
-/** Shows the collected clones side by side with their captions in one strip (a `.status-bar` styled box, top left). */
-function showStripSnippet(): string {
-	return `(() => {
-		const items = window.${STRIP_GLOBAL} || [];
-		document.getElementById(${lit(STRIP_ID)})?.remove();
-		const strip = document.createElement("div");
-		strip.id = ${lit(STRIP_ID)};
-		strip.className = "status-bar";
-		strip.setAttribute("style", "position: fixed; left: 40px; top: 40px; right: auto; bottom: auto; display: flex; gap: 28px; align-items: center; padding: 8px 16px; border: 1px solid var(--background-modifier-border); border-radius: 6px; z-index: 1000;");
-		for (const { clone, caption } of items) {
-			const cell = document.createElement("div");
-			cell.setAttribute("style", "display: flex; gap: 8px; align-items: center;");
-			const label = document.createElement("span");
-			label.textContent = caption;
-			cell.append(clone, label);
-			strip.append(cell);
-		}
-		document.body.append(strip);
-		return items.length;
-	})()`;
-}
-
-function removeStripSnippet(): string {
-	return `(() => { document.getElementById(${lit(STRIP_ID)})?.remove(); delete window.${STRIP_GLOBAL}; return true; })()`;
-}
 
 // ── Executor runs ─────────────────────────────────────────────────────
 

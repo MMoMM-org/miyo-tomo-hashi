@@ -655,7 +655,10 @@ const CLEAN_STATE_CSS = `*, *::before, *::after { caret-color: transparent !impo
 .cm-cursorLayer, .cm-dropCursor { visibility: hidden !important; }
 .tooltip, .popover.hover-popover, .notice-container, .notice { display: none !important; }`;
 
-const HIDE_STATUS_BAR_CSS = `.status-bar { display: none !important; }`;
+/** The real status bar, hidden by `cleanStateSnippet({ hideStatusBar: true })` (docs shots default). */
+export const HIDDEN_STATUS_BAR_SELECTOR = ".status-bar";
+
+export const HIDE_STATUS_BAR_CSS = `${HIDDEN_STATUS_BAR_SELECTOR} { display: none !important; }`;
 
 /**
  * Puts the clean-state style into every reachable document (one style each; a
