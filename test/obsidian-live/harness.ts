@@ -81,6 +81,8 @@ export interface LiveSession {
 	readonly profileDir: string;
 	/** Remote-debugging port of the current launch. */
 	readonly port: number;
+	/** Temp vault and profile stay on disk after close() (HASHI_OBSIDIAN_KEEP=1 or the launch's `keep`). */
+	readonly keep: boolean;
 	/** Obsidian's stdout/stderr of the current launch (in the run output folder). */
 	readonly logFile: string;
 	/** Attaches the console tap to newly opened windows and detaches closed ones; returns the extra windows attached. */
@@ -166,6 +168,10 @@ class HarnessSession implements LiveSession {
 		return this.cfg.outputDir;
 	}
 
+	get keep(): boolean {
+		return this.cfg.keep;
+	}
+
 	/** New profile, spawn, CDP, readiness, version gate, console tap, driver. */
 	async start(minAppVersion: string): Promise<void> {
 		const cfg = this.cfg;
@@ -181,7 +187,14 @@ class HarnessSession implements LiveSession {
 		this.spawnFailure = null;
 		const child = spawn(plan.bin, plan.args, { stdio: ["ignore", "pipe", "pipe"] });
 		this.child = child;
-		this.childExited = new Promise((resolve) => child.once("exit", () => resolve()));
+		// A spawn failure (ENOENT/EACCES) emits 'error' and never 'exit'. Only that 'error' (no pid) settles
+		// it: an 'error' from a failed kill of a running Obsidian does not mean the process is gone.
+		this.childExited = new Promise((resolve) => {
+			child.once("exit", () => resolve());
+			child.on("error", () => {
+				if (child.pid === undefined) resolve();
+			});
+		});
 		// `on`, not `once`: a second 'error' (e.g. a failed kill) must not become uncaught.
 		child.on("error", (e) => {
 			this.spawnFailure ??= new Error(`Cannot start ${plan.bin}: ${e.message}`);

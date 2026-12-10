@@ -11,22 +11,14 @@
  * tests never import this file (it imports the harness); its logic is in openArgs.ts.
  */
 import { launch, liveConfig } from "./harness";
-import { openMain, openVaultFiles, type OpenOptions, type OpenVault } from "./openArgs";
+import { launchKeep, openBanner, openMain, openVaultFiles, type OpenOptions } from "./openArgs";
 import { freePort } from "./standins";
-
-const LABELS: Record<OpenVault, string> = {
-	seeded: "the standard seeded vault",
-	empty: "an empty vault (Hashi only)",
-	docs: "the docs demo vault",
-};
 
 async function openForInspection(options: OpenOptions): Promise<void> {
 	const ports = { bridge: await freePort() };
-	const session = await launch({ label: "open", files: openVaultFiles(options.vault, ports), keep: options.keep });
-	console.log(`[obsidian:open] Obsidian ${session.appVersion} with ${LABELS[options.vault]}`);
-	console.log(`[obsidian:open] vault: ${session.vaultDir}${options.keep ? " (kept afterwards)" : " (removed afterwards)"}`);
-	console.log(`[obsidian:open] Obsidian log: ${session.logFile}`);
-	console.log("[obsidian:open] Quit Obsidian (Cmd-Q) or press Ctrl-C to end and clean up.");
+	const keep = launchKeep(options);
+	const session = await launch({ label: "open", files: openVaultFiles(options.vault, ports), ...(keep === undefined ? {} : { keep }) });
+	for (const line of openBanner(options.vault, session)) console.log(line);
 	await session.exited;
 	console.log("[obsidian:open] Obsidian quit; cleaning up.");
 	// With keep, close() prints the kept vault and profile paths.

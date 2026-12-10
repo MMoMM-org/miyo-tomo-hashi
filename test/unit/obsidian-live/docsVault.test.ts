@@ -8,7 +8,7 @@
  * is exactly what Hashi's RunLogWriter would write for the frozen timestamps.
  */
 import * as vm from "node:vm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RunLogWriter } from "../../../src/executor/runLog";
 import type { ActionRecord } from "../../../src/executor/state";
 import { validate } from "../../../src/schema/validator";
@@ -127,6 +127,25 @@ describe("docs demo vault — gate hook", () => {
 		expect(DOCS_GATE_TIMEOUT_MS).toBeLessThan(30_000);
 		expect(text(DOCS_GATE_HOOK)).toContain(String(DOCS_GATE_TIMEOUT_MS));
 	});
+
+	it("returns on its own once DOCS_GATE_TIMEOUT_MS passed while the gate stays held", async () => {
+		vi.useFakeTimers();
+		try {
+			const window: Record<string, unknown> = {};
+			vm.runInNewContext(holdDocGateSnippet(), { window });
+			// loadHook hands the (now fake) setTimeout and Date to the hook.
+			let done = false;
+			const run = loadHook(window)({}).then(() => { done = true; });
+			await vi.advanceTimersByTimeAsync(DOCS_GATE_TIMEOUT_MS - 1_000);
+			expect(done).toBe(false);
+			await vi.advanceTimersByTimeAsync(1_100);
+			expect(done).toBe(true);
+			await run;
+			expect((window[DOCS_GATE_GLOBAL] as { held: boolean }).held).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe("docs demo vault — invented content only", () => {
@@ -136,8 +155,9 @@ describe("docs demo vault — invented content only", () => {
 			return !DOCS_ALLOWED_TOP_LEVEL.includes(top);
 		});
 		expect(outside).toEqual([]);
-		// The owner's vault and Tomo's default layout use numbered folders ("100 Inbox", "Atlas/200 Maps");
-		// none of those may leak in through a copied fixture.
+		// A denylist guard over a hand-written map, not proof that the content is invented: it catches the
+		// recognisable leaks — the owner's numbered folders and Tomo's default layout ("100 Inbox",
+		// "Atlas/200 Maps"), the QA vault path, host paths in file content — from a copied fixture.
 		for (const p of Object.keys(files)) {
 			expect(p).not.toMatch(/(^|\/)\d{3} /);
 			expect(p).not.toMatch(/^Atlas\//);

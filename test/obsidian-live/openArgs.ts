@@ -55,6 +55,41 @@ export function openVaultFiles(vault: OpenVault, ports: { bridge: number }): Vau
 	return { [DATA_JSON]: JSON.stringify(hashiData("standard", ports), null, "\t") };
 }
 
+/**
+ * The launch's `keep` override: `--keep` forces it; without the flag there is no override, so
+ * HASHI_OBSIDIAN_KEEP=1 still applies (passing `false` would override the env var).
+ */
+export function launchKeep(options: OpenOptions): true | undefined {
+	return options.keep ? true : undefined;
+}
+
+const VAULT_LABELS: Record<OpenVault, string> = {
+	seeded: "the standard seeded vault",
+	empty: "an empty vault (Hashi only)",
+	docs: "the docs demo vault",
+};
+
+/** What the launched session tells the user; `keep` is the session's effective keep (flag or env). */
+export interface OpenedSession {
+	appVersion: string;
+	vaultDir: string;
+	profileDir: string;
+	logFile: string;
+	keep: boolean;
+}
+
+/** Lines printed once Obsidian is up: the temp vault and profile (also after Ctrl-C with keep) and the log. */
+export function openBanner(vault: OpenVault, session: OpenedSession): string[] {
+	const afterwards = session.keep ? " (kept afterwards)" : " (removed afterwards)";
+	return [
+		`[obsidian:open] Obsidian ${session.appVersion} with ${VAULT_LABELS[vault]}`,
+		`[obsidian:open] vault: ${session.vaultDir}${afterwards}`,
+		`[obsidian:open] profile: ${session.profileDir}${afterwards}`,
+		`[obsidian:open] Obsidian log: ${session.logFile}`,
+		"[obsidian:open] Quit Obsidian (Cmd-Q) or press Ctrl-C to end and clean up.",
+	];
+}
+
 export interface OpenMainDeps {
 	available: boolean;
 	skipReason?: string;

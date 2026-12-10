@@ -234,7 +234,9 @@ describe("fetch-obsidian-asar", () => {
 		it("follows a redirect that passes the policy", async () => {
 			const port = (server.address() as AddressInfo).port;
 			routes["/download/v1.13.4/obsidian-1.13.4.asar.gz"] = (_req, res) => {
-				res.writeHead(302, { location: `http://localhost:${port}/assets/obsidian-1.13.4.asar.gz` });
+				// 127.0.0.1, not localhost: the server binds 127.0.0.1 only and localhost may resolve to ::1.
+				// The localhost allowance itself is covered by the urlProblem cases below.
+				res.writeHead(302, { location: `http://127.0.0.1:${port}/assets/obsidian-1.13.4.asar.gz` });
 				res.end();
 			};
 			routes["/assets/obsidian-1.13.4.asar.gz"] = (_req, res) => {

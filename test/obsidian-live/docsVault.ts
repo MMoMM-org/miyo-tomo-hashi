@@ -15,6 +15,7 @@ import type { PluginSettings } from "../../src/types/index";
 import { DATA_JSON, hashiData, type VaultFiles } from "./fixtures";
 
 /** Every top-level entry of the docs vault. Content outside it is a leak (unit-tested). */
+// eslint-disable-next-line obsidianmd/hardcoded-config-path -- a temp test vault's file map: Obsidian's default config dir is the literal folder name written to disk, not a runtime config lookup.
 export const DOCS_ALLOWED_TOP_LEVEL: readonly string[] = [".obsidian", ".tomo-hashi", "Inbox", "Maps", "Notes", "Templates"];
 
 export const DOCS_INBOX = "Inbox";
