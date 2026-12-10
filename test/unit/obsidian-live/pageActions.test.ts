@@ -12,6 +12,7 @@ import "obsidian";
 import {
 	focusModalInputSnippet,
 	focusRowInputSnippet,
+	groupPointSnippet,
 	html5DragSnippet,
 	listAddPointSnippet,
 	listEntryPointSnippet,
@@ -170,6 +171,14 @@ describe.each<Mode>(["modal", "window"])("setting-row action points (%s)", (mode
 		expect(run<boolean>(html5DragSnippet("Tag filters", "topic/", "gone/"))).toBe(false);
 	});
 
+	it("locates the settings group under a heading for review shots (007 3.1), null for an unknown heading", () => {
+		const headed = `<div class="setting-group"><div class="setting-item setting-item-heading"><div class="setting-item-info"><div class="setting-item-name">Tomo chat</div></div></div><div class="setting-items">${row("Connection")}</div></div>`;
+		mount(mode, shell(hashiTab([]) + headed));
+		expect(run<ActionPoint>(groupPointSnippet("Tomo chat"))).toEqual({ ...POINT, mainDocument: main, via: "setting-group" });
+		expect(run(groupPointSnippet("Connection"))).toBeNull();
+		expect(run(groupPointSnippet("Nope"))).toBeNull();
+	});
+
 	it("locates a nav item to switch tabs (007 1.5)", () => {
 		mount(mode, shell(hashiTab([])));
 		expect(run<ActionPoint>(navItemPointSnippet("General"))).toMatchObject({ via: "nav-item", mainDocument: main });
@@ -291,6 +300,7 @@ describe("hostile arguments are data, never code", () => {
 			focusModalInputSnippet(HOSTILE),
 			pickerItemPointSnippet(HOSTILE),
 			navItemPointSnippet(HOSTILE),
+			groupPointSnippet(HOSTILE),
 			searchHitPointSnippet(HOSTILE),
 			selectorPointSnippet(`[data-x=${JSON.stringify(HOSTILE)}]`),
 			markSettingsDocumentSnippet(HOSTILE),

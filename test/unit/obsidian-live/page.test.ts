@@ -50,15 +50,20 @@ import {
 	HASHI_ICON_PATH_PREFIX,
 	HASHI_TAB_ID,
 	HASHI_TAB_NAME,
+	headerSearchHits,
 	headerSnippet,
+	HEADER_TAGLINE,
 	listSnippet,
 	lit,
 	modalsSnippet,
 	navItemSnippet,
+	navItemsSnippet,
 	noticesSnippet,
 	openSettingsSnippet,
 	pageStateSnippet,
 	searchHitsSnippet,
+	searchSettler,
+	sentenceCaseProblem,
 	setSearchQuerySnippet,
 	settingRowSnippet,
 	settingsOutlineSnippet,
@@ -674,6 +679,73 @@ describe("theme, clean state and console tap", () => {
 
 });
 
+describe.each(MODES)("navItemsSnippet (%s, 007 1.5, 2.1–2.3)", (mode) => {
+	it("lists every sidebar entry in order with its icon, search-result items left out", () => {
+		const results = `<div class="setting-search-result-group"><div class="vertical-tab-nav-item setting-search-result-item">Port</div></div>`;
+		mountSettings(mode, settingsShell(hashiTab(), "hashi", results));
+		const items = run<NavItemState[]>(navItemsSnippet());
+		expect(items.map((i) => i.name)).toEqual(["General", HASHI_TAB_NAME]);
+		expect(items[0]).toMatchObject({ active: false, iconClasses: ["lucide-settings"], hashiGlyph: false, mainDocument: mode === "modal" });
+		expect(items[1]).toEqual(run<NavItemState>(navItemSnippet()));
+		expect(roundTrip(items)).toEqual(items);
+	});
+
+	it("returns [] when the settings are closed", () => {
+		expect(run(navItemsSnippet())).toEqual([]);
+	});
+});
+
+describe("headerSearchHits (007 1.4)", () => {
+	const hits = (...list: [string, string][]): SearchHits => ({ via: "groups", hits: list.map(([tab, text]) => ({ tab, text })) });
+
+	it("finds hits showing the header's name, tagline or Documentation link in Hashi's group or an unknown one", () => {
+		expect(headerSearchHits(hits([HASHI_TAB_NAME, HASHI_TAB_NAME], ["", HEADER_TAGLINE], [HASHI_TAB_NAME, "Documentation"]))).toHaveLength(3);
+	});
+
+	it("ignores Hashi's own rows and another tab's Documentation hit", () => {
+		expect(headerSearchHits(hits([HASHI_TAB_NAME, "Status"], ["Community plugins", "Documentation"], ["General", "Help"]))).toEqual([]);
+	});
+
+	it("guards the tagline against HeaderSection.ts", () => {
+		const source = readFileSync(path.resolve(__dirname, "../../../src/settings/HeaderSection.ts"), "utf8");
+		expect(source).toContain(JSON.stringify(HEADER_TAGLINE));
+	});
+});
+
+describe("searchSettler (settings search waits)", () => {
+	const state = (...texts: string[]): SearchHits => ({ via: texts.length > 0 ? "groups" : "none", hits: texts.map((text) => ({ tab: HASHI_TAB_NAME, text })) });
+	const feed = (accept: (hits: SearchHits) => boolean, reads: SearchHits[]) => reads.map((r) => accept(r));
+
+	it("settles on two equal reads in a row", () => {
+		expect(feed(searchSettler(), [state("Port"), state("Port")])).toEqual([false, true]);
+		expect(feed(searchSettler(), [state(), state("Port"), state("Port")])).toEqual([false, false, true]);
+	});
+
+	it("never settles on the state it must change from (search not re-rendered yet)", () => {
+		const before = state("Execution mode");
+		expect(feed(searchSettler({ changedFrom: before }), [before, before, before, state(), state()])).toEqual([false, false, false, false, true]);
+	});
+
+	it("waits until `accept` holds", () => {
+		const accept = searchSettler({ accept: (h) => h.hits.some((x) => x.text === "Port") });
+		expect(feed(accept, [state(), state(), state("Port"), state("Port")])).toEqual([false, false, false, true]);
+	});
+});
+
+describe("sentenceCaseProblem (007 3.2)", () => {
+	const NOUNS = ["Tomo", "Hashi"];
+
+	it("accepts sentence case, proper nouns anywhere", () => {
+		for (const h of ["Tomo chat", "Instruction executor", "Suggestions editor", "Ask Tomo now"]) expect(sentenceCaseProblem(h, NOUNS)).toBeNull();
+	});
+
+	it("names the offending word", () => {
+		expect(sentenceCaseProblem("Instruction Executor", NOUNS)).toMatch(/"Executor"/);
+		expect(sentenceCaseProblem("tomo chat", NOUNS)).toMatch(/first letter/);
+		expect(sentenceCaseProblem("", NOUNS)).toMatch(/empty/);
+	});
+});
+
 describe("tolerance and serialisability", () => {
 	const ALL: Array<[string, string]> = [
 		["settingsState", settingsStateSnippet()],
@@ -685,6 +757,7 @@ describe("tolerance and serialisability", () => {
 		["searchHits", searchHitsSnippet()],
 		["setSearchQuery", setSearchQuerySnippet("x")],
 		["navItem", navItemSnippet()],
+		["navItems", navItemsSnippet()],
 		["statusBar", statusBarSnippet()],
 		["modals", modalsSnippet()],
 		["suggestions", suggestionsSnippet()],

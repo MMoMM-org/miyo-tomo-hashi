@@ -221,6 +221,12 @@ export function navItemPointSnippet(name: string): string {
 	return __point(item, "nav-item");`);
 }
 
+/** The settings group under heading `heading` (its `.setting-group`), for review shots of a group (007 3.1); null when none. */
+export function groupPointSnippet(heading: string): string {
+	return action(`const h = __all(".setting-item-heading").find((el) => __rowName(el) === ${lit(heading)});
+	return __point(h ? h.closest(".setting-group") : null, "setting-group");`);
+}
+
 export interface SearchHitPoint {
 	point: ActionPoint | null;
 	/** Every hit seen ("<tab> › <text>") when none matched, else the chosen one. */

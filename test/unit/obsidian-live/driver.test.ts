@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReviewShots, type TargetLookup } from "../../obsidian-live/capture";
 import { DRAG_SETTLE_MS, Driver } from "../../obsidian-live/driver";
 import { DRAG_ATTEMPTS } from "../../obsidian-live/input";
-import { closeSettingsSnippet, listSnippet, settingsStateSnippet, themeProbeSnippet } from "../../obsidian-live/page";
+import { closeSettingsSnippet, listSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
 import { focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
 import type { CdpClient } from "../../obsidian-live/types";
 import { fakeCdp, type FakeCdp } from "./fakeCdp";
@@ -405,5 +405,27 @@ describe("onSettingsOpened (harness attaches the console tap to a new settings w
 			vi.useRealTimers();
 		}
 		expect(seen).toEqual([]);
+	});
+});
+
+describe("search (settings search settle, 007 1.4)", () => {
+	const hits = (...texts: string[]): SearchHits => ({ via: texts.length > 0 ? "groups" : "none", hits: texts.map((text) => ({ tab: "MiYo Tomo Hashi", text })) });
+
+	it("does not settle on the pre-query results it must change from", async () => {
+		const before = hits("Execution mode");
+		const reads = [before, before, before, hits(), hits()];
+		const main = fakeCdp("main", { evaluate: (e) => (e === searchHitsSnippet() ? (reads.shift() ?? hits()) : true) });
+		const { driver } = driverWith(main, null);
+		await expect(driver.search("Documentation", { changedFrom: before })).resolves.toEqual(hits());
+		expect(reads).toEqual([]);
+	});
+
+	it("waits until the accept predicate holds (a known query shows its hit)", async () => {
+		const reads = [hits(), hits(), hits("Execution mode"), hits("Execution mode")];
+		const main = fakeCdp("main", { evaluate: (e) => (e === searchHitsSnippet() ? (reads.shift() ?? hits("Execution mode")) : true) });
+		const { driver } = driverWith(main, null);
+		const found = await driver.search("Execution mode", { accept: (h) => h.hits.some((x) => x.text === "Execution mode") });
+		expect(found.hits.map((h) => h.text)).toEqual(["Execution mode"]);
+		expect(main.evaluated).toContain(setSearchQuerySnippet("Execution mode"));
 	});
 });

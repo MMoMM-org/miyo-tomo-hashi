@@ -455,6 +455,58 @@ export function setSearchQuerySnippet(query: string): string {
 	return true;`);
 }
 
+/** Hashi's header tagline (src/settings/HeaderSection.ts TAGLINE; page.test.ts guards the copy). */
+export const HEADER_TAGLINE = "Bridge to your Tomo session — chat, review, run.";
+
+/**
+ * Search hits that show Hashi's brand header (007 1.4 expects none): a hit naming
+ * the plugin, the tagline or the "Documentation" link, in Hashi's group or in a
+ * group the markup does not name (generic fallback). Hashi's own rows and other
+ * tabs' "Documentation" hits are not the header.
+ */
+export function headerSearchHits(hits: SearchHits): SearchHit[] {
+	return hits.hits.filter(
+		(h) => (h.tab === HASHI_TAB_NAME || h.tab === "") && (h.text.includes(HASHI_TAB_NAME) || h.text.includes(HEADER_TAGLINE) || /\bDocumentation\b/.test(h.text)),
+	);
+}
+
+export interface SearchSettle {
+	/** The hits shown before the query: never settle on them (Obsidian may not have re-rendered yet). */
+	changedFrom?: SearchHits;
+	/** Settle only once this holds (e.g. a known query shows its row). */
+	accept?: (hits: SearchHits) => boolean;
+}
+
+/**
+ * Stateful accept function for polling search hits: true on the second of two
+ * equal reads in a row that differ from `changedFrom` and satisfy `accept`.
+ * Two equal reads alone may be the pre-query screen when Obsidian debounces the
+ * search; anchoring on a different, known state closes that gap.
+ */
+export function searchSettler(settle: SearchSettle = {}): (hits: SearchHits) => boolean {
+	const baseline = settle.changedFrom === undefined ? null : JSON.stringify(settle.changedFrom.hits);
+	let previous: string | null = null;
+	return (hits) => {
+		const key = JSON.stringify(hits.hits);
+		const stable = key === previous;
+		previous = key;
+		return stable && key !== baseline && (settle.accept?.(hits) ?? true);
+	};
+}
+
+/**
+ * Why `text` is not sentence case (007 3.2), or null: the first letter upper
+ * case, every later word lower case unless it is one of `properNouns`.
+ */
+export function sentenceCaseProblem(text: string, properNouns: readonly string[]): string | null {
+	const words = text.trim().split(/\s+/).filter((w) => w !== "");
+	const first = words[0];
+	if (first === undefined) return "empty heading";
+	if (first[0] !== first[0]?.toUpperCase()) return `${JSON.stringify(text)}: first letter is not upper case`;
+	const capitalised = words.slice(1).find((w) => /^\p{Lu}/u.test(w) && !properNouns.includes(w));
+	return capitalised === undefined ? null : `${JSON.stringify(text)}: ${JSON.stringify(capitalised)} is capitalised`;
+}
+
 // ── Nav icon, status bar, modals, notices ─────────────────────────────
 
 export interface NavItemState {
@@ -469,21 +521,35 @@ export interface NavItemState {
 	mainDocument: boolean;
 }
 
+/** Reads one sidebar entry (shared by navItemSnippet / navItemsSnippet). */
+const NAV_ITEM = String.raw`
+	const __navItems = () => __all(".vertical-tab-nav-item").filter((el) => !el.closest('[class*="search-result"]'));
+	const __navItem = (item) => {
+		const svg = item.querySelector("svg");
+		let color = "";
+		if (svg) { try { color = __win(svg).getComputedStyle(svg).color || ""; } catch (e) { color = ""; } }
+		return {
+			name: __text(item),
+			active: item.classList.contains("is-active"),
+			iconClasses: svg ? __cls(svg).filter((c) => c !== "svg-icon") : [],
+			hashiGlyph: !!svg && [...svg.querySelectorAll("path")].some((p) => (p.getAttribute("d") || "").indexOf(${lit(HASHI_ICON_PATH_PREFIX)}) === 0),
+			iconColor: color,
+			mainDocument: item.ownerDocument === document,
+		};
+	};
+`;
+
 /** The settings sidebar entry labelled `name` (default Hashi's), or null when absent (007 2.3). */
 export function navItemSnippet(name: string = HASHI_TAB_NAME): string {
-	return sync(`const item = __all(".vertical-tab-nav-item").find((el) => !el.closest('[class*="search-result"]') && __text(el) === ${lit(name)});
-	if (!item) return null;
-	const svg = item.querySelector("svg");
-	let color = "";
-	if (svg) { try { color = __win(svg).getComputedStyle(svg).color || ""; } catch (e) { color = ""; } }
-	return {
-		name: __text(item),
-		active: item.classList.contains("is-active"),
-		iconClasses: svg ? __cls(svg).filter((c) => c !== "svg-icon") : [],
-		hashiGlyph: !!svg && [...svg.querySelectorAll("path")].some((p) => (p.getAttribute("d") || "").indexOf(${lit(HASHI_ICON_PATH_PREFIX)}) === 0),
-		iconColor: color,
-		mainDocument: item.ownerDocument === document,
-	};`);
+	return sync(`${NAV_ITEM}
+	const item = __navItems().find((el) => __text(el) === ${lit(name)});
+	return item ? __navItem(item) : null;`);
+}
+
+/** Every settings sidebar entry in order (search results excluded), [] when the settings are closed (007 1.5, 2.1–2.3). */
+export function navItemsSnippet(): string {
+	return sync(`${NAV_ITEM}
+	return __navItems().map(__navItem);`);
 }
 
 export interface StatusBarItem {

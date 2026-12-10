@@ -29,6 +29,7 @@ import {
 	openSettingsSnippet,
 	pageStateSnippet,
 	searchHitsSnippet,
+	searchSettler,
 	setSearchQuerySnippet,
 	settingRowSnippet,
 	settingsStateSnippet,
@@ -37,6 +38,7 @@ import {
 	type ModalState,
 	type NoticesState,
 	type SearchHits,
+	type SearchSettle,
 	type SettingRow,
 	type SettingsState,
 } from "./page";
@@ -249,20 +251,15 @@ export class Driver {
 
 	// ── Settings search ────────────────────────────────────────────────
 
-	/** Types `query` into the settings search (in its own window) and returns the hits once they settle. */
-	async search(query: string): Promise<SearchHits> {
+	/**
+	 * Types `query` into the settings search (in its own window) and returns the hits
+	 * once they settle (page.ts `searchSettler`). Pass `changedFrom` (the hits of a
+	 * known earlier query) when the expected result may look like the pre-query
+	 * screen — e.g. "no such hit" (007 1.4) — so a debounced search cannot settle early.
+	 */
+	async search(query: string, settle: SearchSettle = {}): Promise<SearchHits> {
 		if (!(await this.eval<boolean>(setSearchQuerySnippet(query)))) throw new Error("No settings search input found");
-		let previous = "";
-		return this.until(
-			() => this.eval<SearchHits>(searchHitsSnippet()),
-			(hits) => {
-				const key = show(hits);
-				const stable = key === previous;
-				previous = key;
-				return stable;
-			},
-			`settings search hits for ${JSON.stringify(query)} to settle`,
-		);
+		return this.until(() => this.eval<SearchHits>(searchHitsSnippet()), searchSettler(settle), `settings search hits for ${JSON.stringify(query)} to settle`);
 	}
 
 	/** Clicks the search hit for `name` with real input (007 8.26). */
