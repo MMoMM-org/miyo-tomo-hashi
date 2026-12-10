@@ -76,7 +76,7 @@ Turns the 89 automatable rows of spec 007's checklist into live checks with a st
   4. Validate: build; lint
   5. Success: rows covered `[ref: PRD/F3 AC1]`
 
-- [ ] **T3.6 List group checks** `[activity: testing]`
+- [x] **T3.6 List group checks** `[activity: testing]`
 
   1. Prime: rows 9.1–9.18, 9.20 `[ref: SDD/Directory Map — settings-lists.test.ts; SDD/ADR-5]`
   2. Test: `settings-lists.test.ts` — add via the text prompt (Add/Cancel), remove, drag reorder (bounded retries), persistence on disk; 9.20 seeds the pre-anonymised suggestions fixture + invented `.md`; review shot of the tag-filter prompt
