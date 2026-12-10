@@ -29,7 +29,7 @@ node scripts/fetch-obsidian-asar.mjs <x.y.z|latest>    # download an Obsidian ap
 npm run build && npm run test:obsidian
 ```
 
-The check files run one after another in a single worker, one Obsidian at a time, in a fixed order and without retries. Each file launches its own seeded instance, so a file can also run on its own. Your own Obsidian can stay open: every launch uses its own temporary profile, and bridge checks use a free port, never the default one.
+The check files run one after another in a single worker, one Obsidian at a time, in a fixed order and without retries. Each file launches its own seeded instance, so a file can also run on its own. Your own Obsidian can stay open: every launch uses its own temporary profile, and bridge checks use a free port. The exceptions are rows 7.1 and 7.2: they bind the default port 23027 and skip when it is busy, for example when your own Hashi bridge is running.
 
 Select checks with the usual vitest arguments after `--`:
 
@@ -157,7 +157,7 @@ The script downloads `obsidian-<x.y.z>.asar.gz` from the obsidianmd/obsidian-rel
 - **Vault:** a new folder under the OS temp dir (`hashi-live-vault-*`) holding only the seeded files and the built plugin, enabled without the restricted-mode prompt.
 - **Profile:** Obsidian starts with `--user-data-dir=<temp>/hashi-live-profile-*`, which lists only the temp vault and turns app updates off. Your real profile and vaults are never opened.
 - **No Docker:** the seeds set no Tomo instance, so Hashi never dials Docker. The instance-picker check only opens the picker and closes it with Escape.
-- **Bridge:** checks start the IDE bridge on a free port and provide local stand-ins (a client that answers PING, a port holder) themselves.
+- **Bridge:** checks start the IDE bridge on a free port (rows 7.1/7.2 use the default 23027 and skip when it is busy) and provide local stand-ins (a client that answers PING, a port holder) themselves.
 - **Cleanup:** after each file, and on a failure or Ctrl-C, the harness quits the Obsidian it started and deletes its temp vault and profile (unless kept).
 - **Isolation gate:** your real `obsidian.json` and Hashi `data.json` are fingerprinted before the run and compared after it; the self-test also scans the repository for stray writes.
 
@@ -171,7 +171,7 @@ After a hard crash, quit any stray Obsidian started with `--user-data-dir=…has
 4. **Run `npm test`.** The row-coverage gate (`test/unit/obsidian-live/row-coverage.test.ts`, logic in `coverage.ts`) reads the titles from source, without Obsidian, and fails when:
    - an automatable row has no check, a title names an unknown row, or a check claims a manual row (6.3, 6.4, 6.5, 10.2);
    - the `Automated by` column does not match the titles;
-   - a check or group uses `.skip`, `.todo`, `.only` or `.each`, or a title is not a plain string literal (template, concatenation, variable). Use `.skipIf(condition)` for a conditional skip.
+   - a check or group uses `.skip`, `.todo` or `.only`, a check uses `.each`, or a title is not a plain string literal (an interpolated template, a concatenation or a variable; a template without `${}` is fine). Use `.skipIf(condition)` for a conditional skip.
 5. **Run it on the host:** `npm run build && npm run test:obsidian -- test/obsidian-live/<file>.test.ts`.
 
 Helpers to reuse instead of reinventing:

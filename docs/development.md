@@ -14,7 +14,7 @@ npm install
 ## Build
 
 ```bash
-npm run build        # tsc check + esbuild production bundle (main.js + styles.css at repo root)
+npm run build        # tsc check + esbuild production bundle (main.js + styles.css + manifest.json in build/)
 npm run dev          # esbuild watch mode for development
 ```
 
