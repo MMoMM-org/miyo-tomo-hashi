@@ -68,7 +68,7 @@ Turns the 89 automatable rows of spec 007's checklist into live checks with a st
   4. Validate: build; lint
   5. Success: rows covered `[ref: PRD/F3 AC1]`; stand-ins per check `[ref: PRD/F3 AC2]`; owner bridge undisturbed and picker read-only `[ref: PRD/F7 AC1, AC3]`; review shots `[ref: PRD/F5 AC1]`
 
-- [ ] **T3.5 Settings search checks** `[activity: testing]`
+- [x] **T3.5 Settings search checks** `[activity: testing]`
 
   1. Prime: rows 8.1–8.26 `[ref: SDD/Directory Map — settings-search.test.ts]`
   2. Test: `settings-search.test.ts` — search term → click the hit → verify the target row is shown/highlighted (ADR-11 search-class fallback)
