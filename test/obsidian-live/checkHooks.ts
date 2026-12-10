@@ -1,0 +1,139 @@
+/**
+ * Per-check hooks of the live harness (spec 008 T2.3, SDD ADR-7, PRD F3 AC4, F4 AC1). New — not in manabi.
+ *
+ * Why this file exists: every live check must (1) fail when Obsidian logged an
+ * unexpected error while it ran, attributed to that check and its window, and
+ * (2) leave failure evidence that shows the screen as the check left it. The
+ * order is the whole point, so it lives here, unit-tested with fakes:
+ *
+ *   beforeEach: console.mark()
+ *   afterEach:  attach new windows → await collect() → since(mark)
+ *               → evidence (failed check OR unexpected console entries)
+ *               → driver.resetUi() (notices, dialogs, settings)
+ *               → fail on error/exception/log-error entries (warn = evidence only)
+ *
+ * Deviation from the plan text ("onTestFailed → evidence"): in vitest 4.1.12
+ * `onTestFailed` handlers run AFTER `afterEach` (@vitest/runner runTest), i.e.
+ * after the settings were closed. The SDD gotcha asked to verify that order;
+ * evidence is therefore written from `afterEach`, which sees the failed state
+ * (`ctx.task.result.state === "fail"`) before it resets anything.
+ */
+import { afterEach as vitestAfterEach, beforeEach as vitestBeforeEach } from "vitest";
+import type { ConsoleEntry, ConsoleKind, ConsoleTap } from "./consoleTap";
+import type { Driver } from "./driver";
+import { formatConsole, writeEvidence as writeEvidenceToDisk, type EvidenceInput, type EvidenceResult } from "./evidence";
+
+/** Kinds that fail a check (ADR-7); `warn` is recorded for evidence only. */
+export const FAILING_KINDS: readonly ConsoleKind[] = ["error", "exception", "log-error"];
+
+export function unexpectedEntries(entries: readonly ConsoleEntry[]): ConsoleEntry[] {
+	return entries.filter((e) => FAILING_KINDS.includes(e.kind));
+}
+
+/** What the hooks need of a live session; read at call time (a restart replaces the driver). */
+export interface CheckSession {
+	readonly console: Pick<ConsoleTap, "mark" | "since" | "collect">;
+	readonly driver: Pick<Driver, "evidenceShots" | "resetUi" | "diagnose">;
+	readonly outputDir: string;
+	/** Attach windows opened during the check and detach closed ones (harness). */
+	syncWindows?(): Promise<void>;
+}
+
+export interface CheckHookDeps {
+	writeEvidence?: (input: EvidenceInput) => Promise<EvidenceResult>;
+	log?: (line: string) => void;
+}
+
+export interface CheckOutcome {
+	/** The check's title (`[007 x.y] …`), as the reporter sees it. */
+	title: string;
+	/** The check body already failed. */
+	failed: boolean;
+}
+
+export interface CheckHooks {
+	start(): void;
+	/** Throws when the check must fail (console errors, UI not reset). */
+	finish(outcome: CheckOutcome): Promise<void>;
+}
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** A session, or a getter for one created later (`launch` runs in `beforeAll`, the hooks are registered at collection). */
+export type SessionRef = CheckSession | (() => CheckSession);
+
+export function createCheckHooks(ref: SessionRef, deps: CheckHookDeps = {}): CheckHooks {
+	const current = (): CheckSession => (typeof ref === "function" ? ref() : ref);
+	const writeEvidence = deps.writeEvidence ?? writeEvidenceToDisk;
+	const log = deps.log ?? ((line: string) => console.warn(line));
+	let mark = 0;
+
+	return {
+		start() {
+			mark = current().console.mark();
+		},
+
+		async finish(outcome) {
+			const session = current();
+			const problems: string[] = [];
+			if (session.syncWindows) {
+				await session.syncWindows().catch((err: unknown) => log(`[obsidian-live] window sync after "${outcome.title}" failed: ${messageOf(err)}`));
+			}
+			await session.console.collect();
+			const entries = session.console.since(mark);
+			const unexpected = unexpectedEntries(entries);
+
+			if (outcome.failed || unexpected.length > 0) {
+				const driver = session.driver;
+				try {
+					const result = await writeEvidence({
+						outputDir: session.outputDir,
+						title: outcome.title,
+						screenshots: driver.evidenceShots(),
+						console: entries,
+						state: () => driver.diagnose(),
+					});
+					log(`[obsidian-live] evidence: ${result.dir}${result.errors.length > 0 ? ` (incomplete: ${result.errors.join("; ")})` : ""}`);
+				} catch (err) {
+					log(`[obsidian-live] evidence for "${outcome.title}" could not be written: ${messageOf(err)}`);
+				}
+			}
+
+			try {
+				await session.driver.resetUi();
+			} catch (err) {
+				problems.push(`Could not reset the UI after the check (settings/modals may leak into the next one): ${messageOf(err)}`);
+			}
+			if (unexpected.length > 0) {
+				problems.unshift(`Unexpected console entries during this check (ADR-7):\n${formatConsole(unexpected)}`);
+			}
+			if (problems.length > 0) throw new Error(problems.join("\n"));
+		},
+	};
+}
+
+/** The test context fields the afterEach hook reads. */
+export interface CheckContext {
+	task: { name: string; result?: { state: string } };
+}
+
+export interface HookApi {
+	beforeEach(fn: () => void): void;
+	afterEach(fn: (ctx: CheckContext) => Promise<void>): void;
+}
+
+const VITEST_HOOKS: HookApi = {
+	beforeEach: (fn) => vitestBeforeEach(() => fn()),
+	afterEach: (fn) => vitestAfterEach((ctx) => fn(ctx)),
+};
+
+/**
+ * Registers the per-check hooks for the current describe block (call it inside the describe):
+ * `let s: LiveSession; beforeAll(async () => { s = await launch(…) }); installCheckHooks(() => s);`
+ */
+export function installCheckHooks(session: SessionRef, api: HookApi = VITEST_HOOKS, deps: CheckHookDeps = {}): CheckHooks {
+	const hooks = createCheckHooks(session, deps);
+	api.beforeEach(() => hooks.start());
+	api.afterEach((ctx) => hooks.finish({ title: ctx.task.name, failed: ctx.task.result?.state === "fail" }));
+	return hooks;
+}

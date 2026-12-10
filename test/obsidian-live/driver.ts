@@ -82,6 +82,8 @@ export interface DriverOptions {
 	vaultDir: string;
 	/** Review shots (off unless HASHI_OBSIDIAN_REVIEW_SHOTS=1). */
 	reviewShots: ReviewShots;
+	/** Called once the settings are open (harness: attach the console tap to a new settings window, ADR-7). */
+	onSettingsOpened?: (state: SettingsState) => Promise<void>;
 }
 
 export type Commit = "tab" | "enter" | "none";
@@ -93,12 +95,14 @@ export class Driver {
 	readonly lookup: TargetLookup;
 	readonly vaultDir: string;
 	private readonly reviewShots: ReviewShots;
+	private readonly onSettingsOpened: (state: SettingsState) => Promise<void>;
 
 	constructor(options: DriverOptions) {
 		this.main = options.main;
 		this.lookup = options.lookup;
 		this.vaultDir = options.vaultDir;
 		this.reviewShots = options.reviewShots;
+		this.onSettingsOpened = options.onSettingsOpened ?? (async () => undefined);
 	}
 
 	/** Evaluates in the MAIN target (snippets reach the settings window from there). */
@@ -150,7 +154,9 @@ export class Driver {
 	/** Opens Obsidian's settings (Hashi's tab via `openTabById`, or wherever they open) and waits for them. */
 	async openSettings(tab: "hashi" | "first" = "hashi"): Promise<SettingsState> {
 		if (!(await this.eval<boolean>(openSettingsSnippet(tab)))) throw new Error("app.setting is missing: cannot open the settings");
-		return this.until(() => this.settingsState(), (s) => s.open && (tab === "first" || s.hashiTab), tab === "hashi" ? "Hashi's settings tab" : "the settings");
+		const state = await this.until(() => this.settingsState(), (s) => s.open && (tab === "first" || s.hashiTab), tab === "hashi" ? "Hashi's settings tab" : "the settings");
+		await this.onSettingsOpened(state);
+		return state;
 	}
 
 	/** Clicks the sidebar entry `name` and waits until it is the active tab (007 1.5 switches away and back). */

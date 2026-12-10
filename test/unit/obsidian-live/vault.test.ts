@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createTempVault, newVaultId, PLUGIN_ID, writeProfile } from "../../obsidian-live/vault";
+import { createTempVault, newVaultId, PLUGIN_ID, vaultWriter, writeProfile } from "../../obsidian-live/vault";
 
 let scratch: string;
 let pluginDir: string;
@@ -133,5 +133,27 @@ describe("newVaultId", () => {
 		const a = newVaultId();
 		expect(a).toMatch(/^[0-9a-f]{16}$/);
 		expect(newVaultId()).not.toBe(a);
+	});
+});
+
+describe("vaultWriter (restart mutations, T2.3)", () => {
+	it("writes (creating folders), reads and removes files inside the vault", async () => {
+		const vault = await createTempVault({ "a.md": "old" }, { pluginDir, tmpRoot: scratch });
+		const writer = vaultWriter(vault);
+		await writer.write(`.obsidian/plugins/${PLUGIN_ID}/data.json`, '{"x":1}');
+		await writer.write("New/b.md", new Uint8Array([0x41]));
+		expect(await read(vault, `.obsidian/plugins/${PLUGIN_ID}/data.json`)).toBe('{"x":1}');
+		expect(await writer.read("New/b.md")).toBe("A");
+		await writer.remove("a.md");
+		await writer.remove("never-existed.md");
+		await expect(readFile(path.join(vault, "a.md"))).rejects.toThrow(/ENOENT/);
+	});
+
+	it.each(["../outside.md", "/etc/passwd", "a/../../x", "", ".", "a/.."])("refuses %j (outside the temp vault)", async (rel) => {
+		const vault = await createTempVault({}, { pluginDir, tmpRoot: scratch });
+		const writer = vaultWriter(vault);
+		await expect(writer.write(rel, "x")).rejects.toThrow(/vault-relative/);
+		await expect(writer.remove(rel)).rejects.toThrow(/vault-relative/);
+		expect(await readdir(scratch)).not.toContain("outside.md");
 	});
 });

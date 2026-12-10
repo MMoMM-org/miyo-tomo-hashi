@@ -317,3 +317,37 @@ describe("dragListEntry (bounded retry)", () => {
 		await expect(driver.dragListEntry("Tag filters", "topic/", "gone/")).rejects.toThrow(/Cannot drag/);
 	});
 });
+
+describe("onSettingsOpened (harness attaches the console tap to a new settings window, T2.3)", () => {
+	it("is called with the opened state after the settings are open", async () => {
+		const state = { open: true, mode: "window", via: "test", mainDocument: false, activeTab: "MiYo Tomo Hashi", hashiTab: true };
+		const main = fakeCdp("main", { evaluate: (e) => (e === settingsStateSnippet() ? state : true) });
+		const seen: unknown[] = [];
+		const { lookup } = lookupOf(null);
+		const driver = new Driver({
+			main,
+			lookup,
+			vaultDir: "/tmp/vault",
+			reviewShots: new ReviewShots({ enabled: false, dir: "/out/review" }),
+			onSettingsOpened: async (s) => void seen.push(s),
+		});
+		await expect(driver.openSettings()).resolves.toEqual(state);
+		expect(seen).toEqual([state]);
+	});
+
+	it("is not called when the settings never open", async () => {
+		const main = fakeCdp("main", { evaluate: (e) => (e === settingsStateSnippet() ? { open: false } : true) });
+		const seen: unknown[] = [];
+		const { lookup } = lookupOf(null);
+		const driver = new Driver({ main, lookup, vaultDir: "/tmp/vault", reviewShots: new ReviewShots({ enabled: false, dir: "/o" }), onSettingsOpened: async (s) => void seen.push(s) });
+		vi.useFakeTimers();
+		try {
+			const opened = driver.openSettings().catch((e: unknown) => e);
+			await vi.advanceTimersByTimeAsync(11_000);
+			expect(await opened).toBeInstanceOf(Error);
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(seen).toEqual([]);
+	});
+});

@@ -12,7 +12,7 @@
 
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { VaultFiles } from "./fixtures";
@@ -112,4 +112,30 @@ export async function writeProfile(profileDir: string, options: ProfileOptions):
 		vaults: { [options.vaultId]: { path: options.vaultPath, ts: options.now ?? Date.now(), open: true } },
 	};
 	await writeFile(path.join(profileDir, "obsidian.json"), JSON.stringify(registry));
+}
+
+/** File edits between launches (`LiveSession.restart(mutate)`), confined to one temp vault. */
+export interface VaultWriter {
+	write(rel: string, content: string | Uint8Array): Promise<void>;
+	read(rel: string): Promise<string>;
+	/** Removes a file or folder; a missing one is fine. */
+	remove(rel: string): Promise<void>;
+}
+
+export function vaultWriter(vault: string): VaultWriter {
+	const abs = (rel: string): string => {
+		const normal = vaultRelative(rel);
+		// "." would be the vault itself: remove() must never delete the whole vault.
+		if (normal === ".") throw new Error(`Path must be vault-relative inside the vault, not the vault itself: ${JSON.stringify(rel)}`);
+		return path.join(vault, ...normal.split("/"));
+	};
+	return {
+		async write(rel, content) {
+			const target = abs(rel);
+			await mkdir(path.dirname(target), { recursive: true });
+			await writeFile(target, content);
+		},
+		read: (rel) => readFile(abs(rel), "utf8"),
+		remove: async (rel) => rm(abs(rel), { recursive: true, force: true }),
+	};
 }
