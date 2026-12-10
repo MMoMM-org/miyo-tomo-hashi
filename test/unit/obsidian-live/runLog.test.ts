@@ -5,12 +5,14 @@
  * per-row `summary.md` (manual rows always listed) into the run's output folder.
  */
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TestCase, TestModule } from "vitest/node";
 import { DISCOVERY_PREFIX, discoveryBlock } from "../../obsidian-live/discovery";
+import { fingerprint } from "../../obsidian-live/isolation";
+import { createIsolationGate, type IsolationGate } from "../../obsidian-live/isolationGate";
 import type { RowRegistry } from "../../obsidian-live/rows";
 import LiveRunReporter, {
 	formatDuration,
@@ -103,9 +105,12 @@ describe("formatSummary", () => {
 	});
 });
 
+/** A gate that guards nothing — tests must never fingerprint the owner's real files. */
+const NO_GATE: IsolationGate = { before: async () => undefined, after: async () => null };
+
 describe("LiveRunReporter", () => {
 	function reporter(available: boolean, announce: (line: string) => void = () => undefined, now = clock("2026-12-10T09:12:00Z")): LiveRunReporter {
-		return new LiveRunReporter({ config: { available, outputDir }, registry: REG, repoRoot: root, now, announce });
+		return new LiveRunReporter({ config: { available, outputDir }, registry: REG, repoRoot: root, now, announce, gate: NO_GATE });
 	}
 
 	it("writes run.log and summary.md into the output folder of a live run", async () => {
@@ -113,7 +118,7 @@ describe("LiveRunReporter", () => {
 		const r = reporter(true, (l) => void said.push(l), clock("2026-12-10T09:12:00Z", "2026-12-10T09:16:12Z"));
 		expect(existsSync(outputDir), "nothing written before the run starts").toBe(false);
 
-		r.onInit();
+		await r.onInit();
 		r.onTestModuleStart({ moduleId: path.join(process.cwd(), "test/obsidian-live/settings-bridge.test.ts") } as TestModule);
 		r.onUserConsoleLog({ content: `${obsidianVersionLine("1.15.0")}\n`, type: "stdout" });
 		r.onUserConsoleLog({ content: "probe: settings window separate\n", type: "stdout" });
@@ -127,7 +132,7 @@ describe("LiveRunReporter", () => {
 			errors: () => [],
 			children: { allSuites: () => [][Symbol.iterator]() },
 		} as unknown as TestModule);
-		r.onTestRunEnd([], []);
+		await r.onTestRunEnd([], []);
 
 		const log = await readFile(path.join(outputDir, "run.log"), "utf8");
 		expect(log).toContain("# Hashi live run 2026-12-10T09:12:00.000Z");
@@ -153,13 +158,13 @@ describe("LiveRunReporter", () => {
 
 	it("records suite and unhandled errors", async () => {
 		const r = reporter(true);
-		r.onInit();
+		await r.onInit();
 		r.onTestModuleEnd({
 			moduleId: path.join(process.cwd(), "test/obsidian-live/a.test.ts"),
 			errors: () => [],
 			children: { allSuites: () => [{ fullName: "007 IDE bridge", errors: () => [{ message: "launch failed", stack: "Error: launch failed" }] }][Symbol.iterator]() },
 		} as unknown as TestModule);
-		r.onTestRunEnd([], [{ message: "boom" }]);
+		await r.onTestRunEnd([], [{ message: "boom" }]);
 		const log = await readFile(path.join(outputDir, "run.log"), "utf8");
 		expect(log).toContain("SUITE ERROR 007 IDE bridge (its tests are reported as skipped)\n    Error: launch failed");
 		expect(log).toContain("UNHANDLED     boom");
@@ -170,7 +175,7 @@ describe("LiveRunReporter", () => {
 
 	it("cuts a console entry over the line cap", async () => {
 		const r = reporter(true);
-		r.onInit();
+		await r.onInit();
 		r.onUserConsoleLog({ content: "x".repeat(MAX_LOG_LINE + 5), type: "stdout" });
 		const log = await readFile(path.join(outputDir, "run.log"), "utf8");
 		expect(log).toContain(`${"x".repeat(MAX_LOG_LINE)}… [5 more characters cut]`);
@@ -179,7 +184,7 @@ describe("LiveRunReporter", () => {
 
 	it("writes the self-test's discovery block verbatim (unindented, one line per probe) for T5.2", async () => {
 		const r = reporter(true);
-		r.onInit();
+		await r.onInit();
 		const block = discoveryBlock({ drag: { ok: true, value: { via: "mouse", attempts: 1, tried: [] } } });
 		r.onUserConsoleLog({ content: `${block}\n`, type: "stdout" });
 		const log = await readFile(path.join(outputDir, "run.log"), "utf8");
@@ -187,14 +192,93 @@ describe("LiveRunReporter", () => {
 		expect(log).not.toContain(`[stdout] ${DISCOVERY_PREFIX}`);
 	});
 
-	it("writes nothing and announces nothing when Obsidian is unavailable (container, CI)", () => {
+	it("writes nothing and announces nothing when Obsidian is unavailable (container, CI)", async () => {
 		const said: string[] = [];
 		const r = reporter(false, (l) => void said.push(l));
-		r.onInit();
+		await r.onInit();
 		r.onTestCaseResult(testCase("[007 7.4] x", "skipped"));
 		r.onUserConsoleLog({ content: "hi", type: "stdout" });
-		r.onTestRunEnd([], []);
+		await r.onTestRunEnd([], []);
 		expect(existsSync(path.join(root, "test"))).toBe(false);
 		expect(said).toEqual([]);
+	});
+});
+
+describe("LiveRunReporter isolation gate (run-wide, PRD F1 AC1)", () => {
+	let savedExitCode: typeof process.exitCode;
+	let guarded: string;
+	beforeEach(async () => {
+		savedExitCode = process.exitCode;
+		process.exitCode = undefined;
+		guarded = path.join(root, "owner-obsidian.json");
+		await writeFile(guarded, "{}");
+	});
+	afterEach(() => {
+		process.exitCode = savedExitCode;
+	});
+
+	/** A real gate over one temp file standing in for the owner's obsidian.json. */
+	function liveReporter(said: string[], gate?: IsolationGate): LiveRunReporter {
+		const realGate =
+			gate ?? createIsolationGate({ available: true, mode: "content+mtime", files: async () => [guarded], fingerprint });
+		return new LiveRunReporter({
+			config: { available: true, outputDir },
+			registry: REG,
+			repoRoot: root,
+			now: clock("2026-12-10T09:12:00Z"),
+			announce: (l) => void said.push(l),
+			gate: realGate,
+		});
+	}
+
+	it("fails the run when an owner file changed: FAIL in summary.md and run.log, printed, exit code 1", async () => {
+		const said: string[] = [];
+		const r = liveReporter(said);
+		await r.onInit();
+		await writeFile(guarded, '{"vaults":{}}');
+		await r.onTestRunEnd([], []);
+
+		const summary = await readFile(path.join(outputDir, "summary.md"), "utf8");
+		expect(summary).toContain(`Isolation: FAIL — the live run touched the owner's files: ${guarded}`);
+		expect(summary).toContain(`- changed: ${guarded}`);
+		const log = await readFile(path.join(outputDir, "run.log"), "utf8");
+		expect(log).toContain(`Isolation: FAIL — the live run touched the owner's files: ${guarded}`);
+		expect(said.some((l) => l.includes("Isolation: FAIL") && l.includes(guarded))).toBe(true);
+		expect(process.exitCode).toBe(1);
+	});
+
+	it("writes an OK line and leaves the exit code alone when the owner's files are untouched", async () => {
+		const said: string[] = [];
+		const r = liveReporter(said);
+		await r.onInit();
+		await r.onTestRunEnd([], []);
+
+		const summary = await readFile(path.join(outputDir, "summary.md"), "utf8");
+		expect(summary).toContain("Isolation: OK (1 files checked, mode content+mtime)");
+		expect(summary).not.toContain("FAIL");
+		expect(process.exitCode).toBeUndefined();
+	});
+
+	it("fingerprints in onInit, before any test file runs, and compares only at run end", async () => {
+		const gate = { before: vi.fn<IsolationGate["before"]>(async () => undefined), after: vi.fn<IsolationGate["after"]>(async () => null) };
+		const r = liveReporter([], gate);
+		await r.onInit();
+		expect(gate.before).toHaveBeenCalledTimes(1);
+		expect(gate.after).not.toHaveBeenCalled();
+		await r.onTestRunEnd([], []);
+		expect(gate.after).toHaveBeenCalledTimes(1);
+	});
+
+	it("never touches the gate and writes nothing when Obsidian is unavailable", async () => {
+		const gate = { before: vi.fn<IsolationGate["before"]>(async () => undefined), after: vi.fn<IsolationGate["after"]>(async () => null) };
+		const said: string[] = [];
+		const r = new LiveRunReporter({ config: { available: false, outputDir }, registry: REG, repoRoot: root, announce: (l) => void said.push(l), gate });
+		await r.onInit();
+		await r.onTestRunEnd([], []);
+		expect(gate.before).not.toHaveBeenCalled();
+		expect(gate.after).not.toHaveBeenCalled();
+		expect(existsSync(path.join(root, "test"))).toBe(false);
+		expect(said).toEqual([]);
+		expect(process.exitCode).toBeUndefined();
 	});
 });

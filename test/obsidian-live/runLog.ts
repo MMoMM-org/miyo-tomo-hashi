@@ -1,7 +1,8 @@
 // Ported from MMoMM-org/obsidian-manabi test/live/runLog.ts (MIT). Changes: Hashi output folder
 // (config.ts outputDir, shared run stamp) with a fixed `run.log` name, skipped-check notes, the
 // Obsidian version line, per-row `summary.md` (rows.ts), no files when Obsidian is unavailable;
-// the terminal console filter is dropped; the self-test's discovery block is kept verbatim.
+// the terminal console filter is dropped; the self-test's discovery block is kept verbatim; the
+// run-wide isolation gate (T2.4).
 /**
  * Run log and per-row summary of the live Obsidian suite (spec 008 T1.4, SDD ADR-6;
  * PRD F3 AC3, F4 AC2). Registered by path in vitest.obsidian.config.ts.
@@ -10,6 +11,14 @@
  * or send on — `run.log` (every check with its result, error stacks, suite errors and
  * the checks' console output) and `summary.md` (pass/fail/skip/missing per spec 007
  * checklist row, failure-folder links, and the rows that stay manual, always).
+ *
+ * It also owns the run-wide isolation gate (isolationGate.ts; T2.4, ADR-8, PRD F1 AC1):
+ * `onInit` fingerprints the owner's real files — it runs in the main process before
+ * globalSetup and any test file — and `onTestRunEnd` — reported after every file's
+ * afterAll closed Obsidian — compares, writes the `Isolation:` lines into summary.md
+ * and run.log, prints them and, on a change, sets `process.exitCode = 1` (vitest 4
+ * only ever sets the exit code to 1 itself, so the failure survives). One reporter
+ * instance per run is the single owner of the gate state; no other module keeps it.
  *
  * Without Obsidian (container, CI) nothing ran, so nothing is written: the banner
  * reporter already printed the skip reason, and an output folder per skipped run
@@ -20,6 +29,7 @@ import path from "node:path";
 import type { Reporter, TestCase, TestModule } from "vitest/node";
 import { loadLiveConfig, REPO_ROOT, runStamp, type LiveConfig } from "./config";
 import { isDiscoveryLine } from "./discovery";
+import { isolationLines, liveIsolationGate, type IsolationGate } from "./isolationGate";
 import { aggregate, CHECKLIST_007, failureDirName, loadRegistry, rowsOf, type RowRegistry } from "./rows";
 
 /** Console line the harness prints after launch; the reporter takes the version for the summary header. */
@@ -49,6 +59,8 @@ export interface SummaryInput {
 	registry: RowRegistry;
 	suiteErrors?: number;
 	unhandledErrors?: number;
+	/** `Isolation:` lines of the run-wide gate (isolationGate.ts `isolationLines`). */
+	isolation?: string[];
 }
 
 /** `12 s`, `4 min 12 s`. */
@@ -78,6 +90,7 @@ export function formatSummary(input: SummaryInput): string {
 	if (suiteErrors > 0 || unhandled > 0) {
 		lines.push("", `Errors: ${suiteErrors} suite errors (beforeAll/afterAll; their checks report as skipped), ${unhandled} unhandled — see run.log`);
 	}
+	if (input.isolation !== undefined && input.isolation.length > 0) lines.push("", ...input.isolation);
 
 	const items: string[] = [];
 	for (const check of input.checks.filter((c) => c.state === "fail")) {
@@ -108,6 +121,8 @@ export interface RunLogOptions {
 	now?: () => Date;
 	/** Prints a line to the terminal (default: stdout). */
 	announce?: (line: string) => void;
+	/** Run-wide isolation gate (default: the owner's real files, built in onInit for a live run). */
+	gate?: IsolationGate;
 }
 
 type ErrorLike = { message: string; stack?: string };
@@ -122,6 +137,7 @@ export default class LiveRunReporter implements Reporter {
 	private startedAt = 0;
 	private version: string | undefined;
 	private suiteErrors = 0;
+	private gate: IsolationGate | undefined;
 
 	constructor(options: RunLogOptions = {}) {
 		this.options = options;
@@ -129,8 +145,11 @@ export default class LiveRunReporter implements Reporter {
 		this.announce = options.announce ?? ((line) => void process.stdout.write(`${line}\n`));
 	}
 
-	/** Creates the log when the run starts; stays inactive (writes nothing) when Obsidian is unavailable. */
-	onInit(): void {
+	/**
+	 * Creates the log and fingerprints the owner's files when the run starts; stays
+	 * inactive (writes nothing, guards nothing) when Obsidian is unavailable.
+	 */
+	async onInit(): Promise<void> {
 		const config = this.options.config ?? defaultConfig();
 		if (!config.available) return;
 		const started = this.now();
@@ -139,6 +158,8 @@ export default class LiveRunReporter implements Reporter {
 		mkdirSync(this.outputDir, { recursive: true });
 		writeFileSync(this.runLog(), `# Hashi live run ${started.toISOString()}\n# node ${process.version}, ${process.platform}\n`);
 		this.announce(`[obsidian-live] run log: ${this.runLog()}`);
+		this.gate = this.options.gate ?? liveIsolationGate(config);
+		await this.gate.before();
 	}
 
 	onTestModuleStart(module: TestModule): void {
@@ -188,8 +209,11 @@ export default class LiveRunReporter implements Reporter {
 		for (const error of errors) this.append(indent(error.stack ?? error.message));
 	}
 
-	onTestRunEnd(_modules: ReadonlyArray<TestModule>, errors: ReadonlyArray<ErrorLike>): void {
+	async onTestRunEnd(_modules: ReadonlyArray<TestModule>, errors: ReadonlyArray<ErrorLike>): Promise<void> {
 		if (this.outputDir === undefined) return;
+		const isolation = await this.gate?.after();
+		const isolationText = isolation === null || isolation === undefined ? [] : isolationLines(isolation);
+		if (isolation?.ok === false) process.exitCode = 1;
 		for (const error of errors) this.append(`UNHANDLED ${indent(error.stack ?? error.message)}`);
 		const { passed, failed, skipped } = this.counts;
 		const extra = [
@@ -198,6 +222,7 @@ export default class LiveRunReporter implements Reporter {
 		].filter((part) => part !== "");
 		const totals = [`${passed} passed, ${failed} failed, ${skipped} skipped`, ...extra].join(", ");
 		this.append(`\n# ${totals}`);
+		if (isolationText.length > 0) this.append(isolationText.join("\n"));
 
 		const repoRoot = this.options.repoRoot ?? REPO_ROOT;
 		const summaryInput: SummaryInput = {
@@ -209,8 +234,10 @@ export default class LiveRunReporter implements Reporter {
 			unhandledErrors: errors.length,
 		};
 		if (this.version !== undefined) summaryInput.version = this.version;
+		if (isolationText.length > 0) summaryInput.isolation = isolationText;
 		const summaryFile = path.join(this.outputDir, "summary.md");
 		writeFileSync(summaryFile, formatSummary(summaryInput));
+		for (const line of isolationText) this.announce(`[obsidian-live] ${line}`);
 		this.announce(`[obsidian-live] ${totals}. Summary: ${summaryFile}`);
 	}
 
