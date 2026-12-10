@@ -41,7 +41,8 @@
  * By design this file also holds the action snippets (open/close settings,
  * search query/activate) and the pageState diagnostic: they share the prelude
  * (document reach, ADR-11 settings fallback) and are consumed by driver.ts
- * (T2.2), which owns the CDP calls around them.
+ * (T2.2), which owns the CDP calls around them. Click-point locators for
+ * actions live in pageActions.ts, which reuses `sync`, `SEARCH_HITS` and the prelude.
  */
 
 import { IN_PAGE_TAP } from "./consoleTap";
@@ -138,6 +139,14 @@ const PRELUDE = String.raw`
 	const __rowName = (row) => __text(row.querySelector(".setting-item-name"));
 	const __rows = (content) => [...content.querySelectorAll(".setting-item")].filter((r) => !__isHeading(r) && !r.classList.contains("hashi-settings-header") && __shown(r.querySelector(".setting-item-name")));
 	const __findRow = (name) => { const c = __hashi(); return c ? __rows(c).find((r) => __rowName(r) === name) || null : null; };
+	// The list editor after the intro row (definitions.ts puts the searchable intro in its own group right before it).
+	const __listGroup = (intro) => {
+		const introGroup = intro.closest(".setting-group");
+		let list = introGroup ? introGroup.nextElementSibling : null;
+		while (list && !list.classList.contains("setting-group")) list = list.nextElementSibling;
+		if (list) return { list, via: "next-group" };
+		return introGroup ? { list: introGroup, via: "same-group" } : null;
+	};
 	const __groupOf = (row) => {
 		const g = row.closest(".setting-group");
 		const h = g ? g.querySelector(".setting-item-heading") : null;
@@ -145,7 +154,8 @@ const PRELUDE = String.raw`
 	};
 `;
 
-function sync(body: string): string {
+/** Wraps `body` (which may use the PRELUDE helpers) into one self-contained expression; shared with pageActions.ts. */
+export function sync(body: string): string {
 	return `(() => {${PRELUDE}\n${body}\n})()`;
 }
 
@@ -372,12 +382,9 @@ export interface ListState {
 export function listSnippet(introName: string): string {
 	return sync(`const intro = __findRow(${lit(introName)});
 	if (!intro) return null;
-	const introGroup = intro.closest(".setting-group");
-	let list = introGroup ? introGroup.nextElementSibling : null;
-	while (list && !list.classList.contains("setting-group")) list = list.nextElementSibling;
-	const via = list ? "next-group" : "same-group";
-	if (!list) list = introGroup;
-	if (!list) return null;
+	const located = __listGroup(intro);
+	if (!located) return null;
+	const { list, via } = located;
 	const box = [...list.children].find((el) => el.classList.contains("setting-items")) || list;
 	const children = [...box.children].filter((el) => !el.classList.contains("setting-group-header"));
 	const isEmptyEl = (el) => __cls(el).some((c) => /empty/.test(c));
@@ -415,7 +422,7 @@ export interface SearchHits {
 }
 
 /** Settings search hits; ADR-11: 1.14.4 classes unknown, so a generic fallback follows the 1.15.0 markup. */
-const SEARCH_HITS = String.raw`
+export const SEARCH_HITS = String.raw`
 	const __hits = () => {
 		const hits = [];
 		for (const group of __all(".setting-search-result-group")) {
@@ -425,6 +432,13 @@ const SEARCH_HITS = String.raw`
 		if (hits.length > 0) return { via: "groups", hits };
 		const leaves = __all('[class*="search-result"]').filter((el) => !el.querySelector('[class*="search-result"]') && __text(el) !== "");
 		return { via: leaves.length > 0 ? "generic" : "none", hits: leaves.map((item) => ({ item, tab: "", text: __text(item) })) };
+	};
+	// The hit for a name: exact text first, then starts-with, Hashi's group first; best is undefined when none contains it.
+	const __bestHit = (name) => {
+		const wanted = name.toLowerCase();
+		const { hits } = __hits();
+		const rank = (h) => (h.tab === ${lit(HASHI_TAB_NAME)} ? 0 : 10) + (h.text.toLowerCase() === wanted ? 0 : h.text.toLowerCase().startsWith(wanted) ? 1 : 5);
+		return { hits, best: hits.filter((h) => h.text.toLowerCase().indexOf(wanted) !== -1).sort((a, b) => rank(a) - rank(b))[0] };
 	};
 `;
 
@@ -459,10 +473,7 @@ export interface SearchResultClick {
  */
 export function activateSearchResultSnippet(name: string): string {
 	return sync(`${SEARCH_HITS}
-	const wanted = ${lit(name)}.toLowerCase();
-	const { hits } = __hits();
-	const rank = (h) => (h.tab === ${lit(HASHI_TAB_NAME)} ? 0 : 10) + (h.text.toLowerCase() === wanted ? 0 : h.text.toLowerCase().startsWith(wanted) ? 1 : 5);
-	const best = hits.filter((h) => h.text.toLowerCase().indexOf(wanted) !== -1).sort((a, b) => rank(a) - rank(b))[0];
+	const { hits, best } = __bestHit(${lit(name)});
 	if (!best) return { clicked: false, seen: hits.map((h) => h.tab + " › " + h.text), mainDocument: false };
 	best.item.click();
 	return { clicked: true, seen: [best.tab + " › " + best.text], mainDocument: best.item.ownerDocument === document };`);

@@ -1,0 +1,266 @@
+// @vitest-environment node
+/**
+ * Driver of the live harness (spec 008 T2.2, driver.ts) against fake CDP
+ * targets: every action locates in the main target and sends Input.* to the
+ * target that renders the element; the settings are closed in the main target
+ * only; the clipboard is restored and focus emulation turned off even when the
+ * check throws; review shots cost nothing unless opted in; disk reads never
+ * leave the temp vault; drag is bounded-retry.
+ */
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { ReviewShots, type TargetLookup } from "../../obsidian-live/capture";
+import { Driver } from "../../obsidian-live/driver";
+import { closeSettingsSnippet, listSnippet, settingsStateSnippet } from "../../obsidian-live/page";
+import { focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
+import type { CdpClient } from "../../obsidian-live/types";
+import { fakeCdp, type FakeCdp } from "./fakeCdp";
+
+const POINT = (mainDocument: boolean) => ({ x: 50, y: 60, rect: { x: 0, y: 50, width: 100, height: 20 }, mainDocument, via: "test" });
+
+function lookupOf(settings: CdpClient | null) {
+	const calls = { released: 0 };
+	const lookup: TargetLookup = { settings: async () => settings, release: () => void calls.released++ };
+	return { lookup, calls };
+}
+
+function driverWith(main: FakeCdp, settings: FakeCdp | null, options: { reviewShots?: boolean; vaultDir?: string } = {}) {
+	const { lookup, calls } = lookupOf(settings);
+	const driver = new Driver({ main, lookup, vaultDir: options.vaultDir ?? "/tmp/vault", reviewShots: new ReviewShots({ enabled: options.reviewShots ?? false, dir: "/out/review", write: async () => undefined }) });
+	return { driver, calls };
+}
+
+const clicks = (cdp: FakeCdp) => cdp.commands("Input.dispatchMouseEvent").filter((e) => (e as { type: string }).type === "mousePressed").length;
+
+describe("input routing (main vs settings window target)", () => {
+	it("clicks an element of the settings window through the settings target, not main", async () => {
+		const main = fakeCdp("main", { evaluate: (e) => (e === rowPartPointSnippet("Connection", { kind: "button", label: "Connect" }) ? POINT(false) : null) });
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		await driver.clickButton("Connection", "Connect");
+		expect(clicks(settings)).toBe(1);
+		expect(clicks(main)).toBe(0);
+	});
+
+	it("clicks an element of the main document through main", async () => {
+		const main = fakeCdp("main", { evaluate: () => POINT(true) });
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		await driver.clickRow("Enable", { kind: "toggle" });
+		expect(clicks(main)).toBe(1);
+		expect(settings.sent).toEqual([]);
+	});
+
+	it("fails instead of clicking main when the settings window has no target", async () => {
+		const main = fakeCdp("main", { evaluate: () => POINT(false) });
+		const { driver } = driverWith(main, null);
+		await expect(driver.clickButton("Auth token", "Copy")).rejects.toThrow(/no settings window target/);
+		expect(main.sent).toEqual([]);
+	});
+
+	it("names the element it could not find", async () => {
+		const main = fakeCdp("main", { evaluate: () => null });
+		const { driver } = driverWith(main, null);
+		await expect(driver.clickButton("Connection", "Connect")).rejects.toThrow(/Cannot find button "Connect" of row "Connection"/);
+	});
+
+	it("types into a settings-window input: click, select, insertText and the commit key there", async () => {
+		const main = fakeCdp("main", {
+			evaluate: (e) => (e === rowPartPointSnippet("Port", { kind: "input" }) ? POINT(false) : e === focusRowInputSnippet("Port") ? { mainDocument: false, value: "23027" } : null),
+		});
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		await driver.type("Port", "23999");
+		expect(settings.sent.map((c) => c.method)).toEqual([
+			"Input.dispatchMouseEvent",
+			"Input.dispatchMouseEvent",
+			"Input.dispatchMouseEvent",
+			"Input.insertText",
+			"Input.dispatchKeyEvent",
+			"Input.dispatchKeyEvent",
+		]);
+		expect(settings.commands("Input.insertText")).toEqual([{ text: "23999" }]);
+		expect((settings.commands("Input.dispatchKeyEvent")[0] as { key: string }).key).toBe("Tab");
+		expect(main.sent).toEqual([]);
+	});
+});
+
+describe("closeSettings / resetUi", () => {
+	it("runs closeSettingsSnippet in the main target only and releases the settings client", async () => {
+		let open = true;
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e === closeSettingsSnippet()) {
+					open = false;
+					return true;
+				}
+				if (e === settingsStateSnippet()) return { open, mode: open ? "window" : null };
+				return null;
+			},
+		});
+		const settings = fakeCdp("settings");
+		const { driver, calls } = driverWith(main, settings);
+		await driver.closeSettings();
+		expect(main.evaluated).toContain(closeSettingsSnippet());
+		expect(settings.evaluated).toEqual([]);
+		expect(calls.released).toBe(1);
+	});
+
+	it("clears notices and dialogs, then closes open settings", async () => {
+		let open = true;
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e.includes(".notice") && e.includes("remove()")) return { notices: 1, dialogs: 0, popups: 0 };
+				if (e === closeSettingsSnippet()) {
+					open = false;
+					return true;
+				}
+				if (e === settingsStateSnippet()) return { open };
+				return null;
+			},
+		});
+		const { driver } = driverWith(main, null);
+		await expect(driver.resetUi()).resolves.toEqual({ notices: 1, dialogs: 0, popups: 0 });
+		expect(open).toBe(false);
+	});
+});
+
+describe("withClipboard (007 7.6)", () => {
+	function clipboardMain(initial: string | null) {
+		const box = { clip: initial };
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e === readClipboardSnippet()) return box.clip === null ? { via: null, text: null, error: "denied" } : { via: "electron", text: box.clip };
+				if (e.startsWith("(async () => {") && e.includes("writeText")) {
+					box.clip = e === writeClipboardSnippet("owner's text") ? "owner's text" : "other";
+					return "electron";
+				}
+				return null;
+			},
+		});
+		return { main, box };
+	}
+
+	it("restores the owner's clipboard and turns focus emulation off on the settings target, even when the check throws", async () => {
+		const { main, box } = clipboardMain("owner's text");
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		await expect(
+			driver.withClipboard(async () => {
+				box.clip = "tok-123";
+				throw new Error("check failed");
+			}),
+		).rejects.toThrow("check failed");
+		expect(box.clip).toBe("owner's text");
+		expect(settings.commands("Emulation.setFocusEmulationEnabled")).toEqual([{ enabled: true }, { enabled: false }]);
+		expect(main.commands("Emulation.setFocusEmulationEnabled")).toEqual([]);
+	});
+
+	it("returns the body's value when the clipboard is available", async () => {
+		const { main } = clipboardMain("owner's text");
+		const { driver } = driverWith(main, null);
+		await expect(driver.withClipboard(async () => 42)).resolves.toEqual({ available: true, value: 42 });
+		expect(main.commands("Emulation.setFocusEmulationEnabled")).toEqual([{ enabled: true }, { enabled: false }]);
+	});
+
+	it("reports an unreadable clipboard without running the body (the check skips)", async () => {
+		const { main } = clipboardMain(null);
+		const { driver } = driverWith(main, null);
+		let ran = false;
+		await expect(driver.withClipboard(async () => void (ran = true))).resolves.toEqual({ available: false, reason: "clipboard not readable: denied" });
+		expect(ran).toBe(false);
+		expect(main.commands("Emulation.setFocusEmulationEnabled")).toEqual([{ enabled: true }, { enabled: false }]);
+	});
+});
+
+describe("reviewShot", () => {
+	it("is a no-op without a single CDP call unless review shots are opted in (PRD F5 AC3)", async () => {
+		const main = fakeCdp("main");
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		await expect(driver.reviewShot("2.1", "Sidebar icon")).resolves.toEqual({ status: "off" });
+		expect(main.evaluated).toEqual([]);
+		expect(main.shots).toEqual([]);
+		expect(settings.shots).toEqual([]);
+	});
+});
+
+describe("command", () => {
+	it("throws naming Hashi's commands when the command did not run", async () => {
+		const main = fakeCdp("main", { evaluate: (e) => (e.startsWith("Object.keys") ? ["miyo-tomo-hashi:open-chat"] : false) });
+		const { driver } = driverWith(main, null);
+		await expect(driver.command("miyo-tomo-hashi:nope")).rejects.toThrow(/did not run.*miyo-tomo-hashi:open-chat/);
+	});
+});
+
+describe("disk reads in the temp vault", () => {
+	let dir = "";
+	afterEach(() => {
+		if (dir !== "") rmSync(dir, { recursive: true, force: true });
+	});
+
+	it("reads files and Hashi's data.json inside the vault, null before the first save", async () => {
+		dir = mkdtempSync(path.join(tmpdir(), "hashi-driver-"));
+		const { driver } = driverWith(fakeCdp("main"), null, { vaultDir: dir });
+		await expect(driver.pluginData()).resolves.toBeNull();
+		mkdirSync(path.join(dir, ".obsidian/plugins/miyo-tomo-hashi"), { recursive: true });
+		writeFileSync(path.join(dir, ".obsidian/plugins/miyo-tomo-hashi/data.json"), JSON.stringify({ ideBridgePort: 23999 }));
+		writeFileSync(path.join(dir, "note.md"), "hi");
+		await expect(driver.pluginData()).resolves.toEqual({ ideBridgePort: 23999 });
+		await expect(driver.readDisk("note.md")).resolves.toBe("hi");
+		await expect(driver.untilJson<{ ideBridgePort: number }>(".obsidian/plugins/miyo-tomo-hashi/data.json", (d) => d.ideBridgePort === 23999, "port saved")).resolves.toEqual({ ideBridgePort: 23999 });
+	});
+
+	it("refuses paths outside the temp vault", async () => {
+		const { driver } = driverWith(fakeCdp("main"), null, { vaultDir: "/tmp/vault" });
+		expect(() => driver.diskPath("../secret.json")).toThrow(/outside the temp vault/);
+		expect(() => driver.diskPath("a/../../b")).toThrow(/outside the temp vault/);
+		expect(() => driver.diskPath("")).toThrow(/outside the temp vault/);
+		expect(driver.diskPath(".obsidian/app.json")).toBe(path.join("/tmp/vault", ".obsidian", "app.json"));
+	});
+});
+
+describe("dragListEntry (bounded retry)", () => {
+	it("stops after 3 attempts when the order never changes and reports every way tried", async () => {
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e === listSnippet("Tag filters")) return { entries: ["topic/", "area/"] };
+				if (e === listEntryPointSnippet("Tag filters", "topic/", { kind: "handle" })) return POINT(false);
+				if (e === listEntryPointSnippet("Tag filters", "area/", { kind: "entry" })) return { ...POINT(false), y: 90 };
+				if (e === html5DragSnippet("Tag filters", "topic/", "area/")) return true;
+				return null;
+			},
+		});
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		const outcome = await driver.dragListEntry("Tag filters", "topic/", "area/");
+		expect(outcome).toEqual({ ok: false, via: null, attempts: 3, tried: ["mouse: order unchanged", "mouse-slow: order unchanged", "html5-events: order unchanged"] });
+		expect(clicks(settings)).toBe(2); // two real mouse drags in the settings window, then the in-page fallback
+		expect(clicks(main)).toBe(0);
+	}, 10_000);
+
+	it("reports the way that moved the entry", async () => {
+		let entries = ["topic/", "area/"];
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e === listSnippet("Tag filters")) return { entries };
+				if (e.includes("entry") || e.includes("handle")) return POINT(true);
+				return null;
+			},
+			send: (method, params) => {
+				if (method === "Input.dispatchMouseEvent" && (params as { type: string }).type === "mouseReleased") entries = ["area/", "topic/"];
+				return {};
+			},
+		});
+		const { driver } = driverWith(main, null);
+		await expect(driver.dragListEntry("Tag filters", "topic/", "area/")).resolves.toEqual({ ok: true, via: "mouse", attempts: 1, tried: [] });
+	});
+
+	it("refuses entries that are not in the list", async () => {
+		const main = fakeCdp("main", { evaluate: (e) => (e === listSnippet("Tag filters") ? { entries: ["topic/"] } : null) });
+		const { driver } = driverWith(main, null);
+		await expect(driver.dragListEntry("Tag filters", "topic/", "gone/")).rejects.toThrow(/Cannot drag/);
+	});
+});

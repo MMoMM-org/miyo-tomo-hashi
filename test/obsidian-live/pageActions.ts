@@ -1,0 +1,327 @@
+// Ported in part from MMoMM-org/obsidian-manabi test/live/page.ts (MIT): `centerOfSnippet`,
+// `clickSettingRowSnippet` and the capture-mark snippets. Changes: Hashi locators (setting-row parts,
+// list add/entry/drag handle, modal buttons and input, picker items, nav items, search hits), each
+// result names the document it found the element in, clipboard and HTML5-drag fallbacks, UI reset.
+/**
+ * In-page ACTION locators of the Obsidian live harness (spec 008 T2.2, SDD components `page`/`driver`).
+ *
+ * Why this file exists: page.ts reads what a user sees; this module finds where
+ * a user would click. Each builder returns one self-contained expression (all
+ * arguments embedded with `lit`, never spliced as code) that scrolls the target
+ * into view and yields its centre and rect in CSS px of ITS OWN window plus
+ * `mainDocument` — whether it lives in the document of the target the snippet
+ * ran in. driver.ts evaluates them in the main target (they reach the settings
+ * window through page.ts's DOCUMENTS) and dispatches the real `Input.*` events
+ * to the main target or, when `mainDocument` is false, to the settings
+ * window's own target (CDP input to the main target never reaches another
+ * window — SDD Implementation Gotchas). Missing elements yield null.
+ *
+ * Kept apart from page.ts (already ~700 lines) along the read/act seam; the
+ * shared prelude comes from page.ts's `sync`. jsdom-tested in
+ * test/unit/obsidian-live/pageActions.test.ts.
+ */
+import { lit, SEARCH_HITS, sync } from "./page";
+import type { Rect } from "./types";
+
+/** Where to click: centre and rect in CSS px of the element's own window. */
+export interface ActionPoint {
+	x: number;
+	y: number;
+	rect: Rect;
+	/** Whether the element is in the document of the target the snippet ran in (else: the settings window). */
+	mainDocument: boolean;
+	/** Which locator matched (ADR-11 fallbacks are named, e.g. a drag handle vs the entry itself). */
+	via: string;
+}
+
+/** Point helpers shared by every action snippet. */
+const ACTIONS = String.raw`
+	const __point = (el, via) => {
+		if (!el || !__shown(el)) return null;
+		if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", inline: "nearest" });
+		const r = el.getBoundingClientRect();
+		if (!(r.width > 0 && r.height > 0)) return null;
+		return { x: r.left + r.width / 2, y: r.top + r.height / 2, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, mainDocument: el.ownerDocument === document, via };
+	};
+	// A button by visible text or aria-label (icon buttons), shown only.
+	const __button = (root, label) => root ? [...root.querySelectorAll("button, [role=button], .clickable-icon")].find((b) => __shown(b) && (__text(b) === label || b.getAttribute("aria-label") === label)) || null : null;
+	// The list entry element: a named .setting-item in the list group, else a child whose text is the entry.
+	const __listEntry = (introName, entry) => {
+		const intro = __findRow(introName);
+		const located = intro ? __listGroup(intro) : null;
+		if (!located) return null;
+		const rows = [...located.list.querySelectorAll(".setting-item")].filter((r) => r !== intro && !__isHeading(r));
+		const named = rows.find((r) => __rowName(r) === entry);
+		if (named) return named;
+		const box = [...located.list.children].find((el) => el.classList.contains("setting-items")) || located.list;
+		return [...box.children].find((el) => __shown(el) && (__text(el.querySelector(".setting-item-name")) || __visibleText(el)) === entry) || null;
+	};
+	// Open dialogs (settings excluded), topmost last; filtered by title when one is given.
+	const __dialogs = (title) => __all(".modal-container .modal, .modal-container .prompt").filter((m) => !m.classList.contains("mod-settings") && __shown(m)).filter((m) => title === null || __text(m.querySelector(".modal-title")) === title || __text(m.querySelector(".modal-content h1, .modal-content h2, .modal-content h3")) === title);
+	// Focuses an input in its own window and selects its text, so typed text replaces it.
+	const __focusSelect = (input) => {
+		if (!input || !__shown(input)) return null;
+		input.focus();
+		if (typeof input.select === "function") input.select();
+		return { mainDocument: input.ownerDocument === document, value: input.value };
+	};
+`;
+
+function action(body: string): string {
+	return sync(`${ACTIONS}\n${body}`);
+}
+
+/** The part of a Hashi setting row to act on. */
+export type RowPart =
+	| { kind: "row" }
+	| { kind: "toggle" }
+	| { kind: "input" }
+	| { kind: "dropdown" }
+	/** A row button by visible text or aria-label (Connect, Copy, Regenerate). */
+	| { kind: "button"; label: string };
+
+/** Click point of a part of the visible Hashi setting row `name`, or null. */
+export function rowPartPointSnippet(name: string, part: RowPart): string {
+	return action(`const row = __findRow(${lit(name)});
+	if (!row) return null;
+	const part = ${lit(part)};
+	const ctl = row.querySelector(".setting-item-control") || row;
+	if (part.kind === "row") return __point(row, "row");
+	if (part.kind === "toggle") return __point(ctl.querySelector(".checkbox-container"), "checkbox-container");
+	if (part.kind === "input") return __point(ctl.querySelector("input:not([type=checkbox]), textarea"), "input");
+	if (part.kind === "dropdown") return __point(ctl.querySelector("select"), "select");
+	if (part.kind === "button") return __point(__button(ctl, part.label) || __button(row, part.label), "button");
+	return null;`);
+}
+
+/** Focuses the text/number input of row `name` and selects its text; null when the row has none. */
+export function focusRowInputSnippet(name: string): string {
+	return action(`const row = __findRow(${lit(name)});
+	return row ? __focusSelect(row.querySelector(".setting-item-control input:not([type=checkbox]), .setting-item-control textarea")) : null;`);
+}
+
+export interface SelectResult {
+	ok: boolean;
+	/** The option values offered (for the failure message). */
+	options: string[];
+	mainDocument: boolean;
+}
+
+/**
+ * Chooses option `value` of row `name`'s dropdown with a `change` event in the
+ * select's own window (a native select popup cannot be driven by CDP input).
+ */
+export function selectOptionSnippet(name: string, value: string): string {
+	return action(`const row = __findRow(${lit(name)});
+	const select = row ? row.querySelector(".setting-item-control select") : null;
+	if (!select) return null;
+	const options = [...select.options].map((o) => o.value);
+	const main = select.ownerDocument === document;
+	if (options.indexOf(${lit(value)}) === -1) return { ok: false, options, mainDocument: main };
+	select.value = ${lit(value)};
+	select.dispatchEvent(new (__win(select).Event || Event)("change", { bubbles: true }));
+	return { ok: true, options, mainDocument: main };`);
+}
+
+/** The `+` of the list after intro row `introName` ("Add folder", "Add tag filter"), or null. */
+export function listAddPointSnippet(introName: string): string {
+	return action(`const intro = __findRow(${lit(introName)});
+	const located = intro ? __listGroup(intro) : null;
+	if (!located) return null;
+	return __point([...located.list.querySelectorAll("[aria-label]")].find((el) => /^Add /.test(el.getAttribute("aria-label") || "")), "add:" + located.via);`);
+}
+
+/** The part of a list entry to act on. */
+export type ListPart =
+	| { kind: "entry" }
+	/** The drag handle (ADR-11: markup unknown) — falls back to the entry itself. */
+	| { kind: "handle" }
+	/** An entry button by aria-label or text ("Delete", "Edit"). */
+	| { kind: "button"; label: string };
+
+/** Click point of a part of the list entry `entry` in the list after intro row `introName`, or null. */
+export function listEntryPointSnippet(introName: string, entry: string, part: ListPart): string {
+	return action(`const el = __listEntry(${lit(introName)}, ${lit(entry)});
+	if (!el) return null;
+	const part = ${lit(part)};
+	if (part.kind === "entry") return __point(el, "entry");
+	if (part.kind === "button") return __point(__button(el, part.label), "button");
+	const handle = [...el.querySelectorAll('.drag-handle, [class*="drag-handle"], [class*="drag"], [draggable="true"]')].find(__shown);
+	if (handle) return __point(handle, "handle:" + (__cls(handle).join(".") || "draggable"));
+	return __point(el, el.getAttribute("draggable") === "true" ? "entry:draggable" : "entry");`);
+}
+
+/**
+ * HTML5 drag fallback (ADR-11 drag mechanism): dispatches dragstart → dragenter →
+ * dragover → drop → dragend from entry `from` onto entry `to` in their own window.
+ * False when either entry is missing.
+ */
+export function html5DragSnippet(introName: string, from: string, to: string): string {
+	return action(`const src = __listEntry(${lit(introName)}, ${lit(from)});
+	const dst = __listEntry(${lit(introName)}, ${lit(to)});
+	if (!src || !dst) return false;
+	const win = __win(src);
+	const handle = [...src.querySelectorAll('.drag-handle, [class*="drag"], [draggable="true"]')].find(__shown) || src;
+	let data = null;
+	try { data = typeof win.DataTransfer === "function" ? new win.DataTransfer() : null; } catch (e) { data = null; }
+	const r = dst.getBoundingClientRect();
+	const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height * 0.75 };
+	const fire = (el, type) => {
+		const Ctor = typeof win.DragEvent === "function" ? win.DragEvent : win.Event || Event;
+		const ev = new Ctor(type, { bubbles: true, cancelable: true, dataTransfer: data, ...at });
+		if (!ev.dataTransfer && data) Object.defineProperty(ev, "dataTransfer", { value: data });
+		el.dispatchEvent(ev);
+	};
+	fire(handle, "dragstart");
+	fire(dst, "dragenter");
+	fire(dst, "dragover");
+	fire(dst, "drop");
+	fire(handle, "dragend");
+	return true;`);
+}
+
+/** A button of the topmost open dialog (titled `title` when given), by text or aria-label, or null. */
+export function modalButtonPointSnippet(label: string, title: string | null = null): string {
+	return action(`const dialogs = __dialogs(${lit(title)});
+	const top = dialogs[dialogs.length - 1];
+	return top ? __point(__button(top, ${lit(label)}), "modal-button") : null;`);
+}
+
+/** Focuses the topmost dialog's input (a prompt's search field) and selects its text, or null. */
+export function focusModalInputSnippet(title: string | null = null): string {
+	return action(`const dialogs = __dialogs(${lit(title)});
+	const top = dialogs[dialogs.length - 1];
+	return top ? __focusSelect(top.querySelector("input")) : null;`);
+}
+
+/**
+ * An item of the topmost suggest prompt (folder/instance pickers), else of the
+ * inline suggest popup: exact text first, then starts-with. Null when absent.
+ */
+export function pickerItemPointSnippet(text: string): string {
+	return action(`const wanted = ${lit(text)};
+	const pick = (items, via) => {
+		const hit = items.find((el) => __text(el) === wanted) || items.find((el) => __text(el).startsWith(wanted));
+		return hit ? __point(hit, via) : null;
+	};
+	const prompts = __dialogs(null).filter((m) => m.classList.contains("prompt"));
+	const prompt = prompts[prompts.length - 1];
+	if (prompt) {
+		const hit = pick([...prompt.querySelectorAll(".prompt-results .suggestion-item")].filter(__shown), "prompt");
+		if (hit) return hit;
+	}
+	const popups = __all(".suggestion-container").filter((c) => !c.closest(".modal-container") && __shown(c));
+	const popup = popups[popups.length - 1];
+	return popup ? pick([...popup.querySelectorAll(".suggestion-item")].filter(__shown), "suggestion-container") : null;`);
+}
+
+/** The settings sidebar entry labelled `name` (search results excluded), to switch tabs (007 1.5). */
+export function navItemPointSnippet(name: string): string {
+	return action(`const item = __all(".vertical-tab-nav-item").find((el) => !el.closest('[class*="search-result"]') && __text(el) === ${lit(name)});
+	return __point(item, "nav-item");`);
+}
+
+export interface SearchHitPoint {
+	point: ActionPoint | null;
+	/** Every hit seen ("<tab> › <text>") when none matched, else the chosen one. */
+	seen: string[];
+}
+
+/** Click point of the settings search hit for `name` (page.ts ranking: exact, starts-with, Hashi first). */
+export function searchHitPointSnippet(name: string): string {
+	return action(`${SEARCH_HITS}
+	const { hits, best } = __bestHit(${lit(name)});
+	if (!best) return { point: null, seen: hits.map((h) => h.tab + " › " + h.text) };
+	return { point: __point(best.item, "search-hit"), seen: [best.tab + " › " + best.text] };`);
+}
+
+/** Centre and rect of the `index`-th shown match of a CSS selector in any document (regions for shots), or null. */
+export function selectorPointSnippet(selector: string, index = 0): string {
+	return action(`return __point(__all(${lit(selector)}).filter(__shown)[${lit(index)}], "selector");`);
+}
+
+export interface ResetResult {
+	notices: number;
+	dialogs: number;
+	popups: number;
+}
+
+/**
+ * Between checks: removes every notice (a stale 007 7.8 notice must not satisfy
+ * the next check), clicks the close button of every open dialog except the
+ * settings, and removes inline suggest popups — in every reachable document.
+ */
+export function resetUiSnippet(): string {
+	return action(`const notices = __all(".notice");
+	notices.forEach((n) => n.remove());
+	const dialogs = __dialogs(null);
+	dialogs.forEach((m) => { const close = m.querySelector(".modal-close-button"); if (close) close.click(); else { const c = m.closest(".modal-container"); if (c) c.remove(); } });
+	const popups = __all(".suggestion-container").filter((c) => !c.closest(".modal-container"));
+	popups.forEach((p) => p.remove());
+	return { notices: notices.length, dialogs: dialogs.length, popups: popups.length };`);
+}
+
+// ── Target marks (find the settings window's CDP target) ──────────────
+
+/** Attribute on `<html>` that identifies a document across CDP targets. */
+export const TARGET_MARK = "data-hashi-target-mark";
+
+export interface MarkResult {
+	/** "main": the settings are in this target's document; "other": another window; "none": settings closed. */
+	where: "main" | "other" | "none";
+	title: string;
+}
+
+/** Marks the settings' document with `token` (removing older marks) and says where it is. */
+export function markSettingsDocumentSnippet(token: string): string {
+	return action(`__all("[" + ${lit(TARGET_MARK)} + "]").forEach((el) => el.removeAttribute(${lit(TARGET_MARK)}));
+	const found = __settings();
+	if (!found) return { where: "none", title: "" };
+	const doc = found.root.ownerDocument;
+	doc.documentElement.setAttribute(${lit(TARGET_MARK)}, ${lit(token)});
+	return { where: doc === document ? "main" : "other", title: doc.title || "" };`);
+}
+
+/** The mark of the document this snippet runs in (evaluated in each candidate target), or null. */
+export function readMarkSnippet(): string {
+	return `document.documentElement.getAttribute(${lit(TARGET_MARK)})`;
+}
+
+// ── Clipboard (007 7.6) ───────────────────────────────────────────────
+
+export interface ClipboardRead {
+	/** "electron": `require("electron").clipboard` (no focus needed); "navigator": `navigator.clipboard`; null: unavailable. */
+	via: "electron" | "navigator" | null;
+	text: string | null;
+	error?: string;
+}
+
+const CLIPBOARD = String.raw`
+	const __electronClipboard = () => {
+		try { const req = typeof window.require === "function" ? window.require : null; const c = req ? req("electron").clipboard : null; return c && typeof c.readText === "function" ? c : null; } catch (e) { return null; }
+	};
+`;
+
+/** Reads the system clipboard's text (async expression; CDP awaits it). */
+export function readClipboardSnippet(): string {
+	return `(async () => {${CLIPBOARD}
+		const ec = __electronClipboard();
+		if (ec) return { via: "electron", text: ec.readText() };
+		if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+			try { return { via: "navigator", text: await navigator.clipboard.readText() }; } catch (e) { return { via: null, text: null, error: String(e && e.message || e) }; }
+		}
+		return { via: null, text: null, error: "no clipboard API" };
+	})()`;
+}
+
+/** Writes `text` to the system clipboard; resolves the API used, or null. */
+export function writeClipboardSnippet(text: string): string {
+	return `(async () => {${CLIPBOARD}
+		const ec = __electronClipboard();
+		if (ec && typeof ec.writeText === "function") { ec.writeText(${lit(text)}); return "electron"; }
+		if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+			try { await navigator.clipboard.writeText(${lit(text)}); return "navigator"; } catch (e) { return null; }
+		}
+		return null;
+	})()`;
+}
