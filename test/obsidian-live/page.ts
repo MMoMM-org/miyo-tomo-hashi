@@ -29,9 +29,16 @@
  * `select.dropdown`, `svg.svg-icon.<icon id>`, `.status-bar`, the settings search
  * classes (`.setting-search-*`, from manabi's 1.15.0 probe) and the list editor
  * markup (empty state = list group text without entries, `+` = `[aria-label]`).
+ * The inline text-field suggest popup (`.suggestion-container .suggestion-item(.is-selected)`
+ * outside any modal) is a core-Obsidian assumption for the discovery run too.
  * Hashi's own classes: `.hashi-settings-header` (rows.ts), `.hashi-ide-bridge-token-row`
  * / `.hashi-ide-bridge-token` (rows.ts), `.hashi-status-bar` (友, StatusBarIcon.ts),
  * `.hashi-status-bar-bridge` (橋, statusBar.ts).
+ *
+ * By design this file also holds the action snippets (open/close settings,
+ * search query/activate) and the pageState diagnostic: they share the prelude
+ * (document reach, ADR-11 settings fallback) and are consumed by driver.ts
+ * (T2.2), which owns the CDP calls around them.
  */
 
 import { IN_PAGE_TAP } from "./consoleTap";
@@ -78,6 +85,23 @@ const PRELUDE = String.raw`
 	const __text = (el) => (el ? el.textContent || "" : "").replace(/\s+/g, " ").trim();
 	const __cls = (el) => String(el.getAttribute("class") || "").split(/\s+/).filter(Boolean);
 	const __shown = (el) => !!el && el.isConnected && !el.closest("[hidden]");
+	const __style = (el) => { const w = __win(el); try { return typeof w.getComputedStyle === "function" ? w.getComputedStyle(el) : null; } catch (e) { return null; } };
+	// Rendered text: skips [hidden] and display:none subtrees; text nodes joined by spaces.
+	const __visibleText = (root) => {
+		const parts = [];
+		const walk = (node) => {
+			for (const child of node.childNodes) {
+				if (child.nodeType === 3) { parts.push(child.nodeValue || ""); continue; }
+				if (child.nodeType !== 1 || child.hasAttribute("hidden")) continue;
+				const st = __style(child);
+				if ((st ? st.display : child.style && child.style.display) === "none") continue;
+				walk(child);
+			}
+		};
+		if (root) walk(root);
+		return parts.join(" ").replace(/\s+/g, " ").trim();
+	};
+	const __visible = (el) => __shown(el) && __visibleText(el) !== "" && (() => { for (let e = el; e && e.nodeType === 1; e = e.parentElement) { const st = __style(e); if ((st ? st.display : e.style && e.style.display) === "none") return false; } return true; })();
 	const __docs = () => ${DOCUMENTS};
 	const __all = (selector) => { const out = []; for (const d of __docs()) out.push(...d.querySelectorAll(selector)); return out; };
 	const __win = (el) => (el.ownerDocument && el.ownerDocument.defaultView) || window;
@@ -252,6 +276,13 @@ export interface HeaderState {
 	first: boolean;
 	/** Whether the plugin name shows as a visible row name or description elsewhere (007 1.2). */
 	nameRepeated: boolean;
+	/** Computed top/bottom border of the header row (007 1.3: no divider), null without computed style. */
+	border: { top: BorderSide; bottom: BorderSide } | null;
+}
+
+export interface BorderSide {
+	width: string;
+	style: string;
 }
 
 /** Hashi's brand header row in its tab, or null when the tab is not shown or has no header. */
@@ -265,6 +296,8 @@ export function headerSnippet(): string {
 	const first = content.querySelector(".setting-item") === h;
 	const name = ${lit(HASHI_TAB_NAME)};
 	const visibleTexts = [...content.querySelectorAll(".setting-item-name, .setting-item-description")].filter(__shown).map(__text);
+	const st = __style(h);
+	const side = (w, s) => ({ width: w || "0px", style: s || "none" });
 	return {
 		count: headers.length,
 		identity: __text(h.querySelector(".hashi-header-identity")),
@@ -272,6 +305,7 @@ export function headerSnippet(): string {
 		hankoAlt: img ? img.getAttribute("alt") : null,
 		first,
 		nameRepeated: visibleTexts.indexOf(name) !== -1,
+		border: st ? { top: side(st.borderTopWidth, st.borderTopStyle), bottom: side(st.borderBottomWidth, st.borderBottomStyle) } : null,
 	};`);
 }
 
@@ -303,6 +337,14 @@ export interface ListState {
 	addLabel: string | null;
 	/** How the list group was found: the `.setting-group` after the intro row's group, or the intro group itself. */
 	via: "next-group" | "same-group";
+	/**
+	 * How the entries were found (Obsidian core renders the list, markup unconfirmed):
+	 * `.setting-item` rows, the list's direct children (minus header, add and empty
+	 * elements), or "none".
+	 */
+	entriesVia: "setting-item" | "children" | "none";
+	/** Raw child count of the list's item container (group header excluded), for the discovery run. */
+	rawItems: number;
 }
 
 /**
@@ -319,15 +361,26 @@ export function listSnippet(introName: string): string {
 	const via = list ? "next-group" : "same-group";
 	if (!list) list = introGroup;
 	if (!list) return null;
-	const entries = [...list.querySelectorAll(".setting-item")].filter((r) => r !== intro && !__isHeading(r) && __shown(r.querySelector(".setting-item-name"))).map(__rowName);
+	const box = [...list.children].find((el) => el.classList.contains("setting-items")) || list;
+	const children = [...box.children].filter((el) => !el.classList.contains("setting-group-header"));
+	const isEmptyEl = (el) => __cls(el).some((c) => /empty/.test(c));
+	const isAdd = (el) => [el, ...el.querySelectorAll("[aria-label]")].some((x) => /^Add /.test(x.getAttribute("aria-label") || ""));
+	let entries = [...list.querySelectorAll(".setting-item")].filter((r) => r !== intro && !__isHeading(r) && __shown(r.querySelector(".setting-item-name"))).map(__rowName);
+	let entriesVia = entries.length > 0 ? "setting-item" : "none";
+	if (entries.length === 0) {
+		entries = children.filter((el) => __shown(el) && !isEmptyEl(el) && !isAdd(el) && !el.classList.contains("setting-item-heading"))
+			.map((el) => __text(el.querySelector(".setting-item-name")) || __visibleText(el)).filter((t) => t !== "");
+		if (entries.length > 0) entriesVia = "children";
+	}
 	let empty = null;
 	if (entries.length === 0) {
-		const copy = list.cloneNode(true);
+		const emptyEl = children.find(isEmptyEl);
+		const copy = (emptyEl || list).cloneNode(true);
 		copy.querySelectorAll("button, [aria-label], .setting-item-heading").forEach((el) => el.remove());
 		empty = __text(copy) || null;
 	}
 	const add = [...list.querySelectorAll("[aria-label]")].find((el) => /^Add /.test(el.getAttribute("aria-label") || ""));
-	return { entries, empty, addLabel: add ? add.getAttribute("aria-label") : null, via };`);
+	return { entries, empty, addLabel: add ? add.getAttribute("aria-label") : null, via, entriesVia, rawItems: children.length };`);
 }
 
 // ── Settings search ───────────────────────────────────────────────────
@@ -463,7 +516,10 @@ export interface ModalState {
 	kind: "modal" | "prompt";
 	/** `.modal-title`, else the first heading in the content (ConfirmModal uses an h3). */
 	title: string;
+	/** Rendered text of the content: `[hidden]` and display:none descendants (a stale hint) left out. */
 	text: string;
+	/** Visible inline hints/warnings (`.mod-warning` or a class containing "hint"; buttons excluded). */
+	hints: string[];
 	buttons: string[];
 	/** The first input's placeholder and value, null without one. */
 	input: { placeholder: string; value: string } | null;
@@ -478,12 +534,41 @@ export function modalsSnippet(): string {
 		return {
 			kind: prompt ? "prompt" : "modal",
 			title: __text(m.querySelector(".modal-title")) || __text(m.querySelector(".modal-content h1, .modal-content h2, .modal-content h3")),
-			text: __text(prompt ? m.querySelector(".prompt-results") : m.querySelector(".modal-content") || m),
+			text: __visibleText(prompt ? m.querySelector(".prompt-results") : m.querySelector(".modal-content") || m),
+			hints: [...m.querySelectorAll('.mod-warning, [class*="hint"]')].filter((el) => el.tagName !== "BUTTON" && __visible(el)).map(__visibleText),
 			buttons: [...m.querySelectorAll("button")].filter(__shown).map(__text),
 			input: input ? { placeholder: input.getAttribute("placeholder") || "", value: input.value } : null,
 			mainDocument: m.ownerDocument === document,
 		};
 	});`);
+}
+
+export interface SuggestionsState {
+	/** "suggestion-container": Obsidian's inline suggest popup; "generic": `[class*=suggestion]` leaves. */
+	via: "suggestion-container" | "generic";
+	items: string[];
+	/** The highlighted item (`.is-selected` / aria-selected), null when none. */
+	selected: string | null;
+	mainDocument: boolean;
+}
+
+/**
+ * The inline text-field suggest popup (folder pickers, 007 5.10–5.12) in any
+ * document — never a modal's or a suggest prompt's results, nor Hashi's own
+ * views — or null when no popup is open. The topmost (last) popup wins.
+ */
+export function suggestionsSnippet(): string {
+	return sync(`const outside = (el) => !el.closest(".modal-container, .prompt, [class*=hashi-]") && __shown(el);
+	const selectedOf = (el) => el.classList.contains("is-selected") || el.getAttribute("aria-selected") === "true";
+	const read = (via, items) => {
+		const sel = items.find(selectedOf);
+		return { via, items: items.map(__text), selected: sel ? __text(sel) : null, mainDocument: items[0].ownerDocument === document };
+	};
+	const popups = __all(".suggestion-container").filter((c) => outside(c) && c.querySelector(".suggestion-item"));
+	const popup = popups[popups.length - 1];
+	if (popup) return read("suggestion-container", [...popup.querySelectorAll(".suggestion-item")]);
+	const leaves = __all('[class*="suggestion"]').filter((el) => outside(el) && !el.querySelector('[class*="suggest"]') && __text(el) !== "" && el.parentElement && /suggest/.test(el.parentElement.getAttribute("class") || ""));
+	return leaves.length > 0 ? read("generic", leaves) : null;`);
 }
 
 // ── Theme, clean state, console tap ───────────────────────────────────

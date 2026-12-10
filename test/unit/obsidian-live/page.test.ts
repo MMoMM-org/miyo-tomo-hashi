@@ -34,6 +34,7 @@ import {
 	settingsOutlineSnippet,
 	settingsStateSnippet,
 	statusBarSnippet,
+	suggestionsSnippet,
 	themeProbeSnippet,
 	undoCleanStateSnippet,
 	type HeaderState,
@@ -46,6 +47,7 @@ import {
 	type SettingRow,
 	type SettingsState,
 	type StatusBarState,
+	type SuggestionsState,
 } from "../../obsidian-live/page";
 import { HASHI_ICON_SVG } from "../../../src/settings/hashiIcon";
 
@@ -63,7 +65,7 @@ interface FakeView {
 	close?: () => void;
 	eval?: (src: string) => unknown;
 	__hashiConsoleTap?: unknown;
-	getComputedStyle?: (el: Element) => { color: string };
+	getComputedStyle?: (el: Element) => CSSStyleDeclaration;
 }
 
 /** The document of another window (settings, popout); jsdom gives a created document no window. */
@@ -148,7 +150,7 @@ type Mode = "modal" | "window";
 
 /** Mounts the settings in the main document (modal) or in a document of their own (window); returns that document. */
 function mountSettings(mode: Mode, markup: string, appExtra: Record<string, unknown> = {}): Document {
-	const doc = mode === "modal" ? document : otherDocument("Settings");
+	const doc = mode === "modal" ? document : otherDocument("Settings", { closed: false, getComputedStyle: (el) => window.getComputedStyle(el) });
 	const holder = doc.createElement("div");
 	holder.innerHTML = markup;
 	doc.body.append(holder);
@@ -332,7 +334,16 @@ describe.each(MODES)("header, outline and lists (%s)", (mode) => {
 			hankoAlt: "MiYo Tomo Hashi hanko",
 			first: true,
 			nameRepeated: false,
+			border: { top: { width: "0px", style: "none" }, bottom: { width: "0px", style: "none" } },
 		});
+	});
+
+	it("reads the header row's top and bottom border so a check can assert the divider (007 1.3)", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		const header = doc.querySelector<HTMLElement>(".hashi-settings-header");
+		header?.style.setProperty("border-top", "1px solid red");
+		header?.style.setProperty("border-bottom", "2px dashed red");
+		expect(run<HeaderState>(headerSnippet()).border).toEqual({ top: { width: "1px", style: "solid" }, bottom: { width: "2px", style: "dashed" } });
 	});
 
 	it("notices a second header and a repeated plugin name", () => {
@@ -352,8 +363,16 @@ describe.each(MODES)("header, outline and lists (%s)", (mode) => {
 
 	it("reads an empty list's state and add label, and a list's entries", () => {
 		mountSettings(mode, settingsShell(hashiTab({ tags: ["a/", "b/"] })));
-		expect(run<ListState>(listSnippet("Location folders"))).toEqual({ entries: [], empty: "All folders are offered.", addLabel: "Add folder", via: "next-group" });
-		expect(run<ListState>(listSnippet("Tag filters"))).toEqual({ entries: ["a/", "b/"], empty: null, addLabel: "Add tag filter", via: "next-group" });
+		expect(run<ListState>(listSnippet("Location folders"))).toEqual({ entries: [], empty: "All folders are offered.", addLabel: "Add folder", via: "next-group", entriesVia: "none", rawItems: 1 });
+		expect(run<ListState>(listSnippet("Tag filters"))).toEqual({ entries: ["a/", "b/"], empty: null, addLabel: "Add tag filter", via: "next-group", entriesVia: "setting-item", rawItems: 2 });
+	});
+
+	it("falls back to the list's direct children when entries are not .setting-item rows", () => {
+		const entry = (t: string) => `<div class="mobile-option-setting-item"><span class="mobile-option-setting-item-name">${t}</span><div class="clickable-icon" aria-label="Delete"></div></div>`;
+		const unknownList = `<div class="setting-group mod-list"><div class="setting-group-header"><div class="clickable-icon" aria-label="Add tag filter"></div></div><div class="setting-items">${entry("a/")}${entry("b/")}</div></div>`;
+		const tab = hashiTab().replace(/<div class="setting-group mod-list"><div class="setting-group-header"><div class="clickable-icon" aria-label="Add tag filter">[\s\S]*$/, unknownList);
+		mountSettings(mode, settingsShell(tab));
+		expect(run<ListState>(listSnippet("Tag filters"))).toEqual({ entries: ["a/", "b/"], empty: null, addLabel: "Add tag filter", via: "next-group", entriesVia: "children", rawItems: 2 });
 	});
 
 	it("returns null / [] when the tab is not shown", () => {
@@ -455,13 +474,55 @@ describe.each(MODES)("modalsSnippet (%s)", (mode) => {
 		expect(Object.keys(byTitle).sort()).toEqual(["Add tag filter", "Regenerate token?"]);
 		expect(byTitle["Add tag filter"]).toMatchObject({ kind: "modal", buttons: ["Add", "Cancel"], input: { placeholder: "topic/", value: "" }, mainDocument: mode === "modal" });
 		expect(byTitle["Add tag filter"]?.text).toContain("Enter a value.");
-		expect(byTitle["Regenerate token?"]).toMatchObject({ buttons: ["Cancel", "Regenerate"], input: null, mainDocument: true });
+		expect(byTitle["Add tag filter"]?.hints).toEqual(["Enter a value."]);
+		expect(byTitle["Regenerate token?"]).toMatchObject({ buttons: ["Cancel", "Regenerate"], input: null, hints: [], mainDocument: true });
+	});
+
+	it("leaves a hidden hint's stale text out of text and hints (TextPromptModal, 9.13/9.15)", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		const holder = doc.createElement("div");
+		holder.innerHTML = `<div class="modal-container"><div class="modal"><div class="modal-title">Add tag filter</div><div class="modal-content"><input class="hashi-text-prompt-input" type="text" placeholder="topic/"><p class="hashi-text-prompt-hint mod-warning" hidden>Already in the list.</p><p class="other" style="display: none">Display none.</p><div class="hashi-text-prompt-buttons"><button class="mod-cta">Add</button><button>Cancel</button></div></div></div></div>`;
+		doc.body.append(holder);
+		const [m] = run<ModalState[]>(modalsSnippet());
+		expect(m?.text).not.toContain("Already in the list.");
+		expect(m?.text).not.toContain("Display none.");
+		expect(m?.text).toBe("Add Cancel");
+		expect(m?.hints).toEqual([]);
+		doc.querySelector<HTMLElement>(".hashi-text-prompt-hint")?.removeAttribute("hidden");
+		expect(run<ModalState[]>(modalsSnippet())[0]?.hints).toEqual(["Already in the list."]);
 	});
 
 	it("reports a suggest prompt as a prompt", () => {
 		mountSettings(mode, settingsShell(hashiTab()));
 		document.body.insertAdjacentHTML("beforeend", `<div class="modal-container"><div class="prompt"><input class="prompt-input" placeholder="Type a folder"><div class="prompt-results"><div class="suggestion-item">Notes</div></div></div></div>`);
-		expect(run<ModalState[]>(modalsSnippet())).toEqual([{ kind: "prompt", title: "", text: "Notes", buttons: [], input: { placeholder: "Type a folder", value: "" }, mainDocument: true }]);
+		expect(run<ModalState[]>(modalsSnippet())).toEqual([{ kind: "prompt", title: "", text: "Notes", hints: [], buttons: [], input: { placeholder: "Type a folder", value: "" }, mainDocument: true }]);
+	});
+});
+
+describe.each(MODES)("suggestionsSnippet (%s, 007 5.10–5.12)", (mode) => {
+	/** Obsidian's inline text-field suggest popup (AbstractInputSuggest), appended to the settings' body. */
+	const popup = (items: string[], selected: number) =>
+		`<div class="suggestion-container"><div class="suggestion">${items.map((t, i) => `<div class="suggestion-item${i === selected ? " is-selected" : ""}">${esc(t)}</div>`).join("")}</div></div>`;
+
+	it("reads the popup's items and the selected one", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		doc.body.insertAdjacentHTML("beforeend", popup(["Inbox", "Notes/Daily"], 1));
+		const s = run<SuggestionsState>(suggestionsSnippet());
+		expect(s).toEqual({ via: "suggestion-container", items: ["Inbox", "Notes/Daily"], selected: "Notes/Daily", mainDocument: mode === "modal" });
+		expect(roundTrip(s)).toEqual(s);
+	});
+
+	it("returns null without a popup, and ignores a suggest modal's items", () => {
+		mountSettings(mode, settingsShell(hashiTab()));
+		expect(run(suggestionsSnippet())).toBeNull();
+		document.body.insertAdjacentHTML("beforeend", `<div class="modal-container"><div class="prompt"><div class="prompt-results suggestion-container"><div class="suggestion-item is-selected">Notes</div></div></div></div>`);
+		expect(run(suggestionsSnippet())).toBeNull();
+	});
+
+	it("falls back to generic suggestion leaves outside any modal", () => {
+		const doc = mountSettings(mode, settingsShell(hashiTab()));
+		doc.body.insertAdjacentHTML("beforeend", `<div class="input-suggest"><div class="input-suggestion is-selected">Inbox</div><div class="input-suggestion">Archive</div></div>`);
+		expect(run<SuggestionsState>(suggestionsSnippet())).toEqual({ via: "generic", items: ["Inbox", "Archive"], selected: "Inbox", mainDocument: mode === "modal" });
 	});
 });
 
@@ -529,6 +590,7 @@ describe("tolerance and serialisability", () => {
 		["navItem", navItemSnippet()],
 		["statusBar", statusBarSnippet()],
 		["modals", modalsSnippet()],
+		["suggestions", suggestionsSnippet()],
 		["theme", themeProbeSnippet()],
 		["pageState", pageStateSnippet()],
 	];
