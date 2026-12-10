@@ -5,10 +5,10 @@
 | Field | Value |
 |-------|-------|
 | **Created** | 2026-12-09 |
-| **Current Phase** | PLAN |
+| **Current Phase** | Ready |
 | **Decomposition tier** | Incremental |
 | **Model tier** | hard |
-| **Last Updated** | 2026-12-09 |
+| **Last Updated** | 2026-12-10 |
 
 ## Documents
 
@@ -40,6 +40,9 @@
 | 2026-12-09 | Model tier: hard (classifier: frontier; owner override) | Classifier signals novel_pattern=true (cross-window console capture, per-row summary), high_risks=2; owner chose hard — the harness ports a working manabi reference, same Opus-implementer pattern as spec 007 |
 | 2026-12-09 | Plan written: 5 phases | P1 foundation (container-testable), P2 launch/driving, P3 007 suites (89 rows over 8 files + coverage gate), P4 docs shots/version pin/open, P5 guide + owner host run |
 | 2026-12-09 | Plan validated (2 reviewers: 3 FAIL, 15 WARN — all applied) | 橋 strip = executor indicator (idle/running/error), not the IDE bridge; pure modules launchArgs/docShotsPlan/openArgs so unit tests never import the harness; node-env docblock + window shim for WsServer; bridge stand-in via raw node:net upgrade; phase 2 reordered (page → driver → harness); phase 3 suites sequential (shared driver/page helpers); ignored-asar detection moved to the version gate; SDD gotchas extended |
+| 2026-12-10 | Implementation started (/implement 008 → implement-incremental) | Plan validated; recorded tier Incremental matches plan/README.md; model tier hard (opus implementers) |
+| 2026-12-10 | Model escalation: T1.6 opus → opus@max | Trigger: second review FAIL (code quality: concurrent-attach path untested) |
+| 2026-12-10 | Phase 1 complete (T1.1–T1.7) | Suite gate 2895 → 3109 tests, 0 failures; drift check: no Missing; accepted interface changes folded into SDD (buildVault sync + createTempVault/writeProfile, ConsoleTap collect/detach, bannerReporter + HASHI_OBSIDIAN_RUN_STAMP, freePort probe, wait.until, CON-4 hash-only read of test/Hashi data.json, F4 AC2 per live run, ADR-7 warn = evidence only); Phase 2 integration contracts added to phase-2 Key Decisions |
 
 ## Context
 

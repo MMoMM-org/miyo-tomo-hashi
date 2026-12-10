@@ -77,7 +77,7 @@ version: "1.0"
 - **CON-1 Host only.** The harness launches the Obsidian installed on the owner's macOS host; the development container and CI have no Obsidian → every live check skips there (exit 0). Never a CI gate.
 - **CON-2 Name collision.** `test/live/`, `vitest.live.config.ts`, `npm run test:live` belong to the Docker suite (CI job `live-test.yml`) and must not be touched or reused.
 - **CON-3 Toolchain.** vitest 4.1.12 (no `poolOptions`/`singleFork`), TypeScript strict + `noUncheckedIndexedAccess`; `tsconfig` includes `test/**` (harness code is type-checked by `npm run build`); `scripts/` is not in tsconfig; ESLint lints `src/` only. No new dependencies (jiti 2.7.0 already pinned). Node 24 (global `WebSocket`, `fetch`).
-- **CON-4 Data safety (MiYo Constitution L1).** Never read, seed from or write to `test/Hashi/` (real notes) or the owner's real Obsidian profile/vaults; demo content is invented; `HASHI_DEPLOY_*` builds are never used by the harness.
+- **CON-4 Data safety (MiYo Constitution L1).** Never seed from or write to `test/Hashi/` (real notes) or the owner's real Obsidian profile/vaults, and never read their notes — the isolation check only hashes the owner's `obsidian.json` and Hashi `data.json` files (incl. `test/Hashi/.obsidian/plugins/miyo-tomo-hashi/data.json`); demo content is invented; `HASHI_DEPLOY_*` builds are never used by the harness.
 - **CON-5 Licence.** Obsidian binaries are never committed (asar cache gitignored). Ported manabi code is MIT (same owner) — keep a source header per ported file and an entry in `THIRD_PARTY_NOTICES.md`.
 - **CON-6 Coexistence.** The owner's own Obsidian with Hashi (bridge possibly on 23027) keeps running.
 
@@ -264,7 +264,7 @@ graph LR
 | Component | Responsibility (single) | Origin |
 |---|---|---|
 | `config` / `version` | Resolve env (`OBSIDIAN_BIN`, `OBSIDIAN_ASAR`, `OBSIDIAN_EXPECT_VERSION`, `HASHI_OBSIDIAN_*`), availability, version gate vs `minAppVersion` | adapt / keep |
-| `vault` | Create temp vault from a file map (plugin build copied, `community-plugins.json`, seeded `data.json`), temp profile (`obsidian.json` with `updateDisabled`), between-launch file edits | adapt |
+| `vault` | Create temp vault from a file map (`createTempVault`: plugin build copied, `community-plugins.json`, seeded `data.json`), temp profile (`writeProfile`: `obsidian.json` with `updateDisabled`, optional asar copy), between-launch file edits | adapt |
 | `harness` | Launch Obsidian (temp profile, `--remote-debugging-port/-address`), enable plugin without prompt, readiness + version gate, `restart(mutate)`, close + cleanup | adapt |
 | `cdp` | CDP transport: send/evaluate, input, screenshot, target discovery, **event bus** | adapt (+event bus) |
 | `emergency` / `cleanups` | Kill + delete on SIGINT/crash; per-scenario cleanup stack | keep |
@@ -281,7 +281,8 @@ graph LR
 | `docsVault` | Invented demo vault file map (notes, instruction set, gate hook) | new |
 | `docShots` / `docScenes` | Docs screenshot runner (`--only`, atomic write, report) and the 12 Hashi scenes | adapt / replace |
 | `openSession` | Open-for-inspection session (`--empty`, `--docs`, `--keep`) | adapt |
-| `globalSetup` | Print skip reason or output folder from the main process | port (story-forge) |
+| `globalSetup` | Print skip reason or output folder once from the main process; fix `HASHI_OBSIDIAN_RUN_STAMP` so all workers share one output folder | port (story-forge) |
+| `bannerReporter` | Reporter `onInit` that prints the same banner when vitest finds no test files (globalSetup is skipped then) | new |
 | live suites | 8 suite files covering the 89 automatable 007 rows + `selftest.test.ts` (self-test/discovery) | new |
 
 Responsibility matrix (PRD → component): F1 isolation → `harness`+`vault`+`isolation` (Docker-free load via `fixtures`); F2 skip → `config`+`globalSetup`+vitest config; F3 checks → live suites (+`rows`, `standins`, `consoleTap`); F4 evidence → `evidence`+`runLog`; F5 review shots → `capture`/`theme`/`png` used by suites behind `HASHI_OBSIDIAN_REVIEW_SHOTS`; F6 docs shots → `docShots`/`docScenes`/`docsVault`; F7 coexistence → `standins` free-port + `fixtures` (no fixed 23027) + 6.2 read-only check; F8 docs → `docs/live-testing.md` + checklist column; F9 version pin → `scripts/fetch-obsidian-asar.mjs` + `version`; F10 open → `openSession`.
@@ -304,7 +305,7 @@ Responsibility matrix (PRD → component): F1 isolation → `harness`+`vault`+`i
 │   │   ├── types.ts config.ts version.ts harness.ts launchArgs.ts vault.ts cdp.ts emergency.ts cleanups.ts wait.ts
 │   │   ├── page.ts driver.ts capture.ts theme.ts png.ts window.ts
 │   │   ├── consoleTap.ts evidence.ts rows.ts runLog.ts isolation.ts standins.ts
-│   │   ├── fixtures.ts docsVault.ts docShots.ts docShotsPlan.ts docScenes.ts openSession.ts openArgs.ts globalSetup.ts
+│   │   ├── fixtures.ts docsVault.ts docShots.ts docShotsPlan.ts docScenes.ts openSession.ts openArgs.ts globalSetup.ts bannerReporter.ts
 │   │   │   # launchArgs / docShotsPlan / openArgs = pure parts, unit-testable without importing harness.ts
 │   │   ├── selftest.test.ts                  # F1 ACs + discovery probe
 │   │   ├── settings-layout.test.ts           # 007 1.1–1.5, 2.1–2.3, 3.1–3.6, 10.1
@@ -317,9 +318,9 @@ Responsibility matrix (PRD → component): F1 isolation → `harness`+`vault`+`i
 │   │   ├── settings-lists.test.ts            # 007 9.1–9.18, 9.20
 │   │   └── output/                           # gitignored: <stamp>/run.log, summary.md, failures/, review/, docs-shots/
 │   └── unit/obsidian-live/                   # NEW — unit tests of pure parts (run in npm test)
-│       ├── config/version/launchArgs/emergency/cdp/wait/vault/fixtures/rows/runLog/standins/consoleTap/evidence/isolation/theme/png/cleanups/docShotsPlan/openArgs/docsVault/fetchAsar tests
+│       ├── config/version/vitest-exclude/launchArgs/emergency/cdp/wait/vault/fixtures/rows/runLog/standins/consoleTap/evidence/isolation/theme/png/cleanups/docShotsPlan/openArgs/docsVault/fetchAsar tests
 │       │   # `// @vitest-environment node` docblock (vitest.config.ts defaults to jsdom); standins.test.ts adds a local window→globalThis shim for WsServer timers
-│       ├── page.test.ts                       # jsdom
+│       ├── page.test.ts, consoleTap.inpage.test.ts   # jsdom (in-page snippets)
 │       └── row-coverage.test.ts               # static: every automatable 007 row has a check
 ├── assets/*.png                      # REGENERATED by docs:screenshots (12 images)
 └── docs/
@@ -366,14 +367,21 @@ interface LiveConfig {
   reviewShots: boolean;        // HASHI_OBSIDIAN_REVIEW_SHOTS=1
   keep: boolean;               // HASHI_OBSIDIAN_KEEP=1
   window: { width: number; height: number };   // HASHI_OBSIDIAN_WINDOW (default 1280x900)
-  outputDir: string;           // test/obsidian-live/output/<stamp>
+  outputDir: string;           // test/obsidian-live/output/<stamp>; stamp from HASHI_OBSIDIAN_RUN_STAMP (internal, set once per run) or now
 }
 
 // fixtures.ts
 type SeedPreset = "fresh" | "standard" | "upgrade";
 function hashiData(preset: SeedPreset, ports: { bridge: number }, overrides?: Partial<PluginSettings>): PluginSettings | null;  // null = no data.json
 type VaultFiles = Record<string /*vault-relative path*/, string | Uint8Array>;
-function buildVault(preset: SeedPreset, extra?: VaultFiles): Promise<VaultFiles>;
+function buildVault(preset: SeedPreset, ports: { bridge: number }, extra?: VaultFiles, overrides?: Partial<PluginSettings>): VaultFiles;   // pure file map: invented notes + data.json + extra
+
+// vault.ts
+function createTempVault(files: VaultFiles, opts: { pluginDir: string; tmpRoot?: string }): Promise<string>;  // copies build/{main.js,manifest.json,styles.css}, community-plugins.json; aborts "run npm run build first"
+function writeProfile(profileDir: string, opts: { vaultPath: string; vaultId: string; now?: number; asarPath?: string | null }): Promise<void>;  // obsidian.json updateDisabled + vault open:true; copies OBSIDIAN_ASAR
+
+// wait.ts
+function until<T>(probe: () => T | Falsy | Promise<T | Falsy>, opts: { timeoutMs: number; intervalMs?: number; what: string }): Promise<T>;  // throws "Timed out after … waiting for <what>"
 
 // harness.ts
 interface LiveSession {
@@ -398,13 +406,14 @@ type RowResult = "pass" | "fail" | "skip" | "missing";
 function aggregate(results: { rows: string[]; state: "pass"|"fail"|"skip"; reason?: string }[], reg: RowRegistry): Map<string, { result: RowResult; reasons: string[] }>;
 
 // standins.ts
-function freePort(exclude?: number[]): Promise<number>;          // ≥1024, never 23026/23027
+function freePort(exclude?: readonly number[], probe?: () => Promise<number>): Promise<number>;  // ≥1024, never 23026/23027; probe injectable for tests
 function holdPort(port: number): Promise<{ release(): Promise<void> }>;
-function bridgeClient(port: number, token: string): Promise<{ connected: boolean; close(): Promise<void> }>;  // answers PING
+function bridgeClient(port: number, token: string): Promise<{ connected: boolean; pingsAnswered: number; close(): Promise<void> }>;  // answers PING; resolves connected:false instead of rejecting
 
 // consoleTap.ts
 interface ConsoleEntry { window: string; kind: "error" | "warn" | "exception" | "log-error"; text: string; at: number }
-interface ConsoleTap { mark(): number; since(mark: number): ConsoleEntry[]; attach(target: CdpClient, label: string): Promise<void> }
+interface ConsoleTap { mark(): number; since(mark: number): ConsoleEntry[]; attach(target: CdpClient, label: string): Promise<void>;
+  detach(target: CdpClient): void; collect(): Promise<void> /* drain in-page buffers; await before since() */ }
 
 // docScenes.ts
 interface DocShot { name: string /* assets/<name>.png */; scene: (s: LiveSession) => Promise<Region>; hideStatusBar?: boolean; frozenClock?: string /* ISO */ }
@@ -491,7 +500,7 @@ it("every automatable 007 row has a live check and no manual row is claimed", ()
 
 #### Primary Flow: `npm run test:obsidian`
 
-1. vitest loads `vitest.obsidian.config.ts`; `globalSetup` prints the output folder (or the skip reason and returns).
+1. vitest loads `vitest.obsidian.config.ts`; `globalSetup` (or `bannerReporter.onInit` when no test files are found) prints the output folder or the skip reason once, and fixes `HASHI_OBSIDIAN_RUN_STAMP` for the workers.
 2. `isolation` fingerprints the owner's real Obsidian config and real Hashi data (if present).
 3. For each test file (sequential, one fork): `launch` builds the temp vault from the seed, writes the temp profile, spawns Obsidian with remote debugging on a free port, enables the plugin, waits for readiness, checks the version gate, attaches `consoleTap` to every window.
 4. Each check marks the console, performs actions via `driver`, asserts; on failure `evidence` captures; `afterEach` fails the check on new unexpected console errors, then closes settings/modals.
@@ -540,7 +549,7 @@ sequenceDiagram
 
 **Free-port policy (F7):** `freePort` listens on port 0 on 127.0.0.1, reads the assigned port, closes, rejects 23026/23027/<1024, retries up to 5 times. Seeds use it for `ideBridgePort`. Only 7.1/7.2 (default port) use 23027 and first probe it with `holdPort`-style listen; busy → skip.
 
-**Console attribution:** `mark()` before each check, `since(mark)` after; entries from any attached window count. New page targets (settings window) are discovered by polling `/json/list` after each settings open and attached once.
+**Console attribution:** `mark()` before each check; after it `await collect()` (merges in-page-only entries, de-duplicated against the CDP stream), then `since(mark)`; entries from any attached window count; `detach` only closed windows. New page targets (settings window) are discovered by polling `/json/list` after each settings open and attached once.
 
 ## Deployment View
 
@@ -627,7 +636,7 @@ n/a.
   - User confirmed: 2026-12-09
 
 - [x] **ADR-7 Console-error capture and failure evidence (new beyond manabi)**
-  - Choice: CDP event bus (`Runtime.consoleAPICalled`, `Runtime.exceptionThrown`, `Log.entryAdded`) on every window target + in-page tap (`console.error`, `error`, `unhandledrejection` in every document); per-check mark/since; unexpected entries fail the check (allowlist recorded from the first host run); `onTestFailed` → `evidence` (main + settings window screenshots, console slice, state JSON) before `afterEach` cleanup.
+  - Choice: CDP event bus (`Runtime.consoleAPICalled`, `Runtime.exceptionThrown`, `Log.entryAdded`) on every window target + in-page tap (`console.error`, `error`, `unhandledrejection` in every document); per-check mark/since; unexpected `error`/`exception`/`log-error` entries fail the check (`warn` is recorded for evidence only) (allowlist recorded from the first host run); `onTestFailed` → `evidence` (main + settings window screenshots, console slice, state JSON) before `afterEach` cleanup.
   - Rationale: F3 AC4, F4; settings may live in a separate window.
   - User confirmed: 2026-12-09
 
@@ -681,7 +690,7 @@ n/a.
 
 **Evidence (F4)**
 - [ ] WHEN a check fails, THE SYSTEM SHALL save main- and settings-window screenshots and the console slice under `output/<stamp>/failures/<row>-<slug>/` (F4 AC1)
-- [ ] THE SYSTEM SHALL write `run.log` per run into the gitignored output folder (F4 AC2)
+- [ ] THE SYSTEM SHALL write `run.log` per live run into the gitignored output folder — none when every check skips because Obsidian is unavailable (F4 AC2)
 
 **Review shots (F5)**
 - [ ] WHILE review shots are enabled, THE SYSTEM SHALL save the listed review screenshots named after their rows (F5 AC1); verify each theme by brightness with up to 3 retakes (F5 AC2); and take none when disabled (F5 AC3)

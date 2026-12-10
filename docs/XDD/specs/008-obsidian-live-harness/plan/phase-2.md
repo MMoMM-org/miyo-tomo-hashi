@@ -25,6 +25,7 @@ phase: 2
 - ADR-7 consoleTap attaches to the main target and to any new page target (settings window) discovered via `/json/list` after each settings open; an `afterEach` hook fails the check on new unexpected console entries; `onTestFailed` captures evidence before that cleanup.
 - ADR-11 helpers carry fallbacks for host unknowns (settings window mode, search classes, control commit event, drag mechanism, inline-error element, executor time source); `selftest` logs which path was taken.
 - Live code runs only on the host; in the container it is type-checked by `npm run build` and its pure parts are unit-tested (node docblock; jsdom for snippet tests). Unit tests never import `harness.ts`.
+- Phase 1 integration contracts (from the Phase 1 drift check): the harness prints `obsidianVersionLine(appVersion)` (runLog.ts) after launch so `summary.md` names the version; each check does `console.mark()` → … → `await console.collect()` → `since(mark)`; `afterEach` fails only on `error`/`exception`/`log-error` (`warn` is evidence only); `detach` only closed windows; evidence uses `failureDirName` via `writeEvidence` (returns the folder it wrote); the isolation fingerprint compares sha256+size+mtime — if the owner's running Obsidian rewrites its own `obsidian.json` during a run (mtime-only change), switch those files to content-only comparison at the discovery run (T5.2) rather than failing.
 
 **Dependencies**:
 - Phase 1 complete (config, types, vault, fixtures, cdp, emergency, cleanups, wait, consoleTap, evidence, isolation).
