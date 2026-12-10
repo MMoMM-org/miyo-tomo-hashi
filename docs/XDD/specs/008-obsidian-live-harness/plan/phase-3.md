@@ -1,6 +1,6 @@
 ---
 title: "Phase 3: Spec 007 live suites"
-status: pending
+status: in_progress
 version: "1.0"
 phase: 3
 ---
@@ -36,7 +36,7 @@ phase: 3
 
 Turns the 89 automatable rows of spec 007's checklist into live checks with a static coverage gate.
 
-- [ ] **T3.1 Layout, header, icon and manifest checks** `[activity: testing]`
+- [x] **T3.1 Layout, header, icon and manifest checks** `[activity: testing]`
 
   1. Prime: checklist rows 1.1–1.5, 2.1–2.3, 3.1–3.6, 10.1 `[ref: SDD/Directory Map — settings-layout.test.ts]`
   2. Test: `test/obsidian-live/settings-layout.test.ts` — one check per row (shared checks allowed when titles list all their rows); review shots for header, icon light/dark, the four groups
