@@ -153,10 +153,11 @@ If the MOC already existed before the run, the `link_to_moc` proceeds normally r
 
 ## Status bar 橋
 
-> Screenshot — status-bar 橋 icon in three states (idle / running / error). Composite or individual screenshots both fine.
 <p align="center">
   <img src="../assets/status-bar-bridge.png" alt="Status bar 橋 icon — gray (idle), green (running), red (error window)" width="480" />
 </p>
+
+*The 橋 icon in its three states — idle, running and error. All three are real executor states captured during demo runs and composed into one strip (`npm run docs:screenshots`, see [Live testing](live-testing.md)).*
 
 The 橋 (bridge) glyph carries the executor's state in the status bar:
 

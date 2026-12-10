@@ -105,6 +105,7 @@ Cut down on the busywork — with the peace of mind that Hashi does only what yo
 | [Hooks](docs/hooks.md) | Power users | `.cjs` hook authoring, policy, disclosure modal — branch C |
 | [Run Log](docs/run-log.md) | Vault owners | Log format, retention, hook output — branch C |
 | [Development](docs/development.md) | Contributors | Build, test, lint, architecture, test vault |
+| [Live testing](docs/live-testing.md) | Contributors | Live Obsidian checks, docs screenshots, temporary instances (macOS host) |
 | [Dependency Security](docs/dependency-security.md) | Contributors / reviewers | Supply-chain advisories, bundle-level reachability, `overrides` rationale |
 
 ## Quick Start

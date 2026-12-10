@@ -46,6 +46,8 @@ automated vault updates in one place.
 - [Hooks](hooks.md)
 - [Commands reference](commands-reference.md)
 - [Troubleshooting](troubleshooting.md)
+- [Development](development.md) — contributors
+- [Live testing](live-testing.md) — contributors: checks and screenshots in a real Obsidian
 
 ## Quick links
 

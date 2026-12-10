@@ -11,3 +11,10 @@
 
 <!-- 2026-07-26 -->
 - **Post-hoc RED check when a test is added after its production fix already landed:** `git stash push -- <prod-file>` (leaves the new test in place, reverts only the production file to HEAD), then `npx vitest run <test-file> -t "<substring-of-the-new-test's-name>"` to confirm it fails against the old behavior, then `git stash pop` to restore. Cheap way to prove RED-then-GREEN ordering without a throwaway branch or a manual revert/reapply. The `-t` filter matches a substring of the full `describe > it` name, not any arbitrary phrase — a filter string that isn't a literal substring silently matches zero tests and reports "skipped", which looks like a pass at a glance.
+
+<!-- 2026-12-10 -->
+- **Live Obsidian harness (spec 008) — guide: `docs/live-testing.md`.** Commands: `npm run test:obsidian` (spec 007 settings checks), `npm run docs:screenshots [-- --only a,b]` (12 images → `assets/`), `npm run obsidian:open [-- --empty|--docs|--keep]`, `node scripts/fetch-obsidian-asar.mjs <x.y.z|latest>` (→ `OBSIDIAN_ASAR`, cached in `.obsidian-cache/`). Output: `test/obsidian-live/output/<YYYYMMDD-HHMMSS>/` (`run.log`, `summary.md`, `failures/<row>-<slug>/`, `review/`, `docs-shots/`), gitignored.
+  - **Container/CI:** no Obsidian → every live check skips with the reason, exit 0; never part of `npm test`, never a CI gate. In this container only the harness unit tests (`test/unit/obsidian-live/`, incl. the row-coverage gate) and `tsc` (`npm run build`, the static gate — lint covers `src/` only) can run.
+  - **Build:** plain `npm run build` before a live run, never `HASHI_DEPLOY_VAULT=1` (that also deploys into the owner's QA vault `test/Hashi/`).
+  - **Discovery results (ADR-11, first host run, T5.2):** _pending — record settings window separate or not, settings-search classes, control commit event, list drag mechanism, inline-error element, executor time source, notice/suggest/list-entry/clipboard paths from the `run.log` discovery block._
+  - **Console allowlist (`OBSIDIAN_CORE_NOISE` in `consoleTap.ts`):** _pending — empty until the first host run records Obsidian-core noise._

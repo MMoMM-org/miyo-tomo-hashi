@@ -24,7 +24,7 @@ they all appear under that prefix.
 - **No default hotkeys.** None of these commands ship a bound hotkey. Assign your own
   under **Settings → Hotkeys** (search for *MiYo Tomo Hashi*).
 - **Not everything is a palette command.** Some actions are reached elsewhere: the
-  status bar 友 popover ([Open chat](chat.md#status-bar-)), and the right-click file
+  status bar 友 popover ([Open chat](chat.md#status-bar-友)), and the right-click file
   menu entries *"Open Tomo chat with @file reference"* ([Session View](session-view.md#file-menu-file-injection))
   and *"Execute instructions…"* ([instruction executor](instruction-executor.md#triggering-a-run)).
   Those are context-menu items, not command-palette commands, so they don't appear in
