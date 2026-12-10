@@ -84,7 +84,7 @@ Turns the 89 automatable rows of spec 007's checklist into live checks with a st
   4. Validate: build; lint
   5. Success: rows covered `[ref: PRD/F3 AC1]`; review shot `[ref: PRD/F5 AC1]`
 
-- [ ] **T3.7 Row-coverage gate and "Automated by" column** `[activity: testing]`
+- [x] **T3.7 Row-coverage gate and "Automated by" column** `[activity: testing]`
 
   1. Prime: `[ref: SDD/Test Examples as Interface Documentation]`, `[ref: SDD/ADR-6]`
   2. Test: `test/unit/obsidian-live/row-coverage.test.ts` (in `npm test`) — no automatable row uncovered, no manual row claimed, no unknown row id; a test helper checks the checklist's "Automated by" column agrees with the titles
