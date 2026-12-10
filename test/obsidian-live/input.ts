@@ -14,6 +14,7 @@
  * so all of it runs against a fake in the unit tests.
  */
 import type { CdpClient } from "./types";
+import { sleep } from "./wait";
 
 export interface Point {
 	x: number;
@@ -73,8 +74,6 @@ export async function pressKey(cdp: CdpClient, key: Key): Promise<void> {
 export async function insertText(cdp: CdpClient, text: string): Promise<void> {
 	await cdp.send("Input.insertText", { text });
 }
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface MouseDragOptions {
 	/** Intermediate mouse moves between press and release. */

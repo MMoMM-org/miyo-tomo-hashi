@@ -116,12 +116,24 @@ describe("SettingsWindowLookup", () => {
 describe("window and region shots", () => {
 	const lookupOf = (client: CdpClient | null): TargetLookup => ({ settings: async () => client, release: () => undefined });
 
-	it("shoots the settings window over its own client, or main when the settings are a modal", async () => {
+	it("shoots the settings window over its own client, main when asked for main", async () => {
 		const main = fakeCdp("main");
 		const settings = fakeCdp("settings");
 		expect((await shootWindow(main, lookupOf(settings), "settings")).toString()).toBe("settings");
-		expect((await shootWindow(main, lookupOf(null), "settings")).toString()).toBe("main");
 		expect((await shootWindow(main, lookupOf(settings), "main")).toString()).toBe("main");
+	});
+
+	it("throws for an explicit settings shot without a settings window instead of shooting main", async () => {
+		const main = fakeCdp("main");
+		await expect(shootWindow(main, lookupOf(null), "settings")).rejects.toThrow(/no settings window target/);
+		expect(main.shots).toEqual([]);
+	});
+
+	it("throws for a region located in the settings window when no settings target is found (no main shot at settings coordinates)", async () => {
+		const main = fakeCdp("main");
+		const rect = { x: 4, y: 20, width: 100, height: 30 };
+		await expect(shootRegion(main, lookupOf(null), { x: 0, y: 0, rect, mainDocument: false, via: "row" })).rejects.toThrow(/outside the main document, but no settings window target was found/);
+		expect(main.shots).toEqual([]);
 	});
 
 	it("shoots a region from the window that holds it, padded and clamped at 0", async () => {
@@ -181,5 +193,17 @@ describe("review shots (PRD F5)", () => {
 		expect(s.take).toHaveBeenCalledTimes(4);
 		expect(write).not.toHaveBeenCalled();
 		expect(warn).toHaveBeenCalledWith(expect.stringMatching(/2\.2-sidebar-icon-dark\.png not saved: wrong dark capture after 4 takes/));
+	});
+
+	it("reject an unknown theme (empty DOM probe) without taking or writing a capture", async () => {
+		const write = vi.fn(async () => undefined);
+		const warn = vi.fn();
+		const s = steps(DARK_SHOT);
+		const shots = new ReviewShots({ enabled: true, dir: "/out/review", write, warn });
+		const result = await shots.take("2.2", "Sidebar icon", "unknown", s);
+		expect(result).toEqual({ status: "rejected", file: "2.2-sidebar-icon-unknown.png", reasons: [expect.stringMatching(/theme unknown/)] });
+		expect(s.take).not.toHaveBeenCalled();
+		expect(write).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledWith(expect.stringMatching(/2\.2-sidebar-icon-unknown\.png not saved/));
 	});
 });

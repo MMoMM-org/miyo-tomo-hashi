@@ -135,4 +135,12 @@ describe("verifiedShot (brightness verdict, up to 3 retakes)", () => {
 		const shot = await verifiedShot("light", steps([DARK_SHOT]), 0);
 		expect(shot).toEqual({ ok: false, attempts: 1, reasons: ["mean brightness 30 is too dark for light (want > 140)"] });
 	});
+
+	it("rejects an unknown theme without taking a capture (nothing to verify against)", async () => {
+		const s = steps([DARK_SHOT]);
+		const shot = await verifiedShot("unknown", s);
+		expect(shot).toEqual({ ok: false, attempts: 0, reasons: ["theme unknown: the DOM theme probe found no main document theme"] });
+		expect(s.prepare).not.toHaveBeenCalled();
+		expect(s.take).not.toHaveBeenCalled();
+	});
 });

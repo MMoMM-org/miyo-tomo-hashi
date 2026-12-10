@@ -10,10 +10,10 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReviewShots, type TargetLookup } from "../../obsidian-live/capture";
 import { Driver } from "../../obsidian-live/driver";
-import { closeSettingsSnippet, listSnippet, settingsStateSnippet } from "../../obsidian-live/page";
+import { closeSettingsSnippet, listSnippet, settingsStateSnippet, themeProbeSnippet } from "../../obsidian-live/page";
 import { focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
 import type { CdpClient } from "../../obsidian-live/types";
 import { fakeCdp, type FakeCdp } from "./fakeCdp";
@@ -128,24 +128,27 @@ describe("closeSettings / resetUi", () => {
 });
 
 describe("withClipboard (007 7.6)", () => {
-	function clipboardMain(initial: string | null) {
+	/** A target holding the system clipboard; `restore` answers the restore write (null = no API could write). */
+	function clipboardTarget(label: string, initial: string | null, restore: () => string | null = () => "electron") {
 		const box = { clip: initial };
-		const main = fakeCdp("main", {
+		const cdp = fakeCdp(label, {
 			evaluate: (e) => {
 				if (e === readClipboardSnippet()) return box.clip === null ? { via: null, text: null, error: "denied" } : { via: "electron", text: box.clip };
-				if (e.startsWith("(async () => {") && e.includes("writeText")) {
-					box.clip = e === writeClipboardSnippet("owner's text") ? "owner's text" : "other";
-					return "electron";
+				if (e === writeClipboardSnippet("owner's text")) {
+					const via = restore();
+					if (via !== null) box.clip = "owner's text";
+					return via;
 				}
 				return null;
 			},
 		});
-		return { main, box };
+		return { cdp, box };
 	}
+	const clipboardCalls = (cdp: FakeCdp) => cdp.evaluated.filter((e) => e.includes("Clipboard") || e.includes("clipboard"));
 
-	it("restores the owner's clipboard and turns focus emulation off on the settings target, even when the check throws", async () => {
-		const { main, box } = clipboardMain("owner's text");
-		const settings = fakeCdp("settings");
+	it("saves and restores the owner's clipboard on the focus-emulated settings target, even when the check throws", async () => {
+		const main = fakeCdp("main");
+		const { cdp: settings, box } = clipboardTarget("settings", "owner's text");
 		const { driver } = driverWith(main, settings);
 		await expect(
 			driver.withClipboard(async () => {
@@ -156,22 +159,60 @@ describe("withClipboard (007 7.6)", () => {
 		expect(box.clip).toBe("owner's text");
 		expect(settings.commands("Emulation.setFocusEmulationEnabled")).toEqual([{ enabled: true }, { enabled: false }]);
 		expect(main.commands("Emulation.setFocusEmulationEnabled")).toEqual([]);
+		expect(clipboardCalls(main)).toEqual([]);
 	});
 
 	it("returns the body's value when the clipboard is available", async () => {
-		const { main } = clipboardMain("owner's text");
+		const { cdp: main } = clipboardTarget("main", "owner's text");
 		const { driver } = driverWith(main, null);
 		await expect(driver.withClipboard(async () => 42)).resolves.toEqual({ available: true, value: 42 });
 		expect(main.commands("Emulation.setFocusEmulationEnabled")).toEqual([{ enabled: true }, { enabled: false }]);
 	});
 
+	it("throws naming the failed restore when the body succeeded but no clipboard API could write", async () => {
+		const { cdp: main } = clipboardTarget("main", "owner's text", () => null);
+		const { driver } = driverWith(main, null);
+		await expect(driver.withClipboard(async () => 42)).rejects.toThrow(/owner's clipboard was not restored: no clipboard API could write it/);
+		expect(main.commands("Emulation.setFocusEmulationEnabled")).toEqual([{ enabled: true }, { enabled: false }]);
+	});
+
+	it("throws naming the failed restore when the restore itself throws", async () => {
+		const { cdp: main } = clipboardTarget("main", "owner's text", () => {
+			throw new Error("target closed");
+		});
+		const { driver } = driverWith(main, null);
+		await expect(driver.withClipboard(async () => 42)).rejects.toThrow(/owner's clipboard was not restored: target closed/);
+	});
+
+	it("keeps the body's error when the restore fails too, and warns about the restore", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		try {
+			const { cdp: main } = clipboardTarget("main", "owner's text", () => null);
+			const { driver } = driverWith(main, null);
+			await expect(
+				driver.withClipboard(async () => {
+					throw new Error("check failed");
+				}),
+			).rejects.toThrow("check failed");
+			expect(warn).toHaveBeenCalledWith(expect.stringMatching(/owner's clipboard was not restored: no clipboard API could write it/));
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("reports an unreadable clipboard without running the body (the check skips)", async () => {
-		const { main } = clipboardMain(null);
+		const { cdp: main } = clipboardTarget("main", null);
 		const { driver } = driverWith(main, null);
 		let ran = false;
 		await expect(driver.withClipboard(async () => void (ran = true))).resolves.toEqual({ available: false, reason: "clipboard not readable: denied" });
 		expect(ran).toBe(false);
 		expect(main.commands("Emulation.setFocusEmulationEnabled")).toEqual([{ enabled: true }, { enabled: false }]);
+	});
+
+	it("throws for an explicit settings window when the settings have none", async () => {
+		const { cdp: main } = clipboardTarget("main", "owner's text");
+		const { driver } = driverWith(main, null);
+		await expect(driver.withClipboard(async () => 42, "settings")).rejects.toThrow(/no settings window target/);
 	});
 });
 
@@ -184,6 +225,18 @@ describe("reviewShot", () => {
 		expect(main.evaluated).toEqual([]);
 		expect(main.shots).toEqual([]);
 		expect(settings.shots).toEqual([]);
+	});
+
+	it("labels the shot \"unknown\" and rejects it when the theme probe finds no main document theme", async () => {
+		const main = fakeCdp("main", { evaluate: (e) => (e === themeProbeSnippet() ? [] : e === settingsStateSnippet() ? { open: false } : null) });
+		const { driver } = driverWith(main, null, { reviewShots: true });
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		try {
+			await expect(driver.reviewShot("2.1", "Sidebar icon")).resolves.toMatchObject({ status: "rejected", file: "2.1-sidebar-icon-unknown.png" });
+		} finally {
+			warn.mockRestore();
+		}
+		expect(main.shots).toEqual([]);
 	});
 });
 

@@ -15,6 +15,7 @@
  */
 import type { WindowSize } from "./config";
 import type { CdpClient } from "./types";
+import { sleep } from "./wait";
 
 export interface ResizeWay {
 	name: string;
@@ -84,7 +85,7 @@ export async function firstWorkingResize(ways: readonly ResizeWay[], measure: ()
 	return { via: null, inner, tried };
 }
 
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 300));
+const settle = () => sleep(300);
 
 /** Leaves fullscreen and maximized, so the bounds can be set. */
 const ELECTRON_NORMAL = `(() => {
@@ -145,6 +146,7 @@ export async function sizeWindow(cdp: CdpClient, want: WindowSize): Promise<Resi
 	const measure = () => cdp.evaluate<WindowSize>(`({ width: window.innerWidth, height: window.innerHeight })`);
 	const result = await firstWorkingResize(resizeWays(cdp, want), measure, want);
 	const tried = result.tried.length > 0 ? `; tried ${result.tried.join(" | ")}` : "";
+	// A failed sizing is a run.log line, not a failure (ADR-11 discovery); eslint covers src/ only, so no disable is needed.
 	if (result.via === null) console.warn(`[obsidian-live] window: could not size it to ${sizeText(want)}, it is ${sizeText(result.inner)}${tried}`);
 	else console.log(`[obsidian-live] window ${sizeText(want)} via ${result.via} (inner ${sizeText(result.inner)})${tried}`);
 	return result;

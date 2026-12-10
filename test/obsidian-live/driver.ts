@@ -18,7 +18,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { clientFor, evidenceShots, ReviewShots, shootRegion, shootWindow, type ReviewShotResult, type TargetLookup, type WindowName } from "./capture";
+import { clientFor, clientOf, evidenceShots, ReviewShots, settingsShownIn, shootRegion, shootWindow, type ReviewShotResult, type TargetLookup, type WindowName } from "./capture";
 import { boundedDrag, clickAt, ENTER, insertText, mouseDrag, pressKey, TAB, type DragOutcome, type DragWay } from "./input";
 import {
 	closeSettingsSnippet,
@@ -63,16 +63,15 @@ import {
 	type SelectResult,
 } from "./pageActions";
 import type { Theme } from "./png";
-import { ensureTheme, type DocumentTheme } from "./theme";
+import { ensureTheme, type DocumentTheme, type ShotTheme } from "./theme";
 import type { CdpClient } from "./types";
 import { PLUGIN_ID } from "./vault";
-import { until } from "./wait";
+import { sleep, until } from "./wait";
 
 /** Default wait for UI reactions (re-render, save, status change). */
 export const UI_TIMEOUT_MS = 10_000;
 
 const show = (value: unknown): string => JSON.stringify(value)?.slice(0, 2000) ?? String(value);
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface DriverOptions {
 	/** The main window's CDP client (vault workspace). */
@@ -191,11 +190,8 @@ export class Driver {
 	}
 
 	/** The target holding an element: main, or the settings window's own (never main as a stand-in). */
-	private async targetOf(mainDocument: boolean): Promise<CdpClient> {
-		if (mainDocument) return this.main;
-		const settings = await this.lookup.settings();
-		if (settings === null) throw new Error("The element is outside the main document, but no settings window target was found");
-		return settings;
+	private targetOf(mainDocument: boolean): Promise<CdpClient> {
+		return clientOf(this.main, this.lookup, mainDocument);
 	}
 
 	private async clickPoint(snippet: string, what: string): Promise<ActionPoint> {
@@ -369,23 +365,35 @@ export class Driver {
 
 	/**
 	 * Runs `body` with the owner's clipboard saved and restored afterwards (even
-	 * when it throws), and focus emulation on the window that will copy — the
-	 * settings window's own target when there is one, since
-	 * `navigator.clipboard.writeText` rejects in an unfocused document. Resolves
+	 * when it throws), and focus emulation on the window that will copy — by
+	 * default the window showing the settings (their own, else main), or the
+	 * named `window` (throws for "settings" without a window of their own). The
+	 * save and the restore run in that same focus-emulated target, since
+	 * `navigator.clipboard` rejects in an unfocused document. Resolves
 	 * `available: false` with the reason (the check skips, PRD Edge Cases) when the
-	 * clipboard cannot be read.
+	 * clipboard cannot be read. A failed restore throws after a passing body; after
+	 * a throwing body, the body's error wins and the restore failure is warned.
 	 */
-	async withClipboard<T>(body: () => Promise<T>, window: WindowName = "settings"): Promise<ClipboardSession<T>> {
-		const target = await clientFor(this.main, this.lookup, window);
+	async withClipboard<T>(body: () => Promise<T>, window?: WindowName): Promise<ClipboardSession<T>> {
+		const target = window === undefined ? await settingsShownIn(this.main, this.lookup) : await clientFor(this.main, this.lookup, window);
 		await target.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 		try {
-			const saved = await this.readClipboard();
+			const saved = await target.evaluate<ClipboardRead>(readClipboardSnippet());
 			if (saved.via === null || saved.text === null) return { available: false, reason: `clipboard not readable: ${saved.error ?? "unknown"}` };
+			let outcome: { ok: true; value: T } | { ok: false; error: unknown };
 			try {
-				return { available: true, value: await body() };
-			} finally {
-				await this.eval(writeClipboardSnippet(saved.text));
+				outcome = { ok: true, value: await body() };
+			} catch (error) {
+				outcome = { ok: false, error };
 			}
+			const restoreFailure = await restoreClipboard(target, saved.text);
+			if (!outcome.ok) {
+				// The body's error is the check's verdict; the lost clipboard still has to reach the run log.
+				if (restoreFailure !== null) console.warn(`[obsidian-live] ${restoreFailure}`);
+				throw outcome.error;
+			}
+			if (restoreFailure !== null) throw new Error(restoreFailure);
+			return { available: true, value: outcome.value };
 		} finally {
 			await target.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 		}
@@ -429,8 +437,8 @@ export class Driver {
 		if (!this.reviewShots.enabled) return { status: "off" };
 		const docs = await this.eval<DocumentTheme[]>(themeProbeSnippet());
 		const shown = docs.find((d) => d.mainDocument)?.theme ?? "";
-		const theme: Theme = shown === "dark" ? "dark" : "light";
-		const shooter = options.region === undefined ? await clientFor(this.main, this.lookup, options.window ?? ((await this.settingsState()).open ? "settings" : "main")) : null;
+		const theme: ShotTheme = shown === "dark" || shown === "light" ? shown : "unknown";
+		const shooter = options.region !== undefined ? null : options.window === undefined ? await this.reviewWindow() : await clientFor(this.main, this.lookup, options.window);
 		return this.reviewShots.take(row, name, theme, {
 			prepare: async () => {
 				await (shooter ?? this.main).evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`).catch(() => undefined);
@@ -438,6 +446,11 @@ export class Driver {
 			take: () => (options.region === undefined ? (shooter as CdpClient).screenshot() : this.regionShot(options.region, options.pad ?? 8)),
 			retry: () => sleep(300),
 		});
+	}
+
+	/** The window a review shot shows by default: the settings' when they are open (their own, else main), else main. */
+	private async reviewWindow(): Promise<CdpClient> {
+		return (await this.settingsState()).open ? settingsShownIn(this.main, this.lookup) : this.main;
 	}
 
 	// ── Disk (temp vault) ──────────────────────────────────────────────
@@ -469,5 +482,15 @@ export class Driver {
 	/** Waits until the parsed JSON at `rel` satisfies `accept` (settings saves are debounced). */
 	untilJson<T>(rel: string, accept: (value: T) => boolean, what: string, timeoutMs = UI_TIMEOUT_MS): Promise<T> {
 		return this.until(() => this.readJson<T>(rel), accept, what, timeoutMs);
+	}
+}
+
+/** Writes `text` back to the clipboard through `target`; the failure message, or null once restored. */
+async function restoreClipboard(target: CdpClient, text: string): Promise<string | null> {
+	try {
+		const via = await target.evaluate<string | null>(writeClipboardSnippet(text));
+		return via === null ? "The owner's clipboard was not restored: no clipboard API could write it" : null;
+	} catch (err) {
+		return `The owner's clipboard was not restored: ${err instanceof Error ? err.message : String(err)}`;
 	}
 }

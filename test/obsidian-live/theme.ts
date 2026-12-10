@@ -14,6 +14,7 @@
 import { themeProbeSnippet } from "./page";
 import { decodePng, imageThemeMismatch, meanBrightness, type Theme } from "./png";
 import type { CdpClient } from "./types";
+import { sleep } from "./wait";
 
 export type { Theme };
 
@@ -74,8 +75,6 @@ export function nextThemeStep(state: ThemeWait, matched: boolean, elapsedMs: num
 	return { action: "wait", state: next };
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /**
  * Switches to `theme` (evaluated in the main target, whose snippets reach the
  * settings window too) and waits until every document shows it, stable over two
@@ -100,6 +99,9 @@ export async function ensureTheme(main: CdpClient, theme: Theme): Promise<string
 	}
 }
 
+/** The theme a review shot is labelled with: "unknown" when the DOM probe found none (rejected, never guessed). */
+export type ShotTheme = Theme | "unknown";
+
 /** Retakes after a first wrong-theme capture before it is reported (PRD F5 AC2). */
 export const SHOT_RETAKES = 3;
 
@@ -121,7 +123,8 @@ export type VerifiedShot =
  * prepare, take, check; on a wrong, undecodable or failed capture wait and
  * retake, up to `retakes` times, then report every reason instead of throwing.
  */
-export async function verifiedShot(theme: Theme, steps: ShotSteps, retakes = SHOT_RETAKES): Promise<VerifiedShot> {
+export async function verifiedShot(theme: ShotTheme, steps: ShotSteps, retakes = SHOT_RETAKES): Promise<VerifiedShot> {
+	if (theme === "unknown") return { ok: false, attempts: 0, reasons: ["theme unknown: the DOM theme probe found no main document theme"] };
 	const reasons: string[] = [];
 	for (let attempt = 1; attempt <= retakes + 1; attempt++) {
 		if (attempt > 1) await steps.retry();

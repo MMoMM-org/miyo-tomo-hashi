@@ -42,6 +42,24 @@ describe("decodePng", () => {
 		expect(() => decodePng(taller)).toThrow(/Truncated PNG data/);
 	});
 
+	it("rejects interlaced input", () => {
+		const png = Buffer.from(LIGHT_SHOT);
+		png[8 + 8 + 12] = 1; // Adam7
+		expect(() => decodePng(png)).toThrow(/Unsupported PNG: .*interlace 1/);
+	});
+
+	it("rejects 16-bit depth input", () => {
+		const png = Buffer.from(LIGHT_SHOT);
+		png[8 + 8 + 8] = 16;
+		expect(() => decodePng(png)).toThrow(/Unsupported PNG: bit depth 16/);
+	});
+
+	it("rejects an IHDR chunk of the wrong length", () => {
+		const png = Buffer.from(LIGHT_SHOT);
+		png.writeUInt32BE(12, 8); // IHDR is always 13 bytes
+		expect(() => decodePng(png)).toThrow(/Bad PNG IHDR length 12 \(want 13\)/);
+	});
+
 	it("rejects an unsupported colour type", () => {
 		const png = Buffer.from(LIGHT_SHOT);
 		png[8 + 8 + 9] = 3; // palette

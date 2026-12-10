@@ -51,7 +51,11 @@ function readChunks(png: Buffer): { header: Header; data: Buffer } {
 	return { header, data: Buffer.concat(data) };
 }
 
+/** IHDR's fixed body length (PNG spec 11.2.2). */
+const IHDR_LENGTH = 13;
+
 function readHeader(ihdr: Buffer): Header {
+	if (ihdr.length !== IHDR_LENGTH) throw new Error(`Bad PNG IHDR length ${ihdr.length} (want ${IHDR_LENGTH})`);
 	const [depth, colour, interlace] = [ihdr[8], ihdr[9], ihdr[12]];
 	if (depth !== 8 || (colour !== 2 && colour !== 6) || interlace !== 0) {
 		throw new Error(`Unsupported PNG: bit depth ${String(depth)}, colour type ${String(colour)}, interlace ${String(interlace)} (want 8-bit RGB/RGBA, not interlaced)`);

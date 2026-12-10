@@ -18,8 +18,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CdpClient as CdpSocketClient, connectWebSocket, listTargets, type CdpTarget } from "./cdp";
 import { markSettingsDocumentSnippet, readMarkSnippet, type ActionPoint, type MarkResult } from "./pageActions";
-import type { Theme } from "./png";
-import { verifiedShot, type ShotSteps } from "./theme";
+import { verifiedShot, type ShotSteps, type ShotTheme } from "./theme";
 import type { CdpClient, Rect } from "./types";
 
 /** Timeout of one call to a candidate target while searching for the mark. */
@@ -126,20 +125,42 @@ export class SettingsWindowLookup implements TargetLookup {
 
 export type WindowName = "main" | "settings";
 
-/** The client that renders `which`: the settings window's own target, or main when the settings are a modal. */
+/** Shared by every "element/window is not in main, but no settings target" failure (driver.ts too). */
+export const NO_SETTINGS_TARGET = "no settings window target was found";
+
+/**
+ * The client of `which`: main, or the settings window's own target. Throws for
+ * "settings" when they have no window of their own (closed, or a modal in the
+ * main document — then the caller asks for "main"); never main as a stand-in.
+ */
 export async function clientFor(main: CdpClient, lookup: TargetLookup, which: WindowName): Promise<CdpClient> {
-	return which === "main" ? main : ((await lookup.settings()) ?? main);
+	if (which === "main") return main;
+	const settings = await lookup.settings();
+	if (settings === null) throw new Error(`The settings window was requested, but ${NO_SETTINGS_TARGET} (settings closed, or a modal in the main document: ask for "main")`);
+	return settings;
 }
 
-/** Screenshot of a whole window (`main`, or the settings — their own window when they have one). */
+/** The client showing the settings: their own window when they have one, else main (closed, or a modal there). */
+export async function settingsShownIn(main: CdpClient, lookup: TargetLookup): Promise<CdpClient> {
+	return (await lookup.settings()) ?? main;
+}
+
+/** The client rendering a located element: main for the main document, else the settings window's own (throws without one). */
+export async function clientOf(main: CdpClient, lookup: TargetLookup, mainDocument: boolean): Promise<CdpClient> {
+	if (mainDocument) return main;
+	const settings = await lookup.settings();
+	if (settings === null) throw new Error(`The element is outside the main document, but ${NO_SETTINGS_TARGET}`);
+	return settings;
+}
+
+/** Screenshot of a whole window (`main`, or the settings' own window — throws when they have none). */
 export async function shootWindow(main: CdpClient, lookup: TargetLookup, which: WindowName): Promise<Buffer> {
 	return (await clientFor(main, lookup, which)).screenshot();
 }
 
 /** Screenshot of a located region (pageActions point), from the window that holds it, grown by `pad` px. */
 export async function shootRegion(main: CdpClient, lookup: TargetLookup, at: ActionPoint, pad = 0): Promise<Buffer> {
-	const client = at.mainDocument ? main : await clientFor(main, lookup, "settings");
-	return client.screenshot(padRect(at.rect, pad));
+	return (await clientOf(main, lookup, at.mainDocument)).screenshot(padRect(at.rect, pad));
 }
 
 export function padRect(rect: Rect, pad: number): Rect {
@@ -167,7 +188,7 @@ export function evidenceShots(main: CdpClient, lookup: TargetLookup): Record<str
 // ── Review shots (PRD F5) ─────────────────────────────────────────────
 
 /** `review/<row>-<name slug>-<theme>.png` — named after the 007 row (PRD F5 AC1). */
-export function reviewShotFile(row: string, name: string, theme: Theme): string {
+export function reviewShotFile(row: string, name: string, theme: ShotTheme): string {
 	if (!/^\d+\.\d+$/.test(row)) throw new Error(`Review shot row must be a 007 row id like "2.1", got ${JSON.stringify(row)}`);
 	const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 	return `${row}-${slug === "" ? "shot" : slug}-${theme}.png`;
@@ -207,7 +228,7 @@ export class ReviewShots {
 		return this.options.enabled;
 	}
 
-	async take(row: string, name: string, theme: Theme, steps: ShotSteps): Promise<ReviewShotResult> {
+	async take(row: string, name: string, theme: ShotTheme, steps: ShotSteps): Promise<ReviewShotResult> {
 		if (!this.options.enabled) return { status: "off" };
 		const file = reviewShotFile(row, name, theme);
 		const shot = await verifiedShot(theme, steps);

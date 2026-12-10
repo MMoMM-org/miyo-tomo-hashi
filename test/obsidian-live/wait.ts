@@ -17,7 +17,8 @@ export interface WaitOptions {
 
 type Falsy = null | undefined | false | 0 | "";
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** A fixed pause — only for settle/hold steps of an action (drag holds, retakes), never to wait for state. */
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Calls `probe` until it returns a truthy value and resolves that value.
