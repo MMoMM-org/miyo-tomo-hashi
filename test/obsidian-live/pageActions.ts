@@ -241,6 +241,32 @@ export function searchHitPointSnippet(name: string): string {
 	return { point: __point(best.item, "search-hit"), seen: [best.tab + " › " + best.text] };`);
 }
 
+export interface RowInView {
+	/** Whether Hashi's tab is shown and has a visible row named `name`. */
+	found: boolean;
+	/** Whether the row's centre lies within the tab content's box and its window's height (the row is on screen). */
+	inView: boolean;
+	/** ADR-11 (class unknown): the first class of the row or a wrapper up to the tab content naming a highlight/flash, else null. */
+	highlight: string | null;
+	mainDocument: boolean | null;
+}
+
+/** Where Hashi's row `name` is after choosing a search hit (007 8.26: "the Hashi tab opens at that setting"); never scrolls. */
+export function rowInViewSnippet(name: string): string {
+	return sync(`const row = __findRow(${lit(name)});
+	if (!row) return { found: false, inView: false, highlight: null, mainDocument: null };
+	const content = row.closest(".vertical-tab-content") || row.ownerDocument.documentElement;
+	const r = row.getBoundingClientRect();
+	const c = content.getBoundingClientRect();
+	const W = __win(row);
+	const bottom = Math.min(c.bottom, W && W.innerHeight ? W.innerHeight : Infinity);
+	const centre = r.top + r.height / 2;
+	const inView = r.height > 0 && centre >= Math.max(c.top, 0) && centre <= bottom;
+	let highlight = null;
+	for (let el = row; el && el !== content && highlight === null; el = el.parentElement) highlight = __cls(el).find((cls) => /highlight|flash/i.test(cls)) || null;
+	return { found: true, inView, highlight, mainDocument: row.ownerDocument === document };`);
+}
+
 /** Centre and rect of the `index`-th shown match of a CSS selector in any document (regions for shots), or null. */
 export function selectorPointSnippet(selector: string, index = 0): string {
 	return action(`return __point(__all(${lit(selector)}).filter(__shown)[${lit(index)}], "selector");`);

@@ -506,21 +506,43 @@ describe("onSettingsOpened (harness attaches the console tap to a new settings w
 	});
 });
 
-describe("search (settings search settle, 007 1.4)", () => {
-	const hits = (...texts: string[]): SearchHits => ({ via: texts.length > 0 ? "groups" : "none", hits: texts.map((text) => ({ tab: "MiYo Tomo Hashi", text })) });
+describe("search (settings search settle, 007 1.4, T3.5 hardening)", () => {
+	const shows = (query: string | null, ...texts: string[]): SearchHits => ({ via: texts.length > 0 ? "groups" : "none", query, hits: texts.map((text) => ({ tab: "MiYo Tomo Hashi", text })) });
+	/** A main target answering the hits snippet from `reads` (then `rest`) and every other evaluation with true. */
+	const mainReading = (reads: SearchHits[], rest: SearchHits) => fakeCdp("main", { evaluate: (e) => (e === searchHitsSnippet() ? (reads.shift() ?? rest) : true) });
 
 	it("does not settle on the pre-query results it must change from", async () => {
-		const before = hits("Execution mode");
-		const reads = [before, before, before, hits(), hits()];
-		const main = fakeCdp("main", { evaluate: (e) => (e === searchHitsSnippet() ? (reads.shift() ?? hits()) : true) });
+		const before = shows("Execution mode", "Execution mode");
+		const reads = [before, before, before, before, shows("Documentation"), shows("Documentation")];
+		const main = mainReading(reads, shows("Documentation"));
 		const { driver } = driverWith(main, null);
-		await expect(driver.search("Documentation", { changedFrom: before })).resolves.toEqual(hits());
+		await expect(driver.search("Documentation", { changedFrom: before })).resolves.toEqual(shows("Documentation"));
+		expect(reads).toEqual([]);
+	});
+
+	it("by default never settles on the hits read before typing (a debounced search that has not re-rendered)", async () => {
+		const stale = shows("Documentation", "Execution mode");
+		// 1st read = the pre-query snapshot (taken before typing); the query shows the old hits for three more reads.
+		const reads = [shows("", "Execution mode"), stale, stale, stale, shows("Documentation", "Status"), shows("Documentation", "Status")];
+		const main = mainReading(reads, shows("Documentation", "Status"));
+		const { driver } = driverWith(main, null);
+		const found = await driver.search("Documentation");
+		expect(found.hits.map((h) => h.text)).toEqual(["Status"]);
+		expect(reads).toEqual([]);
+		expect(main.evaluated.indexOf(searchHitsSnippet())).toBeLessThan(main.evaluated.indexOf(setSearchQuerySnippet("Documentation")));
+	});
+
+	it("settles only on reads whose search input shows the query", async () => {
+		const reads = [shows(""), shows("Por", "Port"), shows("Por", "Port"), shows("Port", "Port"), shows("Port", "Port")];
+		const main = mainReading(reads, shows("Port", "Port"));
+		const { driver } = driverWith(main, null);
+		await expect(driver.search("Port")).resolves.toEqual(shows("Port", "Port"));
 		expect(reads).toEqual([]);
 	});
 
 	it("waits until the accept predicate holds (a known query shows its hit)", async () => {
-		const reads = [hits(), hits(), hits("Execution mode"), hits("Execution mode")];
-		const main = fakeCdp("main", { evaluate: (e) => (e === searchHitsSnippet() ? (reads.shift() ?? hits("Execution mode")) : true) });
+		const reads = [shows(""), shows("Execution mode"), shows("Execution mode"), shows("Execution mode", "Execution mode"), shows("Execution mode", "Execution mode")];
+		const main = mainReading(reads, shows("Execution mode", "Execution mode"));
 		const { driver } = driverWith(main, null);
 		const found = await driver.search("Execution mode", { accept: (h) => h.hits.some((x) => x.text === "Execution mode") });
 		expect(found.hits.map((h) => h.text)).toEqual(["Execution mode"]);

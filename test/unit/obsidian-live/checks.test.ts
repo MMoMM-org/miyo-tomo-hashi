@@ -2,14 +2,16 @@
 /**
  * Pure check helpers of the live suites (spec 008 Phase 3, checks.ts): what a
  * check reads off the snippets' results — header hits among search results
- * (007 1.4), when a polled search has settled, whether a known query shows
- * Hashi's hit (the 1.4 anchor), sentence case (007 3.2), what the tab shows
+ * (007 1.4), when a polled search has settled, which Hashi rows a search
+ * lists (007 8.1–8.25), sentence case (007 3.2), what the tab shows
  * for a settings object and how a read differs from it (007 4.1, 4.2, 4.5).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../src/types/index";
+import type { SettingDefinitionList } from "obsidian";
+import { buildSettingDefinitions } from "../../../src/settings/definitions";
 import { validatePort, validateVaultPath } from "../../../src/settings/settingValues";
 import {
 	BRIDGE_COPY,
@@ -17,12 +19,16 @@ import {
 	controlMismatches,
 	DIALOG_COPY,
 	folderSuggestionProblems,
-	hasHashiHit,
+	HASHI_SEARCH_ALIASES,
+	HASHI_SEARCH_ROWS,
+	hashiRowListed,
 	headerSearchHits,
+	hitsContaining,
 	HEADER_TAGLINE,
 	INLINE_ERRORS,
 	isHiddenPath,
 	listenErrorEntries,
+	missingRows,
 	searchSettler,
 	sentenceCaseProblem,
 	shownSettings,
@@ -34,7 +40,7 @@ import type { ConsoleEntry, ConsoleKind } from "../../obsidian-live/consoleTap";
 import { hashiData, MISSING_FOLDER, SEED_TOKEN } from "../../obsidian-live/fixtures";
 import { HASHI_TAB_NAME, type ControlState, type SearchHits } from "../../obsidian-live/page";
 
-const hits = (...list: [string, string][]): SearchHits => ({ via: "groups", hits: list.map(([tab, text]) => ({ tab, text })) });
+const hits = (...list: [string, string][]): SearchHits => ({ via: "groups", query: "", hits: list.map(([tab, text]) => ({ tab, text })) });
 
 describe("headerSearchHits (007 1.4)", () => {
 	it("finds hits showing the header's name, tagline or Documentation link in Hashi's group or an unknown one", () => {
@@ -51,26 +57,8 @@ describe("headerSearchHits (007 1.4)", () => {
 	});
 });
 
-describe("hasHashiHit (search anchor)", () => {
-	it("matches a Hashi hit whose text contains the name, as a whole item text with its description", () => {
-		expect(hasHashiHit(hits([HASHI_TAB_NAME, "Execution mode"]), "Execution mode")).toBe(true);
-		expect(hasHashiHit(hits([HASHI_TAB_NAME, "Execution mode How the executor runs an instruction set"]), "Execution mode")).toBe(true);
-		expect(hasHashiHit(hits([HASHI_TAB_NAME, "execution Mode"]), "Execution mode")).toBe(true);
-	});
-
-	it("matches a hit in a group the markup does not name (generic fallback)", () => {
-		expect(hasHashiHit({ via: "generic", hits: [{ tab: "", text: "Execution mode" }] }, "Execution mode")).toBe(true);
-	});
-
-	it("rejects another tab's hit and hits without the name", () => {
-		expect(hasHashiHit(hits(["Editor", "Execution mode"]), "Execution mode")).toBe(false);
-		expect(hasHashiHit(hits([HASHI_TAB_NAME, "Port"]), "Execution mode")).toBe(false);
-		expect(hasHashiHit({ via: "none", hits: [] }, "Execution mode")).toBe(false);
-	});
-});
-
 describe("searchSettler (settings search waits)", () => {
-	const state = (...texts: string[]): SearchHits => ({ via: texts.length > 0 ? "groups" : "none", hits: texts.map((text) => ({ tab: HASHI_TAB_NAME, text })) });
+	const state = (...texts: string[]): SearchHits => ({ via: texts.length > 0 ? "groups" : "none", query: "q", hits: texts.map((text) => ({ tab: HASHI_TAB_NAME, text })) });
 	const feed = (accept: (hits: SearchHits) => boolean, reads: SearchHits[]) => reads.map((r) => accept(r));
 
 	it("settles on two equal reads in a row", () => {
@@ -81,6 +69,13 @@ describe("searchSettler (settings search waits)", () => {
 	it("never settles on the state it must change from (search not re-rendered yet)", () => {
 		const before = state("Execution mode");
 		expect(feed(searchSettler({ changedFrom: before }), [before, before, before, state(), state()])).toEqual([false, false, false, false, true]);
+	});
+
+	it("with a query, settles only on reads whose search input shows that query (T3.5 hardening)", () => {
+		const other = { ...state("Port"), query: "Por" };
+		expect(feed(searchSettler({ query: "q" }), [other, other, state("Port"), state("Port")])).toEqual([false, false, false, true]);
+		const noInput = { ...state("Port"), query: null };
+		expect(feed(searchSettler({ query: "q" }), [noInput, noInput, noInput])).toEqual([false, false, false]);
 	});
 
 	it("waits until `accept` holds", () => {
@@ -277,5 +272,70 @@ describe("listenErrorEntries (007 7.5: the port error shows in the console exact
 
 	it("does not take a longer port that contains the number", () => {
 		expect(listenErrorEntries([entry("error", "port 401234 in use")], 40123)).toEqual([]);
+	});
+});
+
+describe("settings search rows (007 8.1–8.25)", () => {
+	/** Every searchable row of the definition tree (header and list entries excluded) with its aliases. */
+	const searchableRows = (): { name: string; aliases: string[] }[] => {
+		const noop = () => undefined;
+		const list = (): SettingDefinitionList => ({ type: "list", heading: "", items: [] });
+		const tree = buildSettingDefinitions({
+			manifest: { id: "miyo-tomo-hashi", name: HASHI_TAB_NAME, version: "0.0.0", minAppVersion: "1.14.4", description: "", author: "" },
+			isBridgeRunning: () => false,
+			rows: { header: noop, connection: noop, ideStatus: noop, authToken: noop },
+			lists: { locationFolders: list, tagFilters: list },
+		});
+		const rows: { name: string; aliases: string[] }[] = [];
+		const walk = (items: readonly unknown[]) => {
+			for (const item of items as { name?: string; aliases?: string[]; searchable?: boolean; type?: string; items?: unknown[] }[]) {
+				if (item.type === "list") continue;
+				if (item.type === "group") walk(item.items ?? []);
+				else if (item.name !== undefined && item.searchable !== false) rows.push({ name: item.name, aliases: item.aliases ?? [] });
+			}
+		};
+		walk(tree);
+		return rows;
+	};
+
+	it("HASHI_SEARCH_ROWS names every searchable row of the definition tree, in order", () => {
+		expect([...HASHI_SEARCH_ROWS]).toEqual(searchableRows().map((r) => r.name));
+	});
+
+	it("HASHI_SEARCH_ALIASES lists exactly the rows whose definitions.ts aliases contain each term (8.17–8.24)", () => {
+		const rows = searchableRows();
+		for (const [term, expected] of Object.entries(HASHI_SEARCH_ALIASES)) {
+			const owners = rows.filter((r) => r.aliases.some((a) => a.toLowerCase() === term.toLowerCase())).map((r) => r.name);
+			expect(owners, term).toEqual(expected);
+		}
+		expect(Object.keys(HASHI_SEARCH_ALIASES)).toEqual(["docker", "label", "IDE", "websocket", "scripts", "verbose", "trash", "delete"]);
+	});
+
+	it("hashiRowListed finds the row's own hit, not a longer row name that contains it", () => {
+		const both = hits([HASHI_TAB_NAME, "Hooks directory"], [HASHI_TAB_NAME, "Hooks"]);
+		expect(hashiRowListed(both, "Hooks")).toBe(true);
+		expect(hashiRowListed(both, "Hooks directory")).toBe(true);
+		const dirOnly = hits([HASHI_TAB_NAME, "Hooks directory Vault-relative path to the directory scanned for hook scripts."]);
+		expect(hashiRowListed(dirOnly, "Hooks")).toBe(false);
+		expect(hashiRowListed(hits([HASHI_TAB_NAME, "Hooks Policy for executing user-authored hook scripts."]), "hooks")).toBe(true);
+		expect(hashiRowListed(hits([HASHI_TAB_NAME, "execution Mode How the executor presents a run"]), "Execution mode")).toBe(true);
+	});
+
+	it("hashiRowListed rejects another tab's hit and a missing row; accepts the generic fallback", () => {
+		expect(hashiRowListed(hits(["Core plugins", "Port"]), "Port")).toBe(false);
+		expect(hashiRowListed(hits([HASHI_TAB_NAME, "Status"]), "Port")).toBe(false);
+		expect(hashiRowListed({ via: "generic", query: "", hits: [{ tab: "", text: "Port" }] }, "Port")).toBe(true);
+	});
+
+	it("missingRows names each expected row the hits do not list", () => {
+		const shown = hits([HASHI_TAB_NAME, "Status"], [HASHI_TAB_NAME, "Port"]);
+		expect(missingRows(shown, ["Status", "Port"])).toEqual([]);
+		expect(missingRows(shown, ["Status", "Enable", "Auth token"])).toEqual(["Enable", "Auth token"]);
+	});
+
+	it("hitsContaining returns hits in any tab whose text contains the text, case-insensitive", () => {
+		const shown = hits(["Files and links", "Zebrafinch notes"], [HASHI_TAB_NAME, "Location folders"]);
+		expect(hitsContaining(shown, "zebrafinch")).toEqual([{ tab: "Files and links", text: "Zebrafinch notes" }]);
+		expect(hitsContaining(shown, "quokka")).toEqual([]);
 	});
 });

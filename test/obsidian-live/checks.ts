@@ -30,39 +30,98 @@ export function headerSearchHits(hits: SearchHits): SearchHit[] {
 	return hits.hits.filter((h) => inHashiTab(h) && (h.text.includes(HASHI_TAB_NAME) || h.text.includes(HEADER_TAGLINE) || /\bDocumentation\b/.test(h.text)));
 }
 
-/**
- * Whether the search shows Hashi's hit for `name`: a hit in Hashi's (or an
- * unnamed) group whose text contains it, case-insensitive. A hit's text is the
- * whole result item (name plus description, page.ts SEARCH_HITS), so equality
- * would never match; containment is what page.ts `__bestHit` matches on too.
- */
-export function hasHashiHit(hits: SearchHits, name: string): boolean {
-	const wanted = name.toLowerCase();
-	return hits.hits.some((h) => inHashiTab(h) && h.text.toLowerCase().includes(wanted));
-}
-
 export interface SearchSettle {
 	/** The hits shown before the query: never settle on them (Obsidian may not have re-rendered yet). */
 	changedFrom?: SearchHits;
+	/** The query typed: settle only on reads whose search input shows it (page.ts `SearchHits.query`). */
+	query?: string;
 	/** Settle only once this holds (e.g. a known query shows its row). */
 	accept?: (hits: SearchHits) => boolean;
 }
 
 /**
  * Stateful accept function for polling search hits: true on the second of two
- * equal reads in a row that differ from `changedFrom` and satisfy `accept`.
- * Two equal reads alone may be the pre-query screen when Obsidian debounces the
- * search; anchoring on a different, known state closes that gap.
+ * equal reads in a row that differ from `changedFrom`, show `query` in the
+ * search input and satisfy `accept`. Two equal reads alone may be the pre-query
+ * screen when Obsidian debounces the search; anchoring on a different, known
+ * state closes that gap (driver.search anchors on the pre-query read by default).
  */
 export function searchSettler(settle: SearchSettle): (hits: SearchHits) => boolean {
 	const baseline = settle.changedFrom === undefined ? null : JSON.stringify(settle.changedFrom.hits);
 	let previous: string | null = null;
 	return (hits) => {
 		const key = JSON.stringify(hits.hits);
-		const stable = key === previous;
-		previous = key;
-		return stable && key !== baseline && (settle.accept?.(hits) ?? true);
+		// The query is part of "equal": two reads only count once both show the same input value.
+		const read = JSON.stringify([hits.query, hits.hits]);
+		const stable = read === previous;
+		previous = read;
+		const reflected = settle.query === undefined || hits.query === settle.query;
+		return stable && reflected && key !== baseline && (settle.accept?.(hits) ?? true);
 	};
+}
+
+// ── Settings search rows (007 8.1–8.26) ──────────────────────────────
+
+/** Hashi's searchable rows in tab order (src/settings/definitions.ts; checks.test.ts guards the list). */
+export const HASHI_SEARCH_ROWS = [
+	"Container component",
+	"Connection",
+	"Status",
+	"Enable",
+	"Port",
+	"Auth token",
+	"Tomo inbox folder",
+	"Execution mode",
+	"Run log retention",
+	"Clean up after full apply",
+	"Hooks directory",
+	"Hooks",
+	"Debug logging",
+	"Template folder",
+	"Location folders",
+	"Tag filters",
+] as const;
+
+/**
+ * The rows each 007 8.17–8.24 alias search must list: every row whose
+ * definitions.ts aliases contain the term (checks.test.ts derives it from the
+ * tree), so the checklist's "(and Connection)" / "(and Hooks directory)" are
+ * required too.
+ */
+export const HASHI_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
+	docker: ["Container component", "Connection"],
+	label: ["Container component"],
+	IDE: ["Status", "Enable", "Port", "Auth token"],
+	websocket: ["Status", "Enable", "Port", "Auth token"],
+	scripts: ["Hooks directory", "Hooks"],
+	verbose: ["Debug logging"],
+	trash: ["Clean up after full apply"],
+	delete: ["Clean up after full apply"],
+};
+
+/**
+ * Whether the search lists Hashi's row `name` itself: a Hashi (or unnamed-group)
+ * hit containing the name, case-insensitive, once every longer Hashi row name
+ * that contains it is taken out of the text — "Hooks" is not listed by the
+ * "Hooks directory" hit. Containment, not equality: a hit's text may be the
+ * whole result item incl. its description (page.ts SEARCH_HITS, ADR-11), and
+ * page.ts `__bestHit` matches on containment too.
+ */
+export function hashiRowListed(hits: SearchHits, name: string): boolean {
+	const wanted = name.toLowerCase();
+	const longer = HASHI_SEARCH_ROWS.map((r) => r.toLowerCase()).filter((r) => r !== wanted && r.includes(wanted));
+	return hits.hits.some((h) => inHashiTab(h) && longer.reduce((text, r) => text.split(r).join(" "), h.text.toLowerCase()).includes(wanted));
+}
+
+/** The rows of `expected` the search does not list (hashiRowListed), in order; empty when all are listed. */
+export function missingRows(hits: SearchHits, expected: readonly string[]): string[] {
+	return expected.filter((name) => !hashiRowListed(hits, name));
+}
+
+/** Hits in any tab whose text contains `text`, case-insensitive (007 8.25 expects none for a list entry). */
+export function hitsContaining(hits: SearchHits, text: string): SearchHit[] {
+	const wanted = text.toLowerCase();
+	return hits.hits.filter((h) => h.text.toLowerCase().includes(wanted));
 }
 
 /**

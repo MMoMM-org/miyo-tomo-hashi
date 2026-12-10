@@ -23,6 +23,7 @@ import {
 	readClipboardSnippet,
 	readMarkSnippet,
 	resetUiSnippet,
+	rowInViewSnippet,
 	rowPartPointSnippet,
 	searchHitPointSnippet,
 	selectOptionSnippet,
@@ -33,6 +34,7 @@ import {
 	type ClipboardRead,
 	type MarkResult,
 	type ResetResult,
+	type RowInView,
 	type SearchHitPoint,
 	type SelectResult,
 } from "../../obsidian-live/pageActions";
@@ -94,11 +96,12 @@ function mount(mode: Mode, markup: string): Document {
 
 const original = Element.prototype.getBoundingClientRect;
 beforeEach(() => {
-	// jsdom lays nothing out: every element gets a 100x20 box at 10,<data-top or 40>; [data-zero] gets no size.
+	// jsdom lays nothing out: every element gets a 100x<data-height or 20> box at 10,<data-top or 40>; [data-zero] gets no size.
 	Element.prototype.getBoundingClientRect = function (this: Element) {
 		const zero = this.hasAttribute("data-zero");
 		const top = Number(this.getAttribute("data-top") ?? 40);
-		return { x: 10, y: top, left: 10, top, width: zero ? 0 : 100, height: zero ? 0 : 20, right: 110, bottom: top + 20, toJSON: () => ({}) } as DOMRect;
+		const height = zero ? 0 : Number(this.getAttribute("data-height") ?? 20);
+		return { x: 10, y: top, left: 10, top, width: zero ? 0 : 100, height, right: 110, bottom: top + height, toJSON: () => ({}) } as DOMRect;
 	};
 });
 
@@ -204,6 +207,24 @@ describe.each<Mode>(["modal", "window"])("setting-row action points (%s)", (mode
 		expect(run<SearchHitPoint>(searchHitPointSnippet("Hooks")).seen).toEqual(["MiYo Tomo Hashi › Hooks directory"]);
 	});
 
+	it("reports a Hashi row shown within the tab's visible area after choosing a search hit (007 8.26)", () => {
+		const content = (rowAttrs: string) =>
+			shell(hashiTab([]))
+				.replace('class="vertical-tab-content"', 'class="vertical-tab-content" data-top="0" data-height="500"')
+				.replace('<div class="setting-item"><div class="setting-item-info"><div class="setting-item-name">Port<', `<div class="setting-item"${rowAttrs}><div class="setting-item-info"><div class="setting-item-name">Port<`);
+		mount(mode, content(' data-top="200"'));
+		expect(run<RowInView>(rowInViewSnippet("Port"))).toEqual({ found: true, inView: true, highlight: null, mainDocument: main });
+		document.body.innerHTML = "";
+		mount(mode, content(' data-top="900"'));
+		expect(run<RowInView>(rowInViewSnippet("Port"))).toMatchObject({ found: true, inView: false });
+	});
+
+	it("names a highlight class on the row or a wrapper (ADR-11: class unknown), and reports a missing row", () => {
+		mount(mode, shell(hashiTab([])).replace('class="vertical-tab-content"', 'class="vertical-tab-content" data-top="0" data-height="500"').replace('<div class="setting-item"><div class="setting-item-info"><div class="setting-item-name">Port<', '<div class="setting-item is-highlighted"><div class="setting-item-info"><div class="setting-item-name">Port<'));
+		expect(run<RowInView>(rowInViewSnippet("Port")).highlight).toBe("is-highlighted");
+		expect(run<RowInView>(rowInViewSnippet("Status"))).toEqual({ found: false, inView: false, highlight: null, mainDocument: null });
+	});
+
 	it("marks the settings document for the target lookup and reads it back", () => {
 		const doc = mount(mode, shell(hashiTab([])));
 		document.documentElement.setAttribute(TARGET_MARK, "stale");
@@ -302,6 +323,7 @@ describe("hostile arguments are data, never code", () => {
 			navItemPointSnippet(HOSTILE),
 			groupPointSnippet(HOSTILE),
 			searchHitPointSnippet(HOSTILE),
+			rowInViewSnippet(HOSTILE),
 			selectorPointSnippet(`[data-x=${JSON.stringify(HOSTILE)}]`),
 			markSettingsDocumentSnippet(HOSTILE),
 		];

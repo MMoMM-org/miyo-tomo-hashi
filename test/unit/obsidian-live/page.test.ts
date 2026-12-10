@@ -439,15 +439,25 @@ describe.each(MODES)("settings search (%s)", (mode) => {
 	it("lists hits by tab from the grouped markup", () => {
 		mountSettings(mode, settingsShell(hashiTab(), "hashi", RESULTS));
 		const hits = run<SearchHits>(searchHitsSnippet());
-		expect(hits).toEqual({ via: "groups", hits: [{ tab: "Other plugin", text: "Port" }, { tab: HASHI_TAB_NAME, text: "Hooks directory" }, { tab: HASHI_TAB_NAME, text: "Port" }] });
+		expect(hits).toEqual({ via: "groups", query: "", hits: [{ tab: "Other plugin", text: "Port" }, { tab: HASHI_TAB_NAME, text: "Hooks directory" }, { tab: HASHI_TAB_NAME, text: "Port" }] });
 	});
 
 	it("falls back to generic search-result leaves (ADR-11) and reports none", () => {
 		mountSettings(mode, settingsShell(hashiTab(), "hashi", `<div class="search-results"><div class="search-result-row">Port</div></div>`));
-		expect(run<SearchHits>(searchHitsSnippet())).toEqual({ via: "generic", hits: [{ tab: "", text: "Port" }] });
+		expect(run<SearchHits>(searchHitsSnippet())).toEqual({ via: "generic", query: "", hits: [{ tab: "", text: "Port" }] });
 		document.body.innerHTML = "";
 		mountSettings(mode, settingsShell(hashiTab()));
-		expect(run<SearchHits>(searchHitsSnippet())).toEqual({ via: "none", hits: [] });
+		expect(run<SearchHits>(searchHitsSnippet())).toEqual({ via: "none", query: "", hits: [] });
+	});
+
+	it("reports the query the search input shows with the hits (T3.5: settle only on the current query)", () => {
+		mountSettings(mode, settingsShell(hashiTab(), "hashi", RESULTS));
+		run<boolean>(setSearchQuerySnippet("port"));
+		expect(run<SearchHits>(searchHitsSnippet()).query).toBe("port");
+		document.body.innerHTML = "";
+		delete g.app;
+		document.body.innerHTML = `<div class="search-results"><div class="search-result-row">Port</div></div>`;
+		expect(run<SearchHits>(searchHitsSnippet())).toEqual({ via: "generic", query: null, hits: [{ tab: "", text: "Port" }] });
 	});
 
 	it("types a query into the search input with an input event", () => {

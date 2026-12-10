@@ -413,8 +413,13 @@ export interface SearchHit {
 export interface SearchHits {
 	/** "groups": 1.15.0 markup (`.setting-search-result-group`); "generic": any `[class*=search-result]` leaf; "none". */
 	via: "groups" | "generic" | "none";
+	/** The value the shown settings search input holds at read time (null: no input) — hits count only for this query. */
+	query: string | null;
 	hits: SearchHit[];
 }
+
+/** The settings search input (1.15.0 `.setting-search-container`, else the sidebar's search box), first shown one. */
+const SEARCH_INPUT = `__all(".setting-search-container input, .vertical-tab-header .search-input-container input").find(__shown)`;
 
 /** Settings search hits; ADR-11: 1.14.4 classes unknown, so a generic fallback follows the 1.15.0 markup. */
 export const SEARCH_HITS = String.raw`
@@ -441,12 +446,13 @@ export const SEARCH_HITS = String.raw`
 export function searchHitsSnippet(): string {
 	return sync(`${SEARCH_HITS}
 	const { via, hits } = __hits();
-	return { via, hits: hits.map((h) => ({ tab: h.tab, text: h.text })) };`);
+	const input = ${SEARCH_INPUT};
+	return { via, query: input ? input.value : null, hits: hits.map((h) => ({ tab: h.tab, text: h.text })) };`);
 }
 
 /** Types `query` into the settings search input (input event in its own window); false when there is none. */
 export function setSearchQuerySnippet(query: string): string {
-	return sync(`const input = __all(".setting-search-container input, .vertical-tab-header .search-input-container input").find(__shown);
+	return sync(`const input = ${SEARCH_INPUT};
 	if (!input) return false;
 	input.focus();
 	// The element's own prototype and realm: the settings window has its own (fallback: this page's Event).

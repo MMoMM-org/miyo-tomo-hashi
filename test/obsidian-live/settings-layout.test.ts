@@ -15,7 +15,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { undoAfter, useTheme } from "./checkHooks";
-import { hasHashiHit, headerSearchHits, HEADER_TAGLINE, sentenceCaseProblem } from "./checks";
+import { headerSearchHits, HEADER_TAGLINE, sentenceCaseProblem } from "./checks";
 import { openSwitchCloseCycles, otherSettingsTab } from "./cycles";
 import { buildVault } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
@@ -30,9 +30,9 @@ import {
 	type HeaderState,
 	type NavItemState,
 	type OutlineItem,
-	type SearchHits,
 } from "./page";
 import { groupPointSnippet, navItemPointSnippet, selectorPointSnippet, type ActionPoint } from "./pageActions";
+import { searchAbsent } from "./searchActions";
 import { freePort } from "./standins";
 import { PLUGIN_ID } from "./vault";
 
@@ -64,9 +64,6 @@ const DROPDOWNS: Record<string, string[]> = {
 
 /** Words a sentence-case heading may capitalise (product names). */
 const PROPER_NOUNS = ["Tomo", "Hashi", "Kado", "Obsidian"];
-
-/** A query with a known Hashi hit: the search state every 1.4 query must change from. */
-const SEARCH_ANCHOR = "Execution mode";
 
 /** 007 1.5: open/switch/back/close cycles. */
 const CYCLES = 10;
@@ -149,9 +146,8 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 		const d = s.driver;
 		await d.openSettings();
 		for (const query of ["Documentation", HEADER_TAGLINE]) {
-			// Anchor on a known hit first, so "no header hit" is read from this query's results, not the pre-query screen.
-			const anchor = await d.search(SEARCH_ANCHOR, { accept: (h) => hasHashiHit(h, SEARCH_ANCHOR) });
-			const hits: SearchHits = await d.search(query, { changedFrom: anchor });
+			// Anchored on a known hit first, so "no header hit" is read from this query's results, not the pre-query screen.
+			const hits = await searchAbsent(d, query);
 			expect(headerSearchHits(hits), `header among the hits for ${JSON.stringify(query)}: ${JSON.stringify(hits)}`).toEqual([]);
 		}
 	});

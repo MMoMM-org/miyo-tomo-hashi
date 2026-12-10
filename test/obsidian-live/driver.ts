@@ -294,15 +294,18 @@ export class Driver {
 
 	/**
 	 * Types `query` into the settings search (in its own window) and returns the hits
-	 * once they settle (checks.ts `searchSettler`). Pass `changedFrom` (the hits of a
-	 * known earlier query) when the expected result may look like the pre-query
-	 * screen — e.g. "no such hit" (007 1.4) — so a debounced search cannot settle early.
+	 * once they settle (checks.ts `searchSettler`): the input shows `query` and the
+	 * hits differ from `changedFrom` — by default the hits read before typing, so a
+	 * debounced search cannot settle on the old screen. When the expected result may
+	 * equal that screen — "no such hit" (007 1.4, 8.25) — search a known query first
+	 * and pass its hits; a query whose hits equal the previous query's times out.
 	 */
 	async search(query: string, settle: SearchSettle = {}): Promise<SearchHits> {
+		const changedFrom = settle.changedFrom ?? (await this.eval<SearchHits>(searchHitsSnippet()));
 		if (!(await this.eval<boolean>(setSearchQuerySnippet(query)))) throw new Error("No settings search input found");
 		return this.until(
 			() => this.eval<SearchHits>(searchHitsSnippet()),
-			searchSettler(settle),
+			searchSettler({ ...settle, changedFrom, query }),
 			`settings search hits for ${JSON.stringify(query)} to settle`,
 		);
 	}
