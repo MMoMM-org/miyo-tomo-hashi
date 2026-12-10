@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReviewShots, type TargetLookup } from "../../obsidian-live/capture";
-import { Driver } from "../../obsidian-live/driver";
+import { DRAG_SETTLE_MS, Driver } from "../../obsidian-live/driver";
+import { DRAG_ATTEMPTS } from "../../obsidian-live/input";
 import { closeSettingsSnippet, listSnippet, settingsStateSnippet, themeProbeSnippet } from "../../obsidian-live/page";
 import { focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
 import type { CdpClient } from "../../obsidian-live/types";
@@ -276,6 +277,10 @@ describe("disk reads in the temp vault", () => {
 });
 
 describe("dragListEntry (bounded retry)", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("stops after 3 attempts when the order never changes and reports every way tried", async () => {
 		const main = fakeCdp("main", {
 			evaluate: (e) => {
@@ -288,11 +293,40 @@ describe("dragListEntry (bounded retry)", () => {
 		});
 		const settings = fakeCdp("settings");
 		const { driver } = driverWith(main, settings);
-		const outcome = await driver.dragListEntry("Tag filters", "topic/", "area/");
-		expect(outcome).toEqual({ ok: false, via: null, attempts: 3, tried: ["mouse: order unchanged", "mouse-slow: order unchanged", "html5-events: order unchanged"] });
+		vi.useFakeTimers();
+		const outcome = driver.dragListEntry("Tag filters", "topic/", "area/");
+		// Each way's verify gives up after DRAG_SETTLE_MS (bounded), plus the drag holds.
+		await vi.advanceTimersByTimeAsync(DRAG_ATTEMPTS * (DRAG_SETTLE_MS + 1_000));
+		expect(await outcome).toEqual({ ok: false, via: null, attempts: 3, tried: ["mouse: order unchanged", "mouse-slow: order unchanged", "html5-events: order unchanged"] });
 		expect(clicks(settings)).toBe(2); // two real mouse drags in the settings window, then the in-page fallback
 		expect(clicks(main)).toBe(0);
-	}, 10_000);
+	});
+
+	it("waits for a drop that shows late (Hashi saves, then re-renders) instead of dragging again with the next way", async () => {
+		let entries = ["topic/", "area/"];
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e === listSnippet("Tag filters")) return { entries };
+				if (e.includes("entry") || e.includes("handle")) return POINT(true);
+				return null;
+			},
+			send: (method, params) => {
+				// lists.ts: the new order renders only once the save resolved (persist → refresh).
+				if (method === "Input.dispatchMouseEvent" && (params as { type: string }).type === "mouseReleased") {
+					setTimeout(() => {
+						entries = ["area/", "topic/"];
+					}, DRAG_SETTLE_MS / 2);
+				}
+				return {};
+			},
+		});
+		const { driver } = driverWith(main, null);
+		vi.useFakeTimers();
+		const outcome = driver.dragListEntry("Tag filters", "topic/", "area/");
+		await vi.advanceTimersByTimeAsync(DRAG_ATTEMPTS * (DRAG_SETTLE_MS + 1_000));
+		expect(await outcome).toEqual({ ok: true, via: "mouse", attempts: 1, tried: [] });
+		expect(clicks(main)).toBe(1);
+	});
 
 	it("reports the way that moved the entry", async () => {
 		let entries = ["topic/", "area/"];

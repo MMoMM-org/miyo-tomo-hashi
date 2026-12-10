@@ -32,7 +32,8 @@ import { executorClockSnippet, hashiPreconditionSnippet, type ExecutorClockProbe
 import { buildVault, type VaultFiles } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
 import { filesWrittenSince, obsidianProfileDir, type WriteScanExcludes } from "./isolation";
-import { setSearchQuerySnippet, suggestionsSnippet, type SuggestionsState } from "./page";
+import { setSearchQuerySnippet, suggestionsSnippet, type NoticeItem, type SuggestionsState } from "./page";
+import { rowPartPointSnippet, type ActionPoint } from "./pageActions";
 import { freePort } from "./standins";
 import { PLUGIN_ID } from "./vault";
 
@@ -44,6 +45,9 @@ const WRITE_SCAN_EXCLUDES: WriteScanExcludes = {
 
 const LOCATION_FOLDERS = ["Inbox", "Projects"];
 const SEED_EXTRA: VaultFiles = { "Inbox/Welcome.md": "# Welcome\n", "Projects/Plan.md": "# Plan\n" };
+
+/** Hashi's notice after a token regeneration (src/settings/rows.ts). */
+const REGENERATED_NOTICE = "IDE bridge token regenerated";
 
 const skipNote = liveConfig.available ? "" : ` — skipped: ${liveConfig.skipReason ?? "Obsidian unavailable"}`;
 
@@ -137,7 +141,13 @@ describe.skipIf(!liveConfig.available)(`live harness self-test${skipNote}`, () =
 		results["search-classes"] = await runProbe(async () => {
 			const hits = await d.search("bridge");
 			await d.eval(setSearchQuerySnippet(""));
-			return { via: hits.via, hits: hits.hits.length };
+			// Clearing re-renders the tab; the "bridge" results do not show the input the next probe types into.
+			const input = rowPartPointSnippet("Container component", { kind: "input" });
+			const restored = await d
+				.until(() => d.eval<ActionPoint | null>(input), (p) => p !== null, "the Container component input after clearing the search", 5_000)
+				.then(() => true)
+				.catch(() => false);
+			return { via: hits.via, hits: hits.hits.length, restored };
 		});
 		results["control-commit"] = await runProbe(async () => {
 			const tried: string[] = [];
@@ -159,9 +169,13 @@ describe.skipIf(!liveConfig.available)(`live harness self-test${skipNote}`, () =
 			// The seed runs the bridge, which locks Port ("Locked while the bridge is running."): stop it first, else the typing lands nowhere.
 			const lockedWhileRunning = (await d.row("Port"))?.control.disabled ?? null;
 			await d.setToggle("Enable", false);
-			const disabled = (await d.row("Port"))?.control.disabled ?? null;
-			const facts = { bridgeStopped: true, lockedWhileRunning, disabled };
-			if (disabled === true) return { via: null, invalid: false, ...facts, miss: "Port still disabled after stopping the bridge" };
+			// setToggle returns once the toggle flipped; Port unlocks only after Hashi saved, awaited the bridge's
+			// stop and re-rendered (SettingsTab.afterWrite). On a timeout, the last read says still locked or gone (null).
+			const port = await d
+				.untilRow("Port", (r) => !r.control.disabled, "Port to unlock after stopping the bridge", 5_000)
+				.catch(() => d.row("Port"));
+			const facts = { lockedWhileRunning, disabled: port?.control.disabled ?? null };
+			if (port === null || port.control.disabled) return { via: null, invalid: false, ...facts, miss: "Port not unlocked within 5 s of turning Enable off" };
 			await d.type("Port", "23026", "tab"); // Kado's port: rejected by validatePort
 			const row = await d
 				.untilRow("Port", (r) => r.error !== null || r.invalid, "an inline error on Port", 5_000)
@@ -186,8 +200,10 @@ describe.skipIf(!liveConfig.available)(`live harness self-test${skipNote}`, () =
 			await d.clickButton("Auth token", "Regenerate");
 			await d.untilModal("Regenerate token?");
 			await d.clickModalButton("Confirm");
-			const state = await d.until(() => d.notices(), (n) => n.notices.length > 0, "a notice after regenerating the token", 5_000);
-			return { via: state.via, count: state.notices.length, mainDocument: state.notices[0]?.mainDocument ?? null };
+			// Raised after the async regeneration (rows.ts): wait for this notice — any older one would answer at once.
+			const ours = (n: NoticeItem) => n.text.includes(REGENERATED_NOTICE);
+			const state = await d.until(() => d.notices(), (n) => n.notices.some(ours), "the notice after regenerating the token", 5_000);
+			return { via: state.via, count: state.notices.length, mainDocument: state.notices.find(ours)?.mainDocument ?? null };
 		});
 		results.clipboard = await runProbe(async () => {
 			const read = await d.readClipboard(); // only the way is logged — never the owner's clipboard text

@@ -71,6 +71,9 @@ import { sleep, until } from "./wait";
 /** Default wait for UI reactions (re-render, save, status change). */
 export const UI_TIMEOUT_MS = 10_000;
 
+/** How long a drop may take to show in the list: Hashi saves first, then re-renders it (src/settings/lists.ts). */
+export const DRAG_SETTLE_MS = 2_000;
+
 const show = (value: unknown): string => JSON.stringify(value)?.slice(0, 2000) ?? String(value);
 
 export interface DriverOptions {
@@ -329,7 +332,8 @@ export class Driver {
 	/**
 	 * Drags entry `from` onto entry `to` (007 9.7/9.11) with bounded retries: a
 	 * real mouse drag, a slow mouse drag with holds, then HTML5 drag events
-	 * (ADR-11: mechanism unknown). Verified by `from` taking `to`'s place.
+	 * (ADR-11: mechanism unknown). Verified by `from` taking `to`'s place within
+	 * {@link DRAG_SETTLE_MS} of each try, before the next way runs.
 	 * Returns the outcome (way used, attempts, what failed) — the check decides.
 	 */
 	async dragListEntry(introName: string, from: string, to: string): Promise<DragOutcome> {
@@ -355,10 +359,15 @@ export class Driver {
 				},
 			},
 		];
+		// Polled, bounded: one early read would call a slow save's drop "order unchanged" and drag again.
 		const verify = async () => {
-			await sleep(150);
-			const entries = (await this.list(introName))?.entries ?? [];
-			return entries.indexOf(from) === target;
+			const deadline = Date.now() + DRAG_SETTLE_MS;
+			for (;;) {
+				await sleep(150);
+				const entries = (await this.list(introName))?.entries ?? [];
+				if (entries.indexOf(from) === target) return true;
+				if (Date.now() >= deadline) return false;
+			}
 		};
 		return boundedDrag(ways, verify);
 	}
