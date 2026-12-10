@@ -93,4 +93,18 @@ describe("executorClockSnippet", () => {
 		expect(run<ExecutorClockProbe>(executorClockSnippet())).toMatchObject({ source: "unknown", reason: "tick" });
 		expect(Date).toBe(RealDate);
 	});
+
+	it("restores performance.now when the clock throws during the performance read", () => {
+		const ownBefore = Object.prototype.hasOwnProperty.call(performance, "now");
+		let calls = 0;
+		clockOf(() => {
+			calls += 1;
+			if (calls === 1) return new RealDate(1_700_000_000_000); // the Date read: not frozen, so the probe moves on
+			throw new Error("tock");
+		});
+		expect(run<ExecutorClockProbe>(executorClockSnippet())).toMatchObject({ source: "unknown", reason: "tock" });
+		expect(calls).toBe(2);
+		expect(Object.prototype.hasOwnProperty.call(performance, "now")).toBe(ownBefore);
+		expect(Math.abs(performance.now() - realNow())).toBeLessThan(1000);
+	});
 });

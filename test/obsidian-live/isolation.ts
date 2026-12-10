@@ -14,7 +14,6 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { PLUGIN_ID } from "./vault";
 
-
 export type FileFingerprint =
 	| { path: string; exists: false }
 	| { path: string; exists: true; sha256: string; size: number; mtimeMs: number };
@@ -64,14 +63,6 @@ export function compareFingerprints(before: FileFingerprint[], after: FileFinger
 			changes.push({ path: b.path, change: "changed" });
 	}
 	return changes;
-}
-
-/** Throws an error naming every changed file; returns quietly when isolated. */
-export function assertIsolated(before: FileFingerprint[], after: FileFingerprint[], mode: CompareMode = "content+mtime"): void {
-	const changes = compareFingerprints(before, after, mode);
-	if (changes.length === 0) return;
-	const lines = changes.map((c) => `  ${c.change}: ${c.path}`).join("\n");
-	throw new Error(`Isolation broken — the live run touched the owner's files:\n${lines}`);
 }
 
 export interface IsolationFilesOptions {
@@ -124,22 +115,31 @@ function hashiDataPath(vault: string): string {
 	return path.join(vault, ".obsidian", "plugins", PLUGIN_ID, "data.json");
 }
 
+export interface WriteScanExcludes {
+	/** Folders relative to `root` (e.g. `test/obsidian-live/output`), skipped where they are. */
+	paths?: readonly string[];
+	/** Folder names (e.g. `node_modules`, `.git`) skipped at any depth. */
+	names?: readonly string[];
+}
+
 /**
  * Files under `root` modified at or after `sinceMs` (mtime), skipping the folders
- * in `exclude` (paths relative to `root`, e.g. `.git`, `test/obsidian-live/output`).
- * The self-test uses it on the repo tree to prove a check wrote nothing outside
- * its temp dirs and the run output (PRD F1 AC4). Symlinks are not followed.
+ * named in `exclude`. The self-test uses it on the repo tree to prove a check
+ * wrote nothing outside its temp dirs and the run output (PRD F1 AC4). Symlinks
+ * are not followed.
  */
-export async function filesWrittenSince(root: string, sinceMs: number, exclude: readonly string[]): Promise<string[]> {
-	const skipped = new Set(exclude.map((rel) => path.resolve(root, rel)));
+export async function filesWrittenSince(root: string, sinceMs: number, exclude: WriteScanExcludes): Promise<string[]> {
+	const skippedPaths = new Set((exclude.paths ?? []).map((rel) => path.resolve(root, rel)));
+	const skippedNames = new Set(exclude.names ?? []);
 	const found: string[] = [];
 	const walk = async (dir: string): Promise<void> => {
 		const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
 		for (const entry of entries) {
 			const full = path.join(dir, entry.name);
-			if (skipped.has(full)) continue;
-			if (entry.isDirectory()) await walk(full);
-			else if (entry.isFile()) {
+			if (skippedPaths.has(full)) continue;
+			if (entry.isDirectory()) {
+				if (!skippedNames.has(entry.name)) await walk(full);
+			} else if (entry.isFile()) {
 				const info = await stat(full).catch(() => null);
 				if (info !== null && info.mtimeMs >= sinceMs) found.push(full);
 			}

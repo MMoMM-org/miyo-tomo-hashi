@@ -11,10 +11,14 @@
  * the seed, the profile is a temp one, Hashi makes no Docker contact and nothing
  * is written outside the temp dirs and the run output) and that an in-page
  * console error is captured and attributed. The run-wide fingerprint of the
- * owner's files is globalSetup's (isolationGate.ts). Its last check logs — never
- * asserts — which fallback path each host unknown took (discovery.ts →
- * run.log), the input of T5.2. No 007 row ids in the titles: these are not
- * checklist rows.
+ * owner's files is the run-log reporter's (runLog.ts, isolationGate.ts). Its last
+ * check logs — never asserts — which fallback path each host unknown took
+ * (discovery.ts → run.log), the input of T5.2. No 007 row ids in the titles:
+ * these are not checklist rows.
+ *
+ * The discovery check must stay LAST: it mutates settings (bridge off, typed
+ * values, a regenerated token) that the checks before it rely on being seeded
+ * (PRD Rule 2).
  */
 import { readFile, realpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -23,17 +27,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unexpectedEntries } from "./checkHooks";
 import { REPO_ROOT } from "./config";
 import { formatConsole } from "./evidence";
-import { discoveryBlock, runProbe, type DiscoveryResults } from "./discovery";
+import { DISCOVERY_KEYS, discoveryBlock, runProbe, type DiscoveryResults } from "./discovery";
 import { executorClockSnippet, hashiPreconditionSnippet, type ExecutorClockProbe, type HashiPrecondition } from "./discoveryProbes";
 import { buildVault, type VaultFiles } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
-import { filesWrittenSince, obsidianProfileDir } from "./isolation";
+import { filesWrittenSince, obsidianProfileDir, type WriteScanExcludes } from "./isolation";
 import { setSearchQuerySnippet, suggestionsSnippet, type SuggestionsState } from "./page";
 import { freePort } from "./standins";
 import { PLUGIN_ID } from "./vault";
 
 /** Repo folders a check may write to or that other tools touch during a run (vitest cache, the owner's own Obsidian on the QA vault). */
-const WRITE_SCAN_EXCLUDES = [".git", "node_modules", ".obsidian-cache", path.join("test", "obsidian-live", "output"), path.join("test", "Hashi", ".obsidian")];
+const WRITE_SCAN_EXCLUDES: WriteScanExcludes = {
+	names: [".git", "node_modules", "coverage"],
+	paths: [".obsidian-cache", path.join("test", "obsidian-live", "output"), path.join("test", "Hashi", ".obsidian")],
+};
 
 const LOCATION_FOLDERS = ["Inbox", "Projects"];
 const SEED_EXTRA: VaultFiles = { "Inbox/Welcome.md": "# Welcome\n", "Projects/Plan.md": "# Plan\n" };
@@ -149,9 +156,18 @@ describe.skipIf(!liveConfig.available)(`live harness self-test${skipNote}`, () =
 			return { event: null, tried };
 		});
 		results["inline-error"] = await runProbe(async () => {
+			// The seed runs the bridge, which locks Port ("Locked while the bridge is running."): stop it first, else the typing lands nowhere.
+			const lockedWhileRunning = (await d.row("Port"))?.control.disabled ?? null;
+			await d.setToggle("Enable", false);
+			const disabled = (await d.row("Port"))?.control.disabled ?? null;
+			const facts = { bridgeStopped: true, lockedWhileRunning, disabled };
+			if (disabled === true) return { via: null, invalid: false, ...facts, miss: "Port still disabled after stopping the bridge" };
 			await d.type("Port", "23026", "tab"); // Kado's port: rejected by validatePort
-			const row = await d.untilRow("Port", (r) => r.error !== null || r.invalid, "an inline error on Port", 5_000);
-			return { via: row.error?.via ?? null, invalid: row.invalid };
+			const row = await d
+				.untilRow("Port", (r) => r.error !== null || r.invalid, "an inline error on Port", 5_000)
+				.catch(() => null);
+			if (row === null) return { via: null, invalid: false, ...facts, miss: "no inline error within 5 s" };
+			return { via: row.error?.via ?? null, invalid: row.invalid, ...facts };
 		});
 		results["suggestions"] = await runProbe(async () => {
 			await d.type("Tomo inbox folder", "In", "none");
@@ -189,6 +205,6 @@ describe.skipIf(!liveConfig.available)(`live harness self-test${skipNote}`, () =
 		const raised = unexpectedEntries(s.console.since(probeMark));
 		if (raised.length > 0) console.warn(`[obsidian-live] discovery probes raised ${raised.length} console entries:\n${formatConsole(raised)}`);
 		hooks.start();
-		expect(Object.keys(results).length).toBe(10);
+		expect(Object.keys(results).length).toBe(DISCOVERY_KEYS.length);
 	}, 240_000);
 });

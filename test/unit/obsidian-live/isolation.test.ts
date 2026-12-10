@@ -10,7 +10,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-	assertIsolated,
 	compareFingerprints,
 	defaultIsolationFiles,
 	filesWrittenSince,
@@ -94,27 +93,6 @@ describe("compareFingerprints", () => {
 		const before = await fingerprint([profile, absent]);
 		const after = await fingerprint([profile, absent]);
 		expect(compareFingerprints(before, after)).toEqual([]);
-		expect(() => assertIsolated(before, after)).not.toThrow();
-	});
-});
-
-describe("assertIsolated", () => {
-	it("throws an error naming every changed file", async () => {
-		const before = await fingerprint([profile, data]);
-		await writeFile(profile, '{"vaults":{"x":{}}}');
-		await unlink(data);
-		const after = await fingerprint([profile, data]);
-
-		expect(() => assertIsolated(before, after)).toThrow(/changed: .*obsidian\.json/);
-		expect(() => assertIsolated(before, after)).toThrow(/deleted: .*data\.json/);
-	});
-
-	it("passes the comparison mode through: an mtime-only change is fine in content-only mode", async () => {
-		const before = await fingerprint([profile]);
-		await utimes(profile, new Date(2000, 0, 1), new Date(2000, 0, 1));
-		const after = await fingerprint([profile]);
-		expect(() => assertIsolated(before, after, "content")).not.toThrow();
-		expect(() => assertIsolated(before, after)).toThrow(/changed: .*obsidian\.json/);
 	});
 });
 
@@ -163,14 +141,30 @@ describe("filesWrittenSince", () => {
 		await writeFile(path.join(dir, "output", "run", "run.log"), "x");
 		await writeFile(path.join(dir, "src", "stray.md"), "x");
 
-		const written = await filesWrittenSince(dir, cutoff, ["output"]);
+		const written = await filesWrittenSince(dir, cutoff, { paths: ["output"] });
 		expect(written).toEqual([path.join(dir, "src", "stray.md")]);
+	});
+
+	it("skips excluded folder names at any depth, not only at the root", async () => {
+		const old = new Date(2000, 0, 1);
+		await utimes(profile, old, old);
+		await utimes(data, old, old);
+		const nested = path.join(dir, "packages", "a", "node_modules", "dep");
+		await mkdir(nested, { recursive: true });
+		await mkdir(path.join(dir, "coverage"), { recursive: true });
+		const cutoff = Date.now() - 1000;
+		await writeFile(path.join(nested, "index.js"), "x");
+		await writeFile(path.join(dir, "coverage", "lcov.info"), "x");
+		await writeFile(path.join(dir, "packages", "a", "stray.md"), "x");
+
+		const written = await filesWrittenSince(dir, cutoff, { names: ["node_modules", "coverage"] });
+		expect(written).toEqual([path.join(dir, "packages", "a", "stray.md")]);
 	});
 
 	it("returns nothing when only old files are present", async () => {
 		const old = new Date(2000, 0, 1);
 		await utimes(profile, old, old);
 		await utimes(data, old, old);
-		expect(await filesWrittenSince(dir, Date.now() - 1000, [])).toEqual([]);
+		expect(await filesWrittenSince(dir, Date.now() - 1000, {})).toEqual([]);
 	});
 });
