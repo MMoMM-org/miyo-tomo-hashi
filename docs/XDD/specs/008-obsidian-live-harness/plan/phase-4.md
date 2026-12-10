@@ -59,7 +59,7 @@ Enables one-command regeneration of the documentation images, a pinned Obsidian 
   4. Validate: unit tests green; build; lint
   5. Success: 12 images written to `assets/` `[ref: PRD/F6 AC1]`; stable size/theme/clock `[ref: PRD/F6 AC2]`; `--only` `[ref: PRD/F6 AC3]`; failure keeps the old image and reports `[ref: PRD/F6 AC4]`
 
-- [ ] **T4.4 Open-for-inspection command** `[activity: build-tooling]`
+- [x] **T4.4 Open-for-inspection command** `[activity: build-tooling]`
 
   1. Prime: manabi open/keep handling in `harness.ts` and `docs/live-testing.md` `[ref: SDD/ADR-10; SDD/Components — openSession]`
   2. Test: `test/unit/obsidian-live/openArgs.test.ts` (node) against pure `openArgs.ts` — `--empty` (Hashi only, no notes), `--docs` (docs vault), `--keep` (no cleanup), unknown flag rejected with usage; unavailable Obsidian → skip reason, exit 0
