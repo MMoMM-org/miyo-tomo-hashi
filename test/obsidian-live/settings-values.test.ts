@@ -95,6 +95,8 @@ describe.skipIf(!liveConfig.available)(`007 value validation and folder fields${
 	 */
 	const keepSetting = async (field: Field): Promise<unknown> => {
 		const start = (await s.driver.savedSetting(field.key)).memory;
+		// Never restore "undefined" into the field: no value in memory means Hashi is not loaded.
+		if (start === undefined) throw new Error(`Cannot keep "${field.row}": ${field.key} has no value in memory (Hashi not loaded?)`);
 		undoAfter(s, `restoring "${field.row}" to ${JSON.stringify(start)}`, async () => {
 			const d = s.driver;
 			const now = await d.savedSetting(field.key);
@@ -298,7 +300,6 @@ describe.skipIf(!liveConfig.available)(`007 value validation and folder fields${
 		const d = s.driver;
 		await keepSetting(HOOKS_DIR);
 		await d.openSettings();
-		await setSaved(HOOKS_DIR, "Scripts/hooks"); // its own starting value, so typing the hidden folder is a change
 		const all = await openPicker(HOOKS_DIR);
 		expect(all.filter(isHiddenPath), `hidden folders in the picker: ${JSON.stringify(all)}`).toEqual([]);
 		// Narrowed to the hidden folder's name: still nothing hidden offered (the popup may close instead).

@@ -33,19 +33,22 @@ export interface CoverageGaps {
 	unknown: string[];
 }
 
-const CHECK_NAME = /\b(it|test)\b/g;
+const CHECK_NAME = /\b(it|test|describe)\b/g;
 const IDENTIFIER_CHAR = /[\w$.]/;
 const MODIFIER = /^\.(\w+)/;
-/** Modifiers whose check never runs: such a check cannot cover a row. */
+/** Modifiers whose check (or group of checks) never runs: such a check cannot cover a row. */
 const NOT_RUN = ["skip", "todo"];
+/** Modifier that makes the runner skip every check of the file not marked with it. */
+const ONLY = "only";
 
 /**
  * The literal titles of the `it()` / `test()` calls in a suite's source, in order.
  * Comments and string, template and regex literal bodies are not code: a check
  * named there is ignored. A title the scan cannot read for certain (table-driven
  * `.each`, a computed or concatenated expression, an interpolated template, an
- * escape it cannot reproduce) throws, and so does a hard-skipped or todo check: the
- * gate must never pass on rows it did not see run.
+ * escape it cannot reproduce) throws, and so does a hard-skipped or todo check or
+ * `describe` group and any `.only` (on a check or a group): the gate must never pass
+ * on rows it did not see run. `describe` titles are not read; `.skipIf(…)` stays allowed.
  */
 export function titlesOf(source: string): string[] {
 	const code = codeOnly(source);
@@ -58,6 +61,16 @@ export function titlesOf(source: string): string[] {
 		const call = parseCall(code, name.index + name[0].length);
 		if (call === null) continue; // `it` / `test` not called: not a check
 		const where = `${name[1] ?? "it"}${call.modifiers.map((m) => `.${m}`).join("")}() at offset ${name.index}`;
+		if (call.modifiers.includes(ONLY)) {
+			throw new Error(`${where}: .only excludes the file's other checks at runtime, so their rows would not run (remove it)`);
+		}
+		if (name[1] === "describe") {
+			const skipped = call.modifiers.find((m) => NOT_RUN.includes(m));
+			if (skipped !== undefined) {
+				throw new Error(`${where}: a .${skipped} group never runs its checks, so they cannot cover a row (use .skipIf(condition) or remove it)`);
+			}
+			continue; // a group title claims no row
+		}
 		if (call.modifiers.includes("each")) throw new Error(`${where}: table-driven (.each) titles cannot be scanned statically`);
 		const notRun = call.modifiers.find((m) => NOT_RUN.includes(m));
 		if (notRun !== undefined) {
@@ -136,6 +149,9 @@ const REGEX_KEYWORD = /\b(?:return|typeof|case|do|else|in|of|void|yield|await)$/
  * `source` with comments and the bodies of string, template and regex literals
  * replaced by spaces (newlines kept, so offsets match). Quote characters and the
  * code inside template `${…}` stay. A lexer-lite: enough for test sources.
+ * Known limitation: whether `/` starts a regex or a division is guessed from the
+ * previous token, so an odd division can blank real code — that fails closed (a
+ * check hidden this way shows as an uncovered row), never as a false cover.
  */
 function codeOnly(source: string): string {
 	const out = source.split("");

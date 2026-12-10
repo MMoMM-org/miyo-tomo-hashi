@@ -43,10 +43,10 @@ describe("titlesOf (static title scan)", () => {
 		expect(titlesOf(String.raw`it("[007 5.2] C:\\x and \"q\"", () => {});`)).toEqual(['[007 5.2] C:\\x and "q"']);
 	});
 
-	it("reads modifier chains (it.skipIf(c), it.skipIf with nested parentheses, test.only, it.concurrent)", () => {
+	it("reads modifier chains (it.skipIf(c), it.skipIf with nested parentheses, test.runIf(c), it.concurrent)", () => {
 		const src = [
 			`it.skipIf(!ok)("[007 1.2] b", f);`,
-			`test.only("[007 1.3] c", f);`,
+			`test.runIf(ok)("[007 1.3] c", f);`,
 			`it.concurrent("[007 1.4] d", f);`,
 			`it.skipIf(!(a && b("x)")))("[007 1.5] e", f);`,
 		].join("\n");
@@ -59,6 +59,24 @@ describe("titlesOf (static title scan)", () => {
 		expect(() => titlesOf(`it.todo("[007 1.1] a");`)).toThrow(/todo.*cannot cover/);
 		expect(() => titlesOf(`test.todo("[007 1.1] a");`)).toThrow(/todo.*cannot cover/);
 		expect(() => titlesOf(`it.concurrent.skip("[007 1.1] a", f);`)).toThrow(/skip.*cannot cover/);
+	});
+
+	it("rejects skipped and todo describe groups: none of their checks runs", () => {
+		expect(() => titlesOf(`describe.skip("group", () => { it("[007 1.1] a", f); });`)).toThrow(/describe\.skip.*cannot cover/);
+		expect(() => titlesOf(`describe.todo("group");`)).toThrow(/describe\.todo.*cannot cover/);
+		expect(() => titlesOf(`describe.concurrent.skip("group", () => {});`)).toThrow(/describe\.concurrent\.skip.*cannot cover/);
+	});
+
+	it("rejects .only on checks and groups: it excludes the file's other checks at runtime", () => {
+		expect(() => titlesOf(`it.only("[007 1.1] a", f);`)).toThrow(/it\.only.*excludes/);
+		expect(() => titlesOf(`test.only("[007 1.1] a", f);`)).toThrow(/test\.only.*excludes/);
+		expect(() => titlesOf(`it.concurrent.only("[007 1.1] a", f);`)).toThrow(/only.*excludes/);
+		expect(() => titlesOf(`describe.only("group", () => { it("[007 1.1] a", f); });`)).toThrow(/describe\.only.*excludes/);
+	});
+
+	it("allows describe.skipIf / describe.runIf groups and reads the checks inside", () => {
+		const src = [`describe.skipIf(!ok)("group", () => {`, `\tit("[007 1.1] a", f);`, `});`, `describe.runIf(ok)("g2", () => { it("[007 1.2] b", f); });`].join("\n");
+		expect(titlesOf(src)).toEqual(["[007 1.1] a", "[007 1.2] b"]);
 	});
 
 	it("ignores commented-out checks (line and block comments)", () => {

@@ -240,6 +240,15 @@ describe("dragInPlace (007 9.11: a lone entry cannot move)", () => {
 		expect(outcome).toEqual({ ok: false, via: "html5-events", attempts: 3, tried: ["html5-events: list changed to []"] });
 	});
 
+	it("reports only the ways actually tried when an early way changed the list", async () => {
+		const hashi = hashiWith({ lists: { [TAGS.intro]: ["a/"] } });
+		hashi.answers.push(['"kind":"handle"', () => ((hashi.lists[TAGS.intro] = []), point(100))]);
+		hashi.answers.push(['"kind":"entry"', () => point(100, true, "entry")]);
+		const { d } = fakeDriver(hashi);
+		const outcome = await dragInPlace(d, TAGS, "a/", 0);
+		expect(outcome).toEqual({ ok: false, via: "mouse", attempts: 1, tried: ["mouse: list changed to []"] });
+	});
+
 	it("never throws for a way that fails; not ok when no way ran", async () => {
 		const hashi = hashiWith({ lists: { [TAGS.intro]: ["a/"] } });
 		hashi.answers.push(['"kind":"handle"', () => null]);

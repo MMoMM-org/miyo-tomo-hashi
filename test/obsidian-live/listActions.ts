@@ -108,6 +108,9 @@ export async function dismissPicker(d: Pick<ListDriver, "main" | "lookup" | "unt
 	await d.until(() => d.modals(), (ms) => !ms.some(isPicker(placeholder)), `the picker ${show(placeholder)} to close after Escape`);
 }
 
+/** The synthetic way of {@link dragInPlace}: dispatched events, no real input. */
+const HTML5_WAY = "html5-events";
+
 /**
  * Drags the list's only entry `entry` in place (007 9.11: "no effect; the entry
  * stays"): a mouse drag from its handle to half a row below it, the same slow
@@ -119,11 +122,9 @@ export async function dismissPicker(d: Pick<ListDriver, "main" | "lookup" | "unt
  * and the list never changed; `via` names every way that ran, joined with "+"
  * (or the way after which the list changed); `tried` holds each failed way's
  * reason, the change seen, or why only the synthetic way counted. Never throws
- * for a way — only when `entry` is not listed.
+ * for a way — only when `entry` is not listed. `attempts` counts the ways tried
+ * (fewer than all when a way changed the list).
  */
-/** The synthetic way of {@link dragInPlace}: dispatched events, no real input. */
-const HTML5_WAY = "html5-events";
-
 export async function dragInPlace(d: ListDriver, spec: ListSpec, entry: string, settleMs = DRAG_SETTLE_MS): Promise<DragOutcome> {
 	const before = (await d.list(spec.intro))?.entries ?? [];
 	if (!before.includes(entry)) throw new Error(`Cannot drag ${show(entry)}: it is not listed in "${spec.intro}" (${show(before)})`);
@@ -149,7 +150,9 @@ export async function dragInPlace(d: ListDriver, spec: ListSpec, entry: string, 
 	];
 	const ran: string[] = [];
 	const tried: string[] = [];
+	let attempts = 0;
 	for (const way of ways) {
+		attempts++;
 		try {
 			await way.run();
 		} catch (err) {
@@ -161,14 +164,14 @@ export async function dragInPlace(d: ListDriver, spec: ListSpec, entry: string, 
 		const after = (await d.list(spec.intro))?.entries ?? [];
 		if (!sameEntries(after, before)) {
 			tried.push(`${way.name}: list changed to ${show(after)}`);
-			return { ok: false, via: way.name, attempts: ways.length, tried };
+			return { ok: false, via: way.name, attempts, tried };
 		}
 	}
 	const via = ran.length > 0 ? ran.join("+") : null;
 	// "Unchanged" is the expected result, so a drag counts only when real mouse input reached the DOM.
 	const mouseRan = ran.some((name) => name !== HTML5_WAY);
 	if (!mouseRan && via !== null) tried.push(`no mouse drag ran: only synthetic ${HTML5_WAY} reached the list`);
-	return { ok: mouseRan, via, attempts: ways.length, tried };
+	return { ok: mouseRan, via, attempts, tried };
 }
 
 /** Clicks button `label` of the Suggestions editor's card `suggestionId` (a field label or the button's text) in its window. */
