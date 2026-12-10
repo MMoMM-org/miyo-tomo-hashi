@@ -1,0 +1,87 @@
+/**
+ * Failure evidence of the live harness (spec 008, SDD ADR-7, PRD F4 AC1). New — not in manabi.
+ *
+ * Why this file exists: a failed live check runs on the maintainer's host and
+ * leaves nothing behind once `afterEach` closes the windows, so `onTestFailed`
+ * saves what is needed to diagnose it first: a screenshot per window, the
+ * check's console slice and a state dump, in `failures/<row>-<slug>/` (the
+ * folder name summary.md links to). Every capture is best effort — one that
+ * throws is recorded, never allowed to lose the rest of the evidence.
+ */
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { ConsoleEntry } from "./consoleTap";
+import { failureDirName } from "./rows";
+
+export interface EvidenceInput {
+	/** Run output folder (`LiveConfig.outputDir`). */
+	outputDir: string;
+	/** Full check title, `[007 x.y] …`. */
+	title: string;
+	/** Screenshot captures by window label; each becomes `<label>.png`. */
+	screenshots: Record<string, () => Promise<Buffer>>;
+	/** The check's console slice (`tap.since(mark)`). */
+	console: ConsoleEntry[];
+	/** JSON-serialisable state dump (plugin/app state at failure). */
+	state: () => unknown;
+}
+
+export interface EvidenceResult {
+	dir: string;
+	/** Captures that failed, `"<what>: <message>"`. */
+	errors: string[];
+}
+
+const MAX_SUFFIX = 100;
+
+export async function writeEvidence(input: EvidenceInput): Promise<EvidenceResult> {
+	const dir = await claimDir(path.join(input.outputDir, "failures"), failureDirName(input.title));
+	const errors: string[] = [];
+
+	for (const [label, capture] of Object.entries(input.screenshots)) {
+		try {
+			await writeFile(path.join(dir, `${label}.png`), await capture());
+		} catch (err) {
+			errors.push(`screenshot ${label}: ${messageOf(err)}`);
+		}
+	}
+
+	await writeFile(path.join(dir, "console.txt"), formatConsole(input.console));
+
+	let state: unknown = null;
+	try {
+		state = await input.state();
+	} catch (err) {
+		errors.push(`state: ${messageOf(err)}`);
+	}
+	await writeFile(
+		path.join(dir, "state.json"),
+		`${JSON.stringify({ title: input.title, state: state ?? null, captureErrors: errors }, null, 2)}\n`,
+	);
+	return { dir, errors };
+}
+
+/** One line per entry: `<ISO time> <window> <kind>: <text>`. */
+export function formatConsole(entries: ConsoleEntry[]): string {
+	if (entries.length === 0) return "(no console entries)\n";
+	return entries.map((e) => `${new Date(e.at).toISOString()} ${e.window} ${e.kind}: ${e.text}\n`).join("");
+}
+
+/** Creates `<parent>/<name>`, or `<name>-2`, `-3`, … when taken — evidence is never overwritten. */
+async function claimDir(parent: string, name: string): Promise<string> {
+	await mkdir(parent, { recursive: true });
+	for (let n = 1; n <= MAX_SUFFIX; n++) {
+		const dir = path.join(parent, n === 1 ? name : `${name}-${n}`);
+		try {
+			await mkdir(dir);
+			return dir;
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+		}
+	}
+	throw new Error(`more than ${MAX_SUFFIX} evidence folders named ${name}`);
+}
+
+function messageOf(err: unknown): string {
+	return err instanceof Error ? err.message : String(err);
+}
