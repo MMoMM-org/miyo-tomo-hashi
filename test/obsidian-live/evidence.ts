@@ -18,7 +18,7 @@ export interface EvidenceInput {
 	outputDir: string;
 	/** Full check title, `[007 x.y] …`. */
 	title: string;
-	/** Screenshot captures by window label; each becomes `<label>.png`. */
+	/** Screenshot captures by window label; each becomes `<label>.png` (label sanitised to a file name). */
 	screenshots: Record<string, () => Promise<Buffer>>;
 	/** The check's console slice (`tap.since(mark)`). */
 	console: ConsoleEntry[];
@@ -40,7 +40,7 @@ export async function writeEvidence(input: EvidenceInput): Promise<EvidenceResul
 
 	for (const [label, capture] of Object.entries(input.screenshots)) {
 		try {
-			await writeFile(path.join(dir, `${label}.png`), await capture());
+			await writeFile(path.join(dir, `${fileSafe(label)}.png`), await capture());
 		} catch (err) {
 			errors.push(`screenshot ${label}: ${messageOf(err)}`);
 		}
@@ -54,11 +54,22 @@ export async function writeEvidence(input: EvidenceInput): Promise<EvidenceResul
 	} catch (err) {
 		errors.push(`state: ${messageOf(err)}`);
 	}
-	await writeFile(
-		path.join(dir, "state.json"),
-		`${JSON.stringify({ title: input.title, state: state ?? null, captureErrors: errors }, null, 2)}\n`,
-	);
+	const dump = (s: unknown): string =>
+		`${JSON.stringify({ title: input.title, state: s ?? null, captureErrors: errors }, null, 2)}\n`;
+	let json: string;
+	try {
+		json = dump(state);
+	} catch (err) {
+		errors.push(`state: not serialisable: ${messageOf(err)}`);
+		json = dump(null);
+	}
+	await writeFile(path.join(dir, "state.json"), json);
 	return { dir, errors };
+}
+
+/** A window label as a single file name: no path separators or other unsafe characters. */
+function fileSafe(label: string): string {
+	return label.replace(/[^A-Za-z0-9._-]/g, "_") || "window";
 }
 
 /** One line per entry: `<ISO time> <window> <kind>: <text>`. */

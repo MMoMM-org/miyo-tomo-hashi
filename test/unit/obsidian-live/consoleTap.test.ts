@@ -188,4 +188,119 @@ describe("consoleTap", () => {
 		await expect(tap.collect()).resolves.toBeUndefined();
 		expect(tap.since(0)).toEqual([]);
 	});
+
+	it("collect() pairs an object argument with its in-page twin despite different text", async () => {
+		const tap = createConsoleTap({ now: fixedNow });
+		const main = new FakeCdp();
+		await tap.attach(main, "main");
+
+		// console.error({ a: 1 }): CDP shows the object description, the page JSON.
+		main.emit("Runtime.consoleAPICalled", {
+			type: "error",
+			args: [{ type: "object", className: "Object", description: "Object" }],
+		});
+		main.pageBuffer = [{ kind: "error", text: '{"a":1}', at: 1000 }];
+		await tap.collect();
+
+		expect(tap.since(0)).toHaveLength(1);
+		expect(tap.since(0)[0]?.kind).toBe("error");
+	});
+
+	it("collect() pairs a non-Error unhandled rejection with its in-page twin", async () => {
+		const tap = createConsoleTap({ now: fixedNow });
+		const main = new FakeCdp();
+		await tap.attach(main, "main");
+
+		main.emit("Runtime.exceptionThrown", {
+			exceptionDetails: { text: "Uncaught (in promise)", exception: { type: "object", description: "Object" } },
+		});
+		main.pageBuffer = [{ kind: "exception", text: '{"code":1}', at: 1000 }];
+		await tap.collect();
+
+		expect(tap.since(0)).toHaveLength(1);
+		expect(tap.since(0)[0]?.kind).toBe("exception");
+	});
+
+	it("records a thrown string by its value and pairs it with its in-page twin", async () => {
+		const tap = createConsoleTap({ now: fixedNow });
+		const main = new FakeCdp();
+		await tap.attach(main, "main");
+
+		main.emit("Runtime.exceptionThrown", {
+			exceptionDetails: { text: "Uncaught", exception: { type: "string", value: "oops" } },
+		});
+		expect(tap.since(0)[0]?.text).toBe("oops");
+
+		main.pageBuffer = [{ kind: "exception", text: "oops", at: 4000 }];
+		await tap.collect();
+		expect(tap.since(0)).toHaveLength(1);
+	});
+
+	it("collect() keeps an in-page entry far apart in time as its own entry", async () => {
+		const tap = createConsoleTap({ now: fixedNow });
+		const main = new FakeCdp();
+		await tap.attach(main, "main");
+
+		main.consoleCall("error", "first");
+		main.pageBuffer = [
+			{ kind: "error", text: "first", at: 1000 },
+			{ kind: "error", text: "later, only in the page", at: 60_000 },
+		];
+		await tap.collect();
+
+		expect(tap.since(0).map((e) => e.text)).toEqual(["first", "later, only in the page"]);
+	});
+
+	it("falls back to the subtype or type for an argument without value or description", async () => {
+		const tap = createConsoleTap();
+		const main = new FakeCdp();
+		await tap.attach(main, "main");
+
+		main.emit("Runtime.consoleAPICalled", {
+			type: "error",
+			args: [{ type: "object", subtype: "null" }, { type: "symbol" }],
+		});
+
+		expect(tap.since(0)[0]?.text).toBe("null symbol");
+	});
+
+	it("rolls back a failed attach so a retry attaches fully", async () => {
+		const tap = createConsoleTap({ now: fixedNow });
+		const main = new FakeCdp();
+		const send = main.send.bind(main);
+		let failures = 1;
+		main.send = (method: string, params?: object): Promise<unknown> => {
+			if (method === "Runtime.enable" && failures-- > 0) return Promise.reject(new Error("not ready"));
+			return send(method, params);
+		};
+
+		await expect(tap.attach(main, "main")).rejects.toThrow("not ready");
+		expect(main.listeners("Runtime.consoleAPICalled")).toBe(0);
+		main.evaluated.length = 0;
+		await tap.collect();
+		expect(main.evaluated).toEqual([]);
+
+		await tap.attach(main, "main");
+		expect(main.listeners("Runtime.consoleAPICalled")).toBe(1);
+		expect(main.evaluated).toContain(IN_PAGE_TAP);
+		main.consoleCall("error", "after retry");
+		expect(tap.since(0).map((e) => e.text)).toEqual(["after retry"]);
+	});
+
+	it("detach() stops recording a target and collect() no longer evaluates it", async () => {
+		const tap = createConsoleTap();
+		const main = new FakeCdp();
+		await tap.attach(main, "main");
+
+		tap.detach(main);
+		main.consoleCall("error", "after detach");
+		main.evaluated.length = 0;
+		await tap.collect();
+
+		expect(main.listeners("Runtime.consoleAPICalled")).toBe(0);
+		expect(main.listeners("Runtime.exceptionThrown")).toBe(0);
+		expect(main.listeners("Log.entryAdded")).toBe(0);
+		expect(main.evaluated).toEqual([]);
+		expect(tap.since(0)).toEqual([]);
+	});
 });

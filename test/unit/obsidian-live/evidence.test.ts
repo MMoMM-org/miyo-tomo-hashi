@@ -87,6 +87,42 @@ describe("writeEvidence", () => {
 		expect(await readFile(path.join(result.dir, "console.txt"), "utf8")).toContain("no console entries");
 	});
 
+	it("still writes state.json when the state cannot be serialised (circular)", async () => {
+		const circular: Record<string, unknown> = { name: "loop" };
+		circular.self = circular;
+		const result = await writeEvidence({
+			outputDir,
+			title: TITLE,
+			screenshots: { main: () => Promise.resolve(PNG) },
+			console: [],
+			state: () => circular,
+		});
+
+		const state = JSON.parse(await readFile(path.join(result.dir, "state.json"), "utf8")) as Record<string, unknown>;
+		expect(state.state).toBeNull();
+		expect(state.title).toBe(TITLE);
+		expect(result.errors).toHaveLength(1);
+		expect(result.errors[0]).toMatch(/^state: /);
+		expect(state.captureErrors).toEqual(result.errors);
+		expect(await readdir(result.dir)).toContain("main.png");
+	});
+
+	it("keeps screenshot files inside the evidence folder whatever the window label", async () => {
+		const result = await writeEvidence({
+			outputDir,
+			title: TITLE,
+			screenshots: { "../escape/main": () => Promise.resolve(PNG) },
+			console: [],
+			state: () => ({}),
+		});
+
+		const files = await readdir(result.dir);
+		const png = files.filter((f) => f.endsWith(".png"));
+		expect(png).toHaveLength(1);
+		expect(png[0]).not.toMatch(/[/\\]/);
+		expect(await readdir(path.join(outputDir, "failures"))).toEqual([path.basename(result.dir)]);
+	});
+
 	it("never overwrites: a second check with the same folder name gets a -2 suffix", async () => {
 		const input = { outputDir, title: TITLE, screenshots: {}, console: [], state: () => ({}) };
 		const first = await writeEvidence(input);

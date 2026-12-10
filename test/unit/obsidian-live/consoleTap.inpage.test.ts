@@ -52,6 +52,20 @@ describe("in-page console tap", () => {
 		expect(entries[1]?.text).toContain("rejected promise");
 	});
 
+	it("records a thrown string by its value and a non-Error rejection as JSON", () => {
+		run<void>(IN_PAGE_TAP);
+
+		window.dispatchEvent(new ErrorEvent("error", { message: "Uncaught oops", error: "oops" }));
+		const rejection = new Event("unhandledrejection") as Event & { reason?: unknown };
+		rejection.reason = { code: 1 };
+		window.dispatchEvent(rejection);
+
+		expect(drain().map((e) => [e.kind, e.text])).toEqual([
+			["exception", "oops"],
+			["exception", '{"code":1}'],
+		]);
+	});
+
 	it("is idempotent: installing twice records each event once", () => {
 		const silence = vi.spyOn(console, "error").mockImplementation(() => {});
 		run<void>(IN_PAGE_TAP);
