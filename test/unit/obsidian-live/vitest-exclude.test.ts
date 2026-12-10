@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import unitConfig from "../../../vitest.config";
 import obsidianConfig from "../../../vitest.obsidian.config";
+import { LAUNCH_WAITS_MS, RESTART_TEST_TIMEOUT_MS, RESTART_WAITS_MS, TIMEOUTS } from "../../obsidian-live/lifecycle";
 
 const LIVE_FILE = "test/obsidian-live/selftest.test.ts";
 const HARNESS_UNIT_FILE = "test/unit/obsidian-live/config.test.ts";
@@ -49,10 +50,27 @@ describe("vitest.obsidian.config.ts (npm run test:obsidian)", () => {
 			fileParallelism: false,
 			retry: 0,
 			testTimeout: 90_000,
-			hookTimeout: 120_000,
+			hookTimeout: 270_000,
 			passWithNoTests: true,
 		});
 		expect(test.globalSetup).toEqual(["./test/obsidian-live/globalSetup.ts"]);
 		expect(test.reporters).toContain("./test/obsidian-live/bannerReporter.ts");
+	});
+
+	/** Room for the work between the waits (spawn, CDP connect, evaluates, window sizing). */
+	const MARGIN_MS = 20_000;
+
+	it("lets a slow launch or restart in a hook reach the harness's own diagnose/evidence message before vitest's hook timeout", () => {
+		// findWindow, layout, plugins-on after the reload, layout again (API fallback), plugin ready.
+		expect(LAUNCH_WAITS_MS).toBe(TIMEOUTS.window + 3 * TIMEOUTS.layout + TIMEOUTS.plugin);
+		expect(test.hookTimeout).toBeGreaterThanOrEqual(LAUNCH_WAITS_MS + MARGIN_MS);
+		// A suite may also restart in beforeAll/beforeEach.
+		expect(test.hookTimeout).toBeGreaterThanOrEqual(RESTART_WAITS_MS + MARGIN_MS);
+	});
+
+	it("gives a check that restarts Obsidian a per-test timeout above the restart's waits (testTimeout alone is too short)", () => {
+		expect(RESTART_WAITS_MS).toBe(TIMEOUTS.quit + TIMEOUTS.kill + LAUNCH_WAITS_MS);
+		expect(test.testTimeout).toBeLessThan(RESTART_WAITS_MS);
+		expect(RESTART_TEST_TIMEOUT_MS).toBeGreaterThanOrEqual(RESTART_WAITS_MS + MARGIN_MS);
 	});
 });

@@ -10,7 +10,16 @@
  *   afterEach:  attach new windows → await collect() → since(mark)
  *               → evidence (failed check OR unexpected console entries)
  *               → driver.resetUi() (notices, dialogs, settings)
+ *               → await collect() → since(mark) again (errors raised while resetting)
  *               → fail on error/exception/log-error entries (warn = evidence only)
+ *
+ * Reset-time errors (PRD F3 AC4 names "an error raised while closing settings")
+ * and CDP events still in flight when the first slice was read belong to the
+ * check that just ran — the next check re-marks, so nobody else would see them.
+ * They are listed in the failure separately ("while resetting the UI"). When the
+ * check already left evidence, that folder stands (it shows the screen before the
+ * reset) and no second one is written; otherwise evidence is written after the
+ * reset, with the full console slice — its screenshots show the reset screen.
  *
  * Deviation from the plan text ("onTestFailed → evidence"): in vitest 4.1.12
  * `onTestFailed` handlers run AFTER `afterEach` (@vitest/runner runTest), i.e.
@@ -83,26 +92,43 @@ export function createCheckHooks(ref: SessionRef, deps: CheckHookDeps = {}): Che
 			const entries = session.console.since(mark);
 			const unexpected = unexpectedEntries(entries);
 
-			if (outcome.failed || unexpected.length > 0) {
+			const saveEvidence = async (consoleSlice: ConsoleEntry[]): Promise<void> => {
 				const driver = session.driver;
 				try {
 					const result = await writeEvidence({
 						outputDir: session.outputDir,
 						title: outcome.title,
 						screenshots: driver.evidenceShots(),
-						console: entries,
+						console: consoleSlice,
 						state: () => driver.diagnose(),
 					});
 					log(`[obsidian-live] evidence: ${result.dir}${result.errors.length > 0 ? ` (incomplete: ${result.errors.join("; ")})` : ""}`);
 				} catch (err) {
 					log(`[obsidian-live] evidence for "${outcome.title}" could not be written: ${messageOf(err)}`);
 				}
-			}
+			};
+
+			const evidenceBeforeReset = outcome.failed || unexpected.length > 0;
+			if (evidenceBeforeReset) await saveEvidence(entries);
 
 			try {
 				await session.driver.resetUi();
 			} catch (err) {
 				problems.push(`Could not reset the UI after the check (settings/modals may leak into the next one): ${messageOf(err)}`);
+			}
+
+			// The tap is append-only: whatever follows the first slice arrived during the reset.
+			let afterReset: ConsoleEntry[] = entries;
+			try {
+				await session.console.collect();
+				afterReset = session.console.since(mark);
+			} catch (err) {
+				log(`[obsidian-live] console after resetting "${outcome.title}" could not be read: ${messageOf(err)}`);
+			}
+			const raisedByReset = unexpectedEntries(afterReset.slice(entries.length));
+			if (raisedByReset.length > 0) {
+				problems.unshift(`Unexpected console entries while resetting the UI after this check (ADR-7):\n${formatConsole(raisedByReset)}`);
+				if (!evidenceBeforeReset) await saveEvidence(afterReset);
 			}
 			if (unexpected.length > 0) {
 				problems.unshift(`Unexpected console entries during this check (ADR-7):\n${formatConsole(unexpected)}`);

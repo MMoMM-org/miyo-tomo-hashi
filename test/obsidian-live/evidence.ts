@@ -2,8 +2,9 @@
  * Failure evidence of the live harness (spec 008, SDD ADR-7, PRD F4 AC1). New — not in manabi.
  *
  * Why this file exists: a failed live check runs on the maintainer's host and
- * leaves nothing behind once `afterEach` closes the windows, so `onTestFailed`
- * saves what is needed to diagnose it first: a screenshot per window, the
+ * leaves nothing behind once the windows are closed, so the `afterEach` hook
+ * (checkHooks.ts — vitest 4 runs `onTestFailed` only after `afterEach`) saves
+ * what is needed to diagnose it first, before it resets the UI: a screenshot per window, the
  * check's console slice and a state dump, in `failures/<row>-<slug>/` (the
  * folder name summary.md links to). Every capture is best effort — one that
  * throws is recorded, never allowed to lose the rest of the evidence.

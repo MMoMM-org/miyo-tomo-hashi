@@ -13,10 +13,15 @@ import type { EvidenceInput, EvidenceResult } from "../../obsidian-live/evidence
 
 const entry = (kind: ConsoleKind, text: string, window = "main"): ConsoleEntry => ({ window, kind, text, at: 0 });
 
-/** A session whose calls are logged in order; `inPage` entries appear only once `collect()` ran. */
-function fakeSession(options: { before?: ConsoleEntry[]; during?: ConsoleEntry[]; inPage?: ConsoleEntry[]; resetFails?: boolean } = {}) {
+/**
+ * A session whose calls are logged in order. `inPage` entries sit in the in-page buffer and appear
+ * only once `collect()` drained it; `duringReset` entries are raised while `resetUi()` closes
+ * settings/modals and land in that buffer too (only a collect after the reset sees them).
+ */
+function fakeSession(options: { before?: ConsoleEntry[]; during?: ConsoleEntry[]; inPage?: ConsoleEntry[]; duringReset?: ConsoleEntry[]; resetFails?: boolean } = {}) {
 	const order: string[] = [];
 	const entries: ConsoleEntry[] = [...(options.before ?? [])];
+	const inPageBuffer: ConsoleEntry[] = [...(options.inPage ?? [])];
 	const evidence: EvidenceInput[] = [];
 	const session: CheckSession = {
 		outputDir: "/out",
@@ -28,7 +33,7 @@ function fakeSession(options: { before?: ConsoleEntry[]; during?: ConsoleEntry[]
 			},
 			collect: async () => {
 				order.push("collect");
-				entries.push(...(options.inPage ?? []));
+				entries.push(...inPageBuffer.splice(0));
 			},
 			since: (mark) => {
 				order.push("since");
@@ -40,6 +45,7 @@ function fakeSession(options: { before?: ConsoleEntry[]; during?: ConsoleEntry[]
 			diagnose: async () => ({ page: "state" }),
 			resetUi: async () => {
 				order.push("resetUi");
+				inPageBuffer.push(...(options.duringReset ?? []));
 				if (options.resetFails) throw new Error("renderer gone");
 				return { notices: 0, dialogs: 0, popups: 0 };
 			},
@@ -69,7 +75,7 @@ describe("createCheckHooks", () => {
 		const { hooks, order, evidence } = fakeSession({ during: [entry("warn", "deprecated")] });
 		hooks.start();
 		await hooks.finish({ title: TITLE, failed: false });
-		expect(order).toEqual(["mark", "syncWindows", "collect", "since", "resetUi"]);
+		expect(order).toEqual(["mark", "syncWindows", "collect", "since", "resetUi", "collect", "since"]);
 		expect(evidence).toEqual([]);
 	});
 
@@ -97,7 +103,7 @@ describe("createCheckHooks", () => {
 		const { hooks, order, evidence } = fakeSession({ during: [entry("warn", "w")] });
 		hooks.start();
 		await hooks.finish({ title: TITLE, failed: true });
-		expect(order).toEqual(["mark", "syncWindows", "collect", "since", "evidence", "resetUi"]);
+		expect(order).toEqual(["mark", "syncWindows", "collect", "since", "evidence", "resetUi", "collect", "since"]);
 		const input = evidence[0];
 		expect(input?.title).toBe(TITLE);
 		expect(input?.outputDir).toBe("/out");
@@ -111,8 +117,37 @@ describe("createCheckHooks", () => {
 		const hooks = createCheckHooks(session, { writeEvidence: async () => Promise.reject(new Error("disk full")), log: (l) => logs.push(l) });
 		hooks.start();
 		await hooks.finish({ title: TITLE, failed: true });
-		expect(order.at(-1)).toBe("resetUi");
+		expect(order).toContain("resetUi");
 		expect(logs.join("\n")).toMatch(/evidence.*disk full/);
+	});
+
+	it("fails the check whose reset raised a console error (e.g. closing settings), naming it, with evidence", async () => {
+		const { hooks, order, evidence } = fakeSession({ duringReset: [entry("error", "close settings boom", "settings")] });
+		hooks.start();
+		await expect(hooks.finish({ title: TITLE, failed: false })).rejects.toThrow(/while resetting the UI[\s\S]*settings error: close settings boom/);
+		expect(order).toEqual(["mark", "syncWindows", "collect", "since", "resetUi", "collect", "since", "evidence"]);
+		expect(evidence[0]?.title).toBe(TITLE);
+		expect(evidence[0]?.console.map((e) => e.text)).toEqual(["close settings boom"]);
+	});
+
+	it("reports reset-time errors once, next to the check's own, without a second evidence folder", async () => {
+		const { hooks, evidence } = fakeSession({ during: [entry("error", "check boom")], duringReset: [entry("exception", "reset boom")] });
+		hooks.start();
+		const failure = await hooks.finish({ title: TITLE, failed: false }).then(
+			() => "",
+			(err: unknown) => (err as Error).message,
+		);
+		expect(failure).toMatch(/during this check[\s\S]*check boom/);
+		expect(failure).toMatch(/while resetting the UI[\s\S]*reset boom/);
+		expect(failure.match(/check boom/g)).toHaveLength(1);
+		expect(evidence).toHaveLength(1);
+	});
+
+	it("ignores warnings raised during the reset", async () => {
+		const { hooks, evidence } = fakeSession({ duringReset: [entry("warn", "deprecated on close")] });
+		hooks.start();
+		await expect(hooks.finish({ title: TITLE, failed: false })).resolves.toBeUndefined();
+		expect(evidence).toEqual([]);
 	});
 
 	it("fails the check when the UI cannot be reset (the next check would inherit it)", async () => {
@@ -146,6 +181,6 @@ describe("installCheckHooks", () => {
 		session = late.session;
 		registered.before?.();
 		await registered.after?.({ task: { name: TITLE, result: { state: "pass" } } });
-		expect(late.order).toEqual(["mark", "syncWindows", "collect", "since", "resetUi"]);
+		expect(late.order).toEqual(["mark", "syncWindows", "collect", "since", "resetUi", "collect", "since"]);
 	});
 });

@@ -122,8 +122,8 @@ export interface VaultWriter {
 	remove(rel: string): Promise<void>;
 }
 
-/** True when `target` lies strictly inside `root` (never `root` itself). */
-function strictlyInside(root: string, target: string): boolean {
+/** True when `target` lies strictly inside `root` (never `root` itself); `..foo` is a name, not a parent. */
+export function strictlyInside(root: string, target: string): boolean {
 	const rel = path.relative(root, target);
 	return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
@@ -140,6 +140,16 @@ async function realpathOfExisting(file: string): Promise<string> {
 }
 
 /**
+ * True when the real path of `target` (or of its nearest existing ancestor) is `root`'s real path or
+ * lies inside it — i.e. no symlink on the way leads outside `root`.
+ */
+export async function realPathInside(root: string, target: string): Promise<boolean> {
+	const realRoot = await realpath(root);
+	const real = await realpathOfExisting(target);
+	return real === realRoot || strictlyInside(realRoot, real);
+}
+
+/**
  * Confinement is checked twice: lexically (the joined path must lie strictly inside the vault — never
  * the vault itself, so `remove("./")` cannot wipe it) and by real path (a symlink inside the vault must
  * not lead outside it). write/read follow the leaf, so the leaf's real path is checked; remove deletes a
@@ -150,10 +160,8 @@ export function vaultWriter(vault: string): VaultWriter {
 	const abs = async (rel: string, followLeaf: boolean): Promise<string> => {
 		const target = path.join(vault, ...vaultRelative(rel).split("/"));
 		if (!strictlyInside(vault, target)) throw refuse(rel, "not the vault itself or above it");
-		const realVault = await realpath(vault);
-		const real = await realpathOfExisting(followLeaf ? target : path.dirname(target));
-		// `real` may be the vault itself: the nearest existing ancestor of a new file, or a remove's parent.
-		if (real !== realVault && !strictlyInside(realVault, real)) throw refuse(rel, "a symlink leads outside the vault");
+		// The real path may be the vault itself: the nearest existing ancestor of a new file, or a remove's parent.
+		if (!(await realPathInside(vault, followLeaf ? target : path.dirname(target)))) throw refuse(rel, "a symlink leads outside the vault");
 		return target;
 	};
 	return {

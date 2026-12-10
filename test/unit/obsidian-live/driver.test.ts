@@ -7,7 +7,7 @@
  * check throws; review shots cost nothing unless opted in; disk reads never
  * leave the temp vault; drag is bounded-retry.
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -273,6 +273,28 @@ describe("disk reads in the temp vault", () => {
 		expect(() => driver.diskPath("a/../../b")).toThrow(/outside the temp vault/);
 		expect(() => driver.diskPath("")).toThrow(/outside the temp vault/);
 		expect(driver.diskPath(".obsidian/app.json")).toBe(path.join("/tmp/vault", ".obsidian", "app.json"));
+	});
+
+	it("accepts names that merely start with two dots (same confinement as the vault writer)", () => {
+		const { driver } = driverWith(fakeCdp("main"), null, { vaultDir: "/tmp/vault" });
+		expect(driver.diskPath("..foo")).toBe(path.join("/tmp/vault", "..foo"));
+		expect(driver.diskPath("a/..b/c.md")).toBe(path.join("/tmp/vault", "a", "..b", "c.md"));
+	});
+
+	it("refuses to read through a symlink that leads outside the temp vault", async () => {
+		dir = mkdtempSync(path.join(tmpdir(), "hashi-driver-"));
+		const vault = path.join(dir, "vault");
+		const outside = path.join(dir, "outside");
+		mkdirSync(vault);
+		mkdirSync(outside);
+		writeFileSync(path.join(outside, "secret.md"), "owner data");
+		symlinkSync(outside, path.join(vault, "escape"));
+		symlinkSync(path.join(outside, "secret.md"), path.join(vault, "leaf.md"));
+		writeFileSync(path.join(vault, "..foo"), "inside");
+		const { driver } = driverWith(fakeCdp("main"), null, { vaultDir: vault });
+		await expect(driver.readDisk("escape/secret.md")).rejects.toThrow(/outside the temp vault/);
+		await expect(driver.readDisk("leaf.md")).rejects.toThrow(/outside the temp vault/);
+		await expect(driver.readDisk("..foo")).resolves.toBe("inside");
 	});
 });
 

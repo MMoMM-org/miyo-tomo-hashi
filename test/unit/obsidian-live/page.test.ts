@@ -32,7 +32,7 @@
  *   7.7  modals ("Regenerate token?" buttons) + token   7.8  notices + token; standins
  *   7.9  settingRow("Status").desc per cycle; consoleTap
  *   8.1–8.25  setSearchQuery + searchHits (tab, text)
- *   8.26  activateSearchResult + settingsState.hashiTab + settingRow (row shown)
+ *   8.26  searchHits + pageActions searchHitPoint + settingsState.hashiTab + settingRow (row shown)
  *   9.1, 9.10, 9.18  list.empty   9.2  list.addLabel   9.3, 9.20  modals prompt items
  *   9.4–9.6, 9.8, 9.9, 9.14, 9.16, 9.18, 9.19  list.entries (+ disk read)
  *   9.7, 9.11  driver drag + list.entries   9.12, 9.13, 9.15, 9.17  modals (title, input,
@@ -43,9 +43,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import "obsidian";
-import { IN_PAGE_TAP as TAP_FROM_CONSOLE_TAP } from "../../obsidian-live/consoleTap";
 import {
-	activateSearchResultSnippet,
 	cleanStateSnippet,
 	CLEAN_STATE_MARK,
 	closeSettingsSnippet,
@@ -53,8 +51,6 @@ import {
 	HASHI_TAB_ID,
 	HASHI_TAB_NAME,
 	headerSnippet,
-	IN_PAGE_TAP,
-	installConsoleTapSnippet,
 	listSnippet,
 	lit,
 	modalsSnippet,
@@ -78,7 +74,6 @@ import {
 	type NoticesState,
 	type OutlineItem,
 	type SearchHits,
-	type SearchResultClick,
 	type SettingRow,
 	type SettingsState,
 	type StatusBarState,
@@ -86,7 +81,7 @@ import {
 } from "../../obsidian-live/page";
 import { HASHI_ICON_SVG } from "../../../src/settings/hashiIcon";
 
-type Global = typeof globalThis & { app?: unknown; __hashiConsoleTap?: unknown };
+type Global = typeof globalThis & { app?: unknown };
 const g = globalThis as Global;
 
 /** Indirect eval: the snippet sees only globals, as in the Obsidian window. */
@@ -98,8 +93,6 @@ const roundTrip = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 interface FakeView {
 	closed: boolean;
 	close?: () => void;
-	eval?: (src: string) => unknown;
-	__hashiConsoleTap?: unknown;
 	getComputedStyle?: (el: Element) => CSSStyleDeclaration;
 }
 
@@ -200,7 +193,6 @@ afterEach(() => {
 	document.body.innerHTML = "";
 	document.body.className = "";
 	delete g.app;
-	delete g.__hashiConsoleTap;
 });
 
 describe("lit and constants", () => {
@@ -214,10 +206,6 @@ describe("lit and constants", () => {
 		expect(HASHI_TAB_ID).toBe(manifest.id);
 		expect(HASHI_TAB_NAME).toBe(manifest.name);
 		expect(HASHI_ICON_SVG).toContain(`d="${HASHI_ICON_PATH_PREFIX}`);
-	});
-
-	it("re-exports consoleTap's in-page tap instead of a copy", () => {
-		expect(IN_PAGE_TAP).toBe(TAP_FROM_CONSOLE_TAP);
 	});
 });
 
@@ -461,16 +449,6 @@ describe.each(MODES)("settings search (%s)", (mode) => {
 		expect(run<SearchHits>(searchHitsSnippet())).toEqual({ via: "none", hits: [] });
 	});
 
-	it("clicks the Hashi hit first, exact before starts-with", () => {
-		const doc = mountSettings(mode, settingsShell(hashiTab(), "hashi", RESULTS));
-		const clicked: string[] = [];
-		doc.querySelectorAll(".setting-search-result-item").forEach((el, i) => el.addEventListener("click", () => clicked.push(`${i}`)));
-		expect(run<SearchResultClick>(activateSearchResultSnippet("port"))).toEqual({ clicked: true, seen: [`${HASHI_TAB_NAME} › Port`], mainDocument: mode === "modal" });
-		expect(run<SearchResultClick>(activateSearchResultSnippet("Hooks"))).toMatchObject({ seen: [`${HASHI_TAB_NAME} › Hooks directory`] });
-		expect(clicked).toEqual(["2", "1"]);
-		expect(run<SearchResultClick>(activateSearchResultSnippet("Debug logging"))).toEqual({ clicked: false, seen: ["Other plugin › Port", `${HASHI_TAB_NAME} › Hooks directory`, `${HASHI_TAB_NAME} › Port`], mainDocument: false });
-	});
-
 	it("types a query into the search input with an input event", () => {
 		const doc = mountSettings(mode, settingsShell(hashiTab()));
 		const input = doc.querySelector<HTMLInputElement>(".setting-search-container input");
@@ -694,25 +672,6 @@ describe("theme, clean state and console tap", () => {
 		expect(run<number>(undoCleanStateSnippet())).toBe(0);
 	});
 
-	it("installs the console tap once per reachable window", () => {
-		const pristine = console.error;
-		const view: FakeView = { closed: false };
-		view.eval = (src: string) => {
-			// Runs the tap with this fake window as its global (it reads globalThis + window).
-			return new Function("globalThis", "window", "console", `return ${src}`)(view, { addEventListener: () => undefined }, { error: () => undefined });
-		};
-		const settingsDoc = otherDocument("Settings", view);
-		settingsDoc.body.innerHTML = settingsShell(hashiTab());
-		g.app = { workspace: {}, setting: { containerEl: settingsDoc.querySelector(".modal-container") } };
-		try {
-			expect(run(installConsoleTapSnippet())).toEqual({ windows: 2, installed: 2 });
-			expect(run(installConsoleTapSnippet())).toEqual({ windows: 2, installed: 0 });
-			expect(Array.isArray(g.__hashiConsoleTap)).toBe(true);
-			expect(Array.isArray(view.__hashiConsoleTap)).toBe(true);
-		} finally {
-			console.error = pristine;
-		}
-	});
 });
 
 describe("tolerance and serialisability", () => {
@@ -725,7 +684,6 @@ describe("tolerance and serialisability", () => {
 		["list", listSnippet("Tag filters")],
 		["searchHits", searchHitsSnippet()],
 		["setSearchQuery", setSearchQuerySnippet("x")],
-		["activateSearch", activateSearchResultSnippet("Port")],
 		["navItem", navItemSnippet()],
 		["statusBar", statusBarSnippet()],
 		["modals", modalsSnippet()],

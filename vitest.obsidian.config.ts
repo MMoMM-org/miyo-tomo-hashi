@@ -21,8 +21,11 @@ export default defineConfig({
 		fileParallelism: false,
 		sequence: { shuffle: false, concurrent: false },
 		retry: 0,
+		// A check that restarts Obsidian in its body sets lifecycle RESTART_TEST_TIMEOUT_MS itself.
 		testTimeout: 90_000,
-		hookTimeout: 120_000,
+		// Above a launch's or restart's worst-case waits (lifecycle LAUNCH_WAITS_MS / RESTART_WAITS_MS
+		// + margin), so a slow start reports the harness's diagnose/evidence, not vitest's timeout.
+		hookTimeout: 270_000,
 		globalSetup: ["./test/obsidian-live/globalSetup.ts"],
 		passWithNoTests: true,
 		reporters: ["default", "./test/obsidian-live/bannerReporter.ts", "./test/obsidian-live/runLog.ts"],

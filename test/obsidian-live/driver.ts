@@ -65,7 +65,7 @@ import {
 import type { Theme } from "./png";
 import { ensureTheme, type DocumentTheme, type ShotTheme } from "./theme";
 import type { CdpClient } from "./types";
-import { PLUGIN_ID } from "./vault";
+import { PLUGIN_ID, realPathInside, strictlyInside } from "./vault";
 import { sleep, until } from "./wait";
 
 /** Default wait for UI reactions (re-render, save, status change). */
@@ -470,16 +470,20 @@ export class Driver {
 
 	// ── Disk (temp vault) ──────────────────────────────────────────────
 
-	/** Absolute path of vault-relative `rel`; throws when it would leave the temp vault. */
+	/**
+	 * Absolute path of vault-relative `rel`; throws when it lexically leaves the temp vault (vault.ts
+	 * confinement, shared with the restart writer). `readDisk` also checks the real path (symlinks).
+	 */
 	diskPath(rel: string): string {
 		const abs = path.resolve(this.vaultDir, ...rel.split("/"));
-		const inside = path.relative(this.vaultDir, abs);
-		if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) throw new Error(`Refusing to read ${JSON.stringify(rel)}: outside the temp vault`);
+		if (!strictlyInside(this.vaultDir, abs)) throw new Error(`Refusing to read ${JSON.stringify(rel)}: outside the temp vault`);
 		return abs;
 	}
 
-	readDisk(rel: string): Promise<string> {
-		return readFile(this.diskPath(rel), "utf8");
+	async readDisk(rel: string): Promise<string> {
+		const abs = this.diskPath(rel);
+		if (!(await realPathInside(this.vaultDir, abs))) throw new Error(`Refusing to read ${JSON.stringify(rel)}: outside the temp vault (a symlink leads out)`);
+		return readFile(abs, "utf8");
 	}
 
 	async readJson<T = unknown>(rel: string): Promise<T> {

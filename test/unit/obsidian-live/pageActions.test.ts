@@ -187,6 +187,14 @@ describe.each<Mode>(["modal", "window"])("setting-row action points (%s)", (mode
 		expect(run<SearchHitPoint>(searchHitPointSnippet("zzz"))).toEqual({ point: null, seen: ["General › Port", "MiYo Tomo Hashi › Port"] });
 	});
 
+	it("ranks an exact search hit before a starts-with one, else takes the starts-with hit", () => {
+		const results = `<div class="setting-search-result-group"><div class="setting-search-result-tab-label">MiYo Tomo Hashi</div>
+			<div class="setting-search-result-item">Port range</div><div class="setting-search-result-item">Hooks directory</div><div class="setting-search-result-item">Port</div></div>`;
+		mount(mode, shell(hashiTab([]), results));
+		expect(run<SearchHitPoint>(searchHitPointSnippet("port")).seen).toEqual(["MiYo Tomo Hashi › Port"]);
+		expect(run<SearchHitPoint>(searchHitPointSnippet("Hooks")).seen).toEqual(["MiYo Tomo Hashi › Hooks directory"]);
+	});
+
 	it("marks the settings document for the target lookup and reads it back", () => {
 		const doc = mount(mode, shell(hashiTab([])));
 		document.documentElement.setAttribute(TARGET_MARK, "stale");

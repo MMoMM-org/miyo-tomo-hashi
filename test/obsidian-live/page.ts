@@ -39,16 +39,11 @@
  * `.hashi-status-bar-bridge` (橋, statusBar.ts).
  *
  * By design this file also holds the action snippets (open/close settings,
- * search query/activate) and the pageState diagnostic: they share the prelude
+ * search query) and the pageState diagnostic: they share the prelude
  * (document reach, ADR-11 settings fallback) and are consumed by driver.ts
  * (T2.2), which owns the CDP calls around them. Click-point locators for
  * actions live in pageActions.ts, which reuses `sync`, `SEARCH_HITS` and the prelude.
  */
-
-import { IN_PAGE_TAP } from "./consoleTap";
-
-/** The in-page console tap (owned by consoleTap.ts), re-exported for snippet users. */
-export { IN_PAGE_TAP };
 
 /** Embeds a value as a JS literal. */
 export function lit(value: unknown): string {
@@ -460,25 +455,6 @@ export function setSearchQuerySnippet(query: string): string {
 	return true;`);
 }
 
-export interface SearchResultClick {
-	clicked: boolean;
-	/** The hit chosen ("<tab> › <text>"), or every hit seen when none matched. */
-	seen: string[];
-	mainDocument: boolean;
-}
-
-/**
- * Clicks the search hit for `name`: exact text first, then starts-with, Hashi's
- * group first.
- */
-export function activateSearchResultSnippet(name: string): string {
-	return sync(`${SEARCH_HITS}
-	const { hits, best } = __bestHit(${lit(name)});
-	if (!best) return { clicked: false, seen: hits.map((h) => h.tab + " › " + h.text), mainDocument: false };
-	best.item.click();
-	return { clicked: true, seen: [best.tab + " › " + best.text], mainDocument: best.item.ownerDocument === document };`);
-}
-
 // ── Nav icon, status bar, modals, notices ─────────────────────────────
 
 export interface NavItemState {
@@ -688,26 +664,6 @@ export function undoCleanStateSnippet(): string {
 	return sync(`const styles = __all("style[" + ${lit(CLEAN_STATE_MARK)} + "]");
 	styles.forEach((el) => el.remove());
 	return styles.length;`);
-}
-
-/**
- * Installs the in-page console tap (IN_PAGE_TAP, idempotent per window) into the
- * window of every reachable document. Returns how many windows were reached and
- * how many got a new tap. A settings window outside this page's reach gets it
- * from consoleTap.attach on its own target.
- */
-export function installConsoleTapSnippet(): string {
-	return sync(`let windows = 0;
-	let installed = 0;
-	for (const d of __docs()) {
-		const w = d.defaultView;
-		if (!w || typeof w.eval !== "function") continue;
-		windows++;
-		const had = !!w.__hashiConsoleTap;
-		w.eval(${lit(IN_PAGE_TAP)});
-		if (!had && w.__hashiConsoleTap) installed++;
-	}
-	return { windows, installed };`);
 }
 
 // ── Diagnostics ───────────────────────────────────────────────────────

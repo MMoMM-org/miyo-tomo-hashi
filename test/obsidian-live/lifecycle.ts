@@ -25,6 +25,25 @@ export const TIMEOUTS = {
 	settingsWindow: 5_000,
 } as const;
 
+/**
+ * Worst case of the readiness waits one launch runs in sequence (harness `start`): the vault
+ * window's CDP target, workspace layout, community plugins on after the reload, layout again
+ * (plugin-API fallback), plugin ready. vitest.obsidian.config.ts `hookTimeout` must exceed it,
+ * so a slow launch fails with the harness's diagnose/evidence message, not vitest's hook timeout.
+ */
+export const LAUNCH_WAITS_MS = TIMEOUTS.window + 3 * TIMEOUTS.layout + TIMEOUTS.plugin;
+
+/** Worst case of `restart`: the quit ladder (SIGTERM, SIGKILL) plus a launch. */
+export const RESTART_WAITS_MS = TIMEOUTS.quit + TIMEOUTS.kill + LAUNCH_WAITS_MS;
+
+/**
+ * Per-test timeout for a check that calls `LiveSession.restart` in its body: the config's
+ * `testTimeout` (90 s, sized for ordinary checks) is shorter than a restart's waits, so such
+ * a check passes this as `it(name, fn, RESTART_TEST_TIMEOUT_MS)`. Hooks are covered by the
+ * config's `hookTimeout`.
+ */
+export const RESTART_TEST_TIMEOUT_MS = 270_000;
+
 /** The parts of a `ChildProcess` the quit ladder uses. */
 export interface ChildLike {
 	/** Undefined when the spawn failed (ENOENT, EACCES): such a child never emits 'exit'. */

@@ -85,7 +85,10 @@ export interface LiveSession {
 	readonly logFile: string;
 	/** Attaches the console tap to newly opened windows and detaches closed ones; returns the extra windows attached. */
 	syncWindows(): Promise<number>;
-	/** Quit (SIGTERM → 10 s → SIGKILL), edit the vault, relaunch with a new temp profile. */
+	/**
+	 * Quit (SIGTERM → 10 s → SIGKILL), edit the vault, relaunch with a new temp profile.
+	 * Its worst case exceeds the 90 s testTimeout: a check calling it passes RESTART_TEST_TIMEOUT_MS (lifecycle.ts).
+	 */
 	restart(mutate?: (v: VaultWriter) => Promise<void>): Promise<void>;
 	/** Quits Obsidian and deletes the temp vault and profile (kept with HASHI_OBSIDIAN_KEEP=1). Safe to call twice. */
 	close(): Promise<void>;
