@@ -60,7 +60,7 @@ Turns the 89 automatable rows of spec 007's checklist into live checks with a st
   4. Validate: build; lint
   5. Success: rows covered `[ref: PRD/F3 AC1]`
 
-- [ ] **T3.4 Connection and IDE bridge checks** `[activity: testing]`
+- [x] **T3.4 Connection and IDE bridge checks** `[activity: testing]`
 
   1. Prime: rows 6.1, 6.2 and 7.3–7.9 (stand-ins for 7.4, 7.5, 7.8, 7.9) `[ref: SDD/Directory Map — settings-connection.test.ts, settings-bridge.test.ts; SDD/Implementation Examples — settings-bridge shape]`
   2. Test: `settings-connection.test.ts` (6.2 asserts only that the instance picker opens; no Docker change), `settings-bridge.test.ts` (bridge on a `freePort`; `bridgeClient` / `holdPort` started inside the check, stopped via `onTestFinished`; Copy check 7.6 skips with reason when the clipboard is unavailable); review shots for status + token rows
