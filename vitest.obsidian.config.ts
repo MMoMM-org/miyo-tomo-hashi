@@ -6,8 +6,10 @@ import { defineConfig } from "vitest/config";
  * files run one after another in a single forked worker, in a fixed order, without
  * retries. Elsewhere (container, CI) every check skips and the run exits 0;
  * globalSetup (and the banner reporter, for runs without live files) prints the
- * reason. Never part of `npm test` (vitest.config.ts excludes it). The reporter is
- * given as a path so this config imports no local module (vite native config loader).
+ * reason; the run-log reporter writes run.log and the per-row summary.md into the
+ * output folder (live runs only). Never part of `npm test` (vitest.config.ts excludes
+ * it). Reporters are given as paths so this config imports no local module (vite
+ * native config loader).
  */
 export default defineConfig({
 	test: {
@@ -23,6 +25,6 @@ export default defineConfig({
 		hookTimeout: 120_000,
 		globalSetup: ["./test/obsidian-live/globalSetup.ts"],
 		passWithNoTests: true,
-		reporters: ["default", "./test/obsidian-live/bannerReporter.ts"],
+		reporters: ["default", "./test/obsidian-live/bannerReporter.ts", "./test/obsidian-live/runLog.ts"],
 	},
 });
