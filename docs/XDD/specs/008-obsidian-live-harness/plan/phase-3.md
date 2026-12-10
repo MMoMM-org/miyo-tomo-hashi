@@ -23,6 +23,7 @@ phase: 3
 - ADR-8 default-port rows (7.1/7.2) skip when 23027 is busy; 6.2 only asserts the picker opens; stand-ins are started/stopped by the check.
 - ADR-5 9.20 uses `test/fixtures/suggestions/1115.json` + an invented `.md`.
 - Review shots (F5 AC1): brand header, sidebar icon light + dark, the four groups, IDE bridge status + token rows, tag-filter prompt — named after their rows.
+- Drag checks assert `DragOutcome.ok` and log `via`/`tried` (the helper never throws). Search checks must not trust `driver.search`'s 150 ms two-equal-reads settle heuristic blindly — harden it in T3.5 (wait until the hits reflect the query).
 - All files are host-only and skip in the container. Each task is verified in the container by `npm run build` (type-check) and by the row-coverage gate after T3.7; behaviour is proven in T5.2.
 
 **Dependencies**:

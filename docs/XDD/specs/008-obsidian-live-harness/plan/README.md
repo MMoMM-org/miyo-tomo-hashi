@@ -135,7 +135,7 @@ Each phase is defined in a separate file. Tasks follow red-green-refactor: **Pri
 > **Tracking Principle**: Track logical units that produce verifiable outcomes. The TDD cycle is the method, not separate tracked items.
 
 - [x] [Phase 1: Harness foundation](phase-1.md)
-- [ ] [Phase 2: Launch and driving layer](phase-2.md)
+- [x] [Phase 2: Launch and driving layer](phase-2.md)
 - [ ] [Phase 3: Spec 007 live suites](phase-3.md)
 - [ ] [Phase 4: Docs screenshots, version pin and open command](phase-4.md)
 - [ ] [Phase 5: Documentation and host validation](phase-5.md)

@@ -43,6 +43,9 @@
 | 2026-12-10 | Implementation started (/implement 008 → implement-incremental) | Plan validated; recorded tier Incremental matches plan/README.md; model tier hard (opus implementers) |
 | 2026-12-10 | Model escalation: T1.6 opus → opus@max | Trigger: second review FAIL (code quality: concurrent-attach path untested) |
 | 2026-12-10 | Phase 1 complete (T1.1–T1.7) | Suite gate 2895 → 3109 tests, 0 failures; drift check: no Missing; accepted interface changes folded into SDD (buildVault sync + createTempVault/writeProfile, ConsoleTap collect/detach, bannerReporter + HASHI_OBSIDIAN_RUN_STAMP, freePort probe, wait.until, CON-4 hash-only read of test/Hashi data.json, F4 AC2 per live run, ADR-7 warn = evidence only); Phase 2 integration contracts added to phase-2 Key Decisions |
+| 2026-12-10 | Model escalation: T2.1 opus → opus@max | Trigger: second review FAIL (spec compliance: row 7.8 Notice not locatable) |
+| 2026-12-10 | Model escalation: T2.4 opus → opus@max | Trigger: second review FAIL (code quality: inline-error probe race after stopping the bridge) |
+| 2026-12-10 | Phase 2 complete (T2.1–T2.5) | Suite gate 3109 → 3452 tests, 0 failures. Verified vitest 4.1.12 facts: onTestFailed runs after afterEach (evidence written in afterEach before resetUi, re-collect after reset); a throwing globalSetup teardown does not fail the run, so the isolation gate lives in the run-log reporter (onInit/onTestRunEnd, process.exitCode=1, Isolation lines in summary.md). Startup console errors are warned, not attributed. hookTimeout 270 s. Drift folded into SDD + plan; drag/search notes added to phase 3 |
 
 ## Context
 
