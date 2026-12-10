@@ -7,28 +7,25 @@
  * setting, so one launch on the standard seed serves them all. Every check opens
  * the settings itself; the per-check hooks close them again (PRD Rule 2). The
  * three checks that change Obsidian itself — the theme (2.1, 2.2) and Hashi's
- * enabled state (2.3) — undo it in `onTestFinished`, after the failure evidence
+ * enabled state (2.3) — undo it via checkHooks `undoAfter`, after the failure evidence
  * was taken, and fail when undoing it logs a console error.
  *
  * Titles start `[007 x.y]` (ADR-6): rows.ts maps them to the checklist, and the
  * expected values are the checklist's "Expected" column.
  */
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { unexpectedEntries } from "./checkHooks";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { undoAfter, unexpectedEntries, useTheme } from "./checkHooks";
+import { hasHashiHit, headerSearchHits, HEADER_TAGLINE, sentenceCaseProblem } from "./checks";
 import { formatConsole } from "./evidence";
 import { buildVault } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
 import { PLUGIN_READY } from "./lifecycle";
 import {
 	HASHI_TAB_NAME,
-	HEADER_TAGLINE,
-	headerSearchHits,
 	headerSnippet,
 	lit,
 	navItemsSnippet,
-	sentenceCaseProblem,
 	settingsOutlineSnippet,
-	themeProbeSnippet,
 	type BorderSide,
 	type HeaderState,
 	type NavItemState,
@@ -36,9 +33,7 @@ import {
 	type SearchHits,
 } from "./page";
 import { groupPointSnippet, navItemPointSnippet, selectorPointSnippet, type ActionPoint } from "./pageActions";
-import type { Theme } from "./png";
 import { freePort } from "./standins";
-import type { DocumentTheme } from "./theme";
 import { PLUGIN_ID } from "./vault";
 
 const MANIFEST_JSON = `.obsidian/plugins/${PLUGIN_ID}/manifest.json`;
@@ -102,29 +97,6 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 		return p;
 	};
 
-	/**
-	 * Runs `undo` once the check finished (after its evidence), with the console
-	 * watched: an error raised while undoing fails this check, not the next one.
-	 */
-	const undoAfter = (what: string, undo: () => Promise<void>): void => {
-		onTestFinished(async () => {
-			const mark = s.console.mark();
-			await undo();
-			await s.syncWindows();
-			await s.console.collect();
-			const raised = unexpectedEntries(s.console.since(mark));
-			if (raised.length > 0) throw new Error(`Unexpected console entries while ${what}:\n${formatConsole(raised)}`);
-		});
-	};
-
-	/** Switches to `theme` and restores the current one after the check. */
-	const useTheme = async (theme: Theme): Promise<void> => {
-		const docs = await s.driver.eval<DocumentTheme[]>(themeProbeSnippet());
-		const before = docs.find((d) => d.mainDocument)?.theme ?? "";
-		if (before === "light" || before === "dark") undoAfter(`restoring the ${before} theme`, async () => void (await s.driver.setTheme(before)));
-		await s.driver.setTheme(theme);
-	};
-
 	/** Hashi's sidebar entry and a reference entry (another, inactive one with an icon) — settings opened on their first tab. */
 	const icons = async (): Promise<{ hashi: NavItemState; reference: NavItemState }> => {
 		await s.driver.openSettings("first");
@@ -178,7 +150,7 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 		await d.openSettings();
 		for (const query of ["Documentation", HEADER_TAGLINE]) {
 			// Anchor on a known hit first, so "no header hit" is read from this query's results, not the pre-query screen.
-			const anchor = await d.search(SEARCH_ANCHOR, { accept: (h) => h.hits.some((hit) => hit.text === SEARCH_ANCHOR) });
+			const anchor = await d.search(SEARCH_ANCHOR, { accept: (h) => hasHashiHit(h, SEARCH_ANCHOR) });
 			const hits: SearchHits = await d.search(query, { changedFrom: anchor });
 			expect(headerSearchHits(hits), `header among the hits for ${JSON.stringify(query)}: ${JSON.stringify(hits)}`).toEqual([]);
 		}
@@ -216,7 +188,7 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 	// ── 2. Sidebar icon ────────────────────────────────────────────────
 
 	it("[007 2.1] light theme: the 橋 glyph shows next to the Hashi entry in the theme icon colour", async () => {
-		await useTheme("light");
+		await useTheme(s, "light");
 		const { hashi, reference } = await icons();
 		expect(hashi.hashiGlyph, "the 橋 glyph").toBe(true);
 		expect(hashi.iconColor, `icon colour like "${reference.name}"`).toBe(reference.iconColor);
@@ -224,7 +196,7 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 	});
 
 	it("[007 2.2] dark theme: the glyph is still visible, in the dark theme icon colour", async () => {
-		await useTheme("light");
+		await useTheme(s, "light");
 		const light = (await icons()).hashi.iconColor;
 		await s.driver.closeSettings();
 		await s.driver.setTheme("dark");
@@ -242,7 +214,7 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 		const before = others(await navItems());
 		await d.closeSettings();
 		// Plugin API, not the Community plugins toggle: same disable, without the toggle saving it to community-plugins.json.
-		undoAfter("re-enabling Hashi", async () => {
+		undoAfter(s, "re-enabling Hashi", async () => {
 			await d.eval(`app.plugins.enablePlugin(${lit(PLUGIN_ID)}).then(() => true)`);
 			await d.until(() => d.eval<boolean>(PLUGIN_READY), (ready) => ready === true, "Hashi to load again after re-enabling it", 30_000);
 		});

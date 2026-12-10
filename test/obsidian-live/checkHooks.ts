@@ -27,10 +27,12 @@
  * evidence is therefore written from `afterEach`, which sees the failed state
  * (`ctx.task.result.state === "fail"`) before it resets anything.
  */
-import { afterEach as vitestAfterEach, beforeEach as vitestBeforeEach } from "vitest";
+import { afterEach as vitestAfterEach, beforeEach as vitestBeforeEach, onTestFinished as vitestOnTestFinished } from "vitest";
 import type { ConsoleEntry, ConsoleKind, ConsoleTap } from "./consoleTap";
 import type { Driver } from "./driver";
 import { formatConsole, writeEvidence as writeEvidenceToDisk, type EvidenceInput, type EvidenceResult } from "./evidence";
+import { themeProbeSnippet } from "./page";
+import type { DocumentTheme, Theme } from "./theme";
 
 /** Kinds that fail a check (ADR-7); `warn` is recorded for evidence only. */
 export const FAILING_KINDS: readonly ConsoleKind[] = ["error", "exception", "log-error"];
@@ -162,4 +164,56 @@ export function installCheckHooks(session: SessionRef, api: HookApi = VITEST_HOO
 	api.beforeEach(() => hooks.start());
 	api.afterEach((ctx) => hooks.finish({ title: ctx.task.name, failed: ctx.task.result?.state === "fail" }));
 	return hooks;
+}
+
+// ── Undoing a check's changes to Obsidian ─────────────────────────────
+
+/** What `undoAfter` needs of a live session (a `LiveSession` fits). */
+export interface UndoSession {
+	readonly console: Pick<ConsoleTap, "mark" | "since" | "collect">;
+	syncWindows?(): Promise<unknown>;
+}
+
+/** Registers a handler that runs once the current check finished (vitest `onTestFinished`; injectable for unit tests). */
+export type OnTestFinished = (fn: () => Promise<void>) => void;
+
+const VITEST_ON_TEST_FINISHED: OnTestFinished = (fn) => vitestOnTestFinished(() => fn());
+
+/**
+ * Undoes a check's change to Obsidian itself (theme, plugin enabled state, …)
+ * once the check finished — after its failure evidence was taken, so the
+ * evidence shows the changed state — with the console watched: an error raised
+ * while undoing fails THIS check, not the next one. Call it inside the check,
+ * before making the change, so a failing change is still undone.
+ */
+export function undoAfter(session: UndoSession, what: string, undo: () => Promise<void>, onFinished: OnTestFinished = VITEST_ON_TEST_FINISHED): void {
+	onFinished(async () => {
+		const mark = session.console.mark();
+		await undo();
+		await session.syncWindows?.();
+		await session.console.collect();
+		const raised = unexpectedEntries(session.console.since(mark));
+		if (raised.length > 0) throw new Error(`Unexpected console entries while ${what}:\n${formatConsole(raised)}`);
+	});
+}
+
+/** What `useTheme` needs of a live session (a `LiveSession` fits). */
+export interface ThemeSession extends UndoSession {
+	readonly driver: Pick<Driver, "eval" | "setTheme">;
+}
+
+/**
+ * Switches Obsidian to `theme` for the current check (007 2.1/2.2) and restores
+ * the main window's current theme after it (`undoAfter`). Throws — before
+ * switching — when the current theme is neither light nor dark, since
+ * `setTheme` could not restore it and the change would leak into later checks.
+ */
+export async function useTheme(session: ThemeSession, theme: Theme, onFinished: OnTestFinished = VITEST_ON_TEST_FINISHED): Promise<void> {
+	const docs = await session.driver.eval<DocumentTheme[]>(themeProbeSnippet());
+	const before = docs.find((d) => d.mainDocument)?.theme ?? "";
+	if (before !== "light" && before !== "dark") {
+		throw new Error(`Cannot switch to the ${theme} theme: the main window shows ${before === "" ? "no theme class" : before}, which cannot be restored afterwards`);
+	}
+	undoAfter(session, `restoring the ${before} theme`, async () => void (await session.driver.setTheme(before)), onFinished);
+	await session.driver.setTheme(theme);
 }

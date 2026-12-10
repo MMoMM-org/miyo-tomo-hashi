@@ -7,7 +7,17 @@
  * unexpected error/exception/log-error entries — warnings are evidence only.
  */
 import { describe, expect, it } from "vitest";
-import { createCheckHooks, installCheckHooks, unexpectedEntries, type CheckSession, type HookApi } from "../../obsidian-live/checkHooks";
+import {
+	createCheckHooks,
+	installCheckHooks,
+	undoAfter,
+	unexpectedEntries,
+	useTheme,
+	type CheckSession,
+	type HookApi,
+	type OnTestFinished,
+	type ThemeSession,
+} from "../../obsidian-live/checkHooks";
 import type { ConsoleEntry, ConsoleKind } from "../../obsidian-live/consoleTap";
 import type { EvidenceInput, EvidenceResult } from "../../obsidian-live/evidence";
 
@@ -182,5 +192,88 @@ describe("installCheckHooks", () => {
 		registered.before?.();
 		await registered.after?.({ task: { name: TITLE, result: { state: "pass" } } });
 		expect(late.order).toEqual(["mark", "syncWindows", "collect", "since", "resetUi", "collect", "since"]);
+	});
+});
+
+/** A session for the undo helpers: `raised` entries land in the in-page buffer while `undo` runs. */
+function undoSession(options: { raised?: ConsoleEntry[]; theme?: string } = {}) {
+	const order: string[] = [];
+	const entries: ConsoleEntry[] = [entry("error", "before the mark")];
+	const inPage: ConsoleEntry[] = [];
+	const themes: string[] = [];
+	let shown = options.theme ?? "light";
+	const session: ThemeSession = {
+		console: {
+			mark: () => (order.push("mark"), entries.length),
+			collect: async () => void (order.push("collect"), entries.push(...inPage.splice(0))),
+			since: (mark) => (order.push("since"), entries.slice(mark)),
+		},
+		syncWindows: async () => void order.push("syncWindows"),
+		driver: {
+			eval: async <T>(): Promise<T> => [{ mainDocument: false, theme: "dark" }, { mainDocument: true, theme: shown }] as T,
+			setTheme: async (theme) => {
+				order.push(`setTheme ${theme}`);
+				themes.push(theme);
+				shown = theme;
+				return "app.changeTheme";
+			},
+		},
+	};
+	const finished: Array<() => Promise<void>> = [];
+	const onFinished: OnTestFinished = (fn) => void finished.push(fn);
+	const raise = () => inPage.push(...(options.raised ?? []));
+	return { session, order, themes, finished, onFinished, raise };
+}
+
+describe("undoAfter", () => {
+	it("defers the undo to test end, then syncs windows and drains the console", async () => {
+		const { session, order, finished, onFinished, raise } = undoSession();
+		let undone = false;
+		undoAfter(session, "re-enabling Hashi", async () => void ((undone = true), raise(), order.push("undo")), onFinished);
+		expect(undone).toBe(false);
+		expect(finished).toHaveLength(1);
+		await finished[0]?.();
+		expect(order).toEqual(["mark", "undo", "syncWindows", "collect", "since"]);
+	});
+
+	it("fails the check when the undo raised a console error, naming what it undid", async () => {
+		const { session, finished, onFinished, raise } = undoSession({ raised: [entry("warn", "w"), entry("exception", "enable boom", "settings")] });
+		undoAfter(session, "re-enabling Hashi", async () => void raise(), onFinished);
+		const failure = await finished[0]?.().then(
+			() => "",
+			(err: unknown) => (err as Error).message,
+		);
+		expect(failure).toMatch(/while re-enabling Hashi[\s\S]*enable boom/);
+		expect(failure).not.toMatch(/before the mark|\bw\b/);
+	});
+
+	it("passes when the undo raised only warnings", async () => {
+		const { session, finished, onFinished, raise } = undoSession({ raised: [entry("warn", "deprecated")] });
+		undoAfter(session, "x", async () => void raise(), onFinished);
+		await expect(finished[0]?.()).resolves.toBeUndefined();
+	});
+});
+
+describe("useTheme", () => {
+	it("switches the theme and restores the main window's previous one after the check", async () => {
+		const { session, themes, finished, onFinished } = undoSession({ theme: "dark" });
+		await useTheme(session, "light", onFinished);
+		expect(themes).toEqual(["light"]);
+		await finished[0]?.();
+		expect(themes).toEqual(["light", "dark"]);
+	});
+
+	it("registers the restore even when the theme already matches", async () => {
+		const { session, themes, finished, onFinished } = undoSession({ theme: "light" });
+		await useTheme(session, "light", onFinished);
+		await finished[0]?.();
+		expect(themes).toEqual(["light", "light"]);
+	});
+
+	it("throws before switching when the current theme cannot be restored", async () => {
+		const { session, themes, finished, onFinished } = undoSession({ theme: "" });
+		await expect(useTheme(session, "dark", onFinished)).rejects.toThrow(/no theme class.*cannot be restored/);
+		expect(themes).toEqual([]);
+		expect(finished).toEqual([]);
 	});
 });

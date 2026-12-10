@@ -1,0 +1,75 @@
+/**
+ * Pure check helpers of the live suites (spec 008 Phase 3).
+ *
+ * Why this file exists: page.ts holds the in-page snippets that READ Obsidian;
+ * the logic a check applies to what they return (is this hit the header, has
+ * the search settled, is this heading sentence case) is plain TypeScript that
+ * runs in Node and is unit-tested in test/unit/obsidian-live/checks.test.ts.
+ * Keeping it here keeps page.ts to snippets; every Phase 3 suite puts its
+ * pure helpers in this module.
+ */
+import { HASHI_TAB_NAME, type SearchHit, type SearchHits } from "./page";
+
+/** Hashi's header tagline (src/settings/HeaderSection.ts TAGLINE; checks.test.ts guards the copy). */
+export const HEADER_TAGLINE = "Bridge to your Tomo session — chat, review, run.";
+
+/** A hit in Hashi's group, or in a group the markup does not name (generic fallback, tab ""). */
+const inHashiTab = (hit: SearchHit): boolean => hit.tab === HASHI_TAB_NAME || hit.tab === "";
+
+/**
+ * Search hits that show Hashi's brand header (007 1.4 expects none): a hit naming
+ * the plugin, the tagline or the "Documentation" link, in Hashi's group or in a
+ * group the markup does not name (generic fallback). Hashi's own rows and other
+ * tabs' "Documentation" hits are not the header.
+ */
+export function headerSearchHits(hits: SearchHits): SearchHit[] {
+	return hits.hits.filter((h) => inHashiTab(h) && (h.text.includes(HASHI_TAB_NAME) || h.text.includes(HEADER_TAGLINE) || /\bDocumentation\b/.test(h.text)));
+}
+
+/**
+ * Whether the search shows Hashi's hit for `name`: a hit in Hashi's (or an
+ * unnamed) group whose text contains it, case-insensitive. A hit's text is the
+ * whole result item (name plus description, page.ts SEARCH_HITS), so equality
+ * would never match; containment is what page.ts `__bestHit` matches on too.
+ */
+export function hasHashiHit(hits: SearchHits, name: string): boolean {
+	const wanted = name.toLowerCase();
+	return hits.hits.some((h) => inHashiTab(h) && h.text.toLowerCase().includes(wanted));
+}
+
+export interface SearchSettle {
+	/** The hits shown before the query: never settle on them (Obsidian may not have re-rendered yet). */
+	changedFrom?: SearchHits;
+	/** Settle only once this holds (e.g. a known query shows its row). */
+	accept?: (hits: SearchHits) => boolean;
+}
+
+/**
+ * Stateful accept function for polling search hits: true on the second of two
+ * equal reads in a row that differ from `changedFrom` and satisfy `accept`.
+ * Two equal reads alone may be the pre-query screen when Obsidian debounces the
+ * search; anchoring on a different, known state closes that gap.
+ */
+export function searchSettler(settle: SearchSettle): (hits: SearchHits) => boolean {
+	const baseline = settle.changedFrom === undefined ? null : JSON.stringify(settle.changedFrom.hits);
+	let previous: string | null = null;
+	return (hits) => {
+		const key = JSON.stringify(hits.hits);
+		const stable = key === previous;
+		previous = key;
+		return stable && key !== baseline && (settle.accept?.(hits) ?? true);
+	};
+}
+
+/**
+ * Why `text` is not sentence case (007 3.2), or null: the first letter upper
+ * case, every later word lower case unless it is one of `properNouns`.
+ */
+export function sentenceCaseProblem(text: string, properNouns: readonly string[]): string | null {
+	const words = text.trim().split(/\s+/).filter((w) => w !== "");
+	const first = words[0];
+	if (first === undefined) return "empty heading";
+	if (first[0] !== first[0]?.toUpperCase()) return `${JSON.stringify(text)}: first letter is not upper case`;
+	const capitalised = words.slice(1).find((w) => /^\p{Lu}/u.test(w) && !properNouns.includes(w));
+	return capitalised === undefined ? null : `${JSON.stringify(text)}: ${JSON.stringify(capitalised)} is capitalised`;
+}
