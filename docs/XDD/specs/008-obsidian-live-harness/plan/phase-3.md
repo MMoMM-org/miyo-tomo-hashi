@@ -52,7 +52,7 @@ Turns the 89 automatable rows of spec 007's checklist into live checks with a st
   4. Validate: build; lint
   5. Success: rows covered `[ref: PRD/F3 AC1]`; default-port check skips instead of failing `[ref: PRD/F7 AC2]`
 
-- [ ] **T3.3 Value validation and folder checks** `[activity: testing]`
+- [x] **T3.3 Value validation and folder checks** `[activity: testing]`
 
   1. Prime: rows 4.4, 5.1–5.12 `[ref: SDD/Directory Map — settings-values.test.ts]`
   2. Test: `settings-values.test.ts` — type, commit, read back from `data.json` on disk and from the UI; invalid input shows the inline error (ADR-11 fallback element)
