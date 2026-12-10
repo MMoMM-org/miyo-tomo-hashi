@@ -1,6 +1,6 @@
 ---
 title: "Phase 5: Documentation and host validation"
-status: pending
+status: in_progress
 version: "1.0"
 phase: 5
 ---
@@ -31,7 +31,7 @@ phase: 5
 
 Documents the harness and proves it end-to-end on the host — the gate for spec 007's merge.
 
-- [ ] **T5.1 Live-testing guide and doc touch-ups** `[activity: documentation]`
+- [x] **T5.1 Live-testing guide and doc touch-ups** `[activity: documentation]`
 
   1. Prime: manabi `docs/live-testing.md`; Hashi `docs/development.md`, `docs/chat.md`, `docs/instruction-executor.md` `[ref: PRD/F8 AC1; SDD/Directory Map — docs/]`
   2. Test: a reader test of `docs/live-testing.md` against F8 AC1 (prerequisites: macOS, Obsidian ≥ `minAppVersion`; commands `test:obsidian`, `docs:screenshots`, `obsidian:open`, asar script; options `HASHI_OBSIDIAN_REVIEW_SHOTS`, `HASHI_OBSIDIAN_KEEP`, `--only`, `--empty|--docs|--keep`, `OBSIDIAN_BIN/ASAR/EXPECT_VERSION`; output folder layout; how to add a check incl. the row-id title rule and the coverage gate; warning: plain `npm run build`, never `HASHI_DEPLOY_VAULT`)
