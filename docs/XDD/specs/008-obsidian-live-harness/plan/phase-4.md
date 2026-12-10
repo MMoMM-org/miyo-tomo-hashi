@@ -35,7 +35,7 @@ phase: 4
 
 Enables one-command regeneration of the documentation images, a pinned Obsidian version, and an inspectable temporary instance.
 
-- [ ] **T4.1 Obsidian version pin script** `[activity: build-tooling]` `[parallel: true]`
+- [x] **T4.1 Obsidian version pin script** `[activity: build-tooling]` `[parallel: true]`
 
   1. Prime: manabi `scripts/fetch-obsidian-asar.mjs`, `live-unit/fetchAsar.test.ts` `[ref: SDD/ADR-10]`
   2. Test: `test/unit/obsidian-live/fetchAsar.test.ts` — version argument parsing (`x.y.z`, `latest`), https-only, host allowlist on every redirect, size caps, timeouts, no partial file on failure, cache hit skips the download, prints the `OBSIDIAN_ASAR` path (network mocked)
