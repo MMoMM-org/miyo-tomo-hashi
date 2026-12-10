@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Docs screenshots, version pin and open command"
-status: pending
+status: in_progress
 version: "1.0"
 phase: 4
 ---
@@ -43,7 +43,7 @@ Enables one-command regeneration of the documentation images, a pinned Obsidian 
   4. Validate: unit tests green; build; lint
   5. Success: the pinned asar is downloaded once to the local cache and its path printed for `OBSIDIAN_ASAR` `[ref: PRD/F9 AC1]` (detection of an ignored asar is the version gate's job — T1.1/T2.3)
 
-- [ ] **T4.2 Docs demo vault** `[activity: data-architecture]` `[parallel: true]`
+- [x] **T4.2 Docs demo vault** `[activity: data-architecture]` `[parallel: true]`
 
   1. Prime: `test/fixtures/instructions/current-set.json` (shape), Hashi schema validator, hook loader (`.cjs` only) `[ref: SDD/ADR-5, ADR-9; SDD/Components — docsVault]`
   2. Test: `test/unit/obsidian-live/docsVault.test.ts` — the demo instruction set passes Hashi's validator; the gate hook is `.cjs`; file map contains only invented content (no path or text from `test/Hashi/`); the run-log fixture/frozen timestamps are fixed values
