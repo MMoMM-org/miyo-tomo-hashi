@@ -1,0 +1,115 @@
+// Ported from MMoMM-org/obsidian-manabi test/live/vault.ts (MIT). Changes: plugin id miyo-tomo-hashi,
+// styles.css required (Hashi's build always emits it), binary file contents, the build-missing message
+// names `run npm run build first`, copyTempVault/ownedVaultDir dropped (Hashi seeds are file maps only).
+/**
+ * Temp vault and isolated Obsidian profile of the live harness (spec 008, SDD ADR-5, PRD F1 AC2).
+ *
+ * Why this file exists: every live check runs against a throwaway vault that holds only its seeded
+ * files plus the fresh plugin build, and a throwaway Electron `--user-data-dir` whose `obsidian.json`
+ * lists only that vault. Obsidian then never reads or writes the owner's real profile, vault list or
+ * QA vault (`test/Hashi/`, CON-4), and runs next to the owner's own Obsidian (CON-6).
+ */
+
+import { randomBytes } from "node:crypto";
+import { constants } from "node:fs";
+import { copyFile, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { VaultFiles } from "./fixtures";
+import { asarVersionOf } from "./version";
+
+export const PLUGIN_ID = "miyo-tomo-hashi";
+/** What `npm run build` puts into `build/` (esbuild.config.mjs, production). */
+const PLUGIN_FILES = ["main.js", "manifest.json", "styles.css"];
+
+export interface VaultOptions {
+	/** Folder with the plugin build (`build/` by default, HASHI_OBSIDIAN_PLUGIN_DIR). */
+	pluginDir: string;
+	/** Parent of the temp vault folder (default: the OS temp dir). */
+	tmpRoot?: string;
+}
+
+function vaultRelative(file: string): string {
+	const normal = path.posix.normalize(file.replace(/\\/g, "/"));
+	if (file === "" || path.posix.isAbsolute(normal) || normal === ".." || normal.startsWith("../")) {
+		throw new Error(`Fixture path must be vault-relative inside the vault: ${JSON.stringify(file)}`);
+	}
+	return normal;
+}
+
+async function exists(file: string): Promise<boolean> {
+	return stat(file).then(
+		() => true,
+		() => false,
+	);
+}
+
+async function installPlugin(vault: string, pluginDir: string): Promise<void> {
+	for (const name of PLUGIN_FILES) {
+		const source = path.join(pluginDir, name);
+		if (!(await exists(source))) {
+			throw new Error(`Plugin build not found: ${source} — run npm run build first (or set HASHI_OBSIDIAN_PLUGIN_DIR).`);
+		}
+	}
+	const target = path.join(vault, ".obsidian", "plugins", PLUGIN_ID);
+	await mkdir(target, { recursive: true });
+	for (const name of PLUGIN_FILES) await copyFile(path.join(pluginDir, name), path.join(target, name));
+}
+
+/**
+ * Writes a temp vault: the generated Obsidian config (community plugins with Hashi enabled, empty
+ * app.json), the plugin build, then `files` at their vault-relative paths (a seed may override the
+ * generated config). Returns the vault's real path; on failure nothing is left behind.
+ */
+export async function createTempVault(files: VaultFiles, options: VaultOptions): Promise<string> {
+	const entries = Object.entries(files).map(([file, content]) => [vaultRelative(file), content] as const);
+	const vault = await realpath(await mkdtemp(path.join(options.tmpRoot ?? tmpdir(), "hashi-live-vault-")));
+	try {
+		const config = path.join(vault, ".obsidian");
+		await mkdir(config, { recursive: true });
+		await writeFile(path.join(config, "community-plugins.json"), JSON.stringify([PLUGIN_ID]));
+		await writeFile(path.join(config, "app.json"), "{}");
+		await installPlugin(vault, options.pluginDir);
+		for (const [file, content] of entries) {
+			const target = path.join(vault, ...file.split("/"));
+			await mkdir(path.dirname(target), { recursive: true });
+			await writeFile(target, content);
+		}
+		return vault;
+	} catch (error) {
+		await rm(vault, { recursive: true, force: true });
+		throw error;
+	}
+}
+
+/** A vault id as Obsidian generates them (16 hex chars). */
+export function newVaultId(): string {
+	return randomBytes(8).toString("hex");
+}
+
+export interface ProfileOptions {
+	vaultPath: string;
+	vaultId: string;
+	now?: number;
+	/** App asar to run instead of the installer's bundled app (file name `obsidian-<x.y.z>.asar`). */
+	asarPath?: string | null;
+}
+
+/**
+ * Writes the profile's vault registry (only this vault, open; app updates off, so Obsidian neither
+ * downloads nor swaps the app during a run) and copies the app asar, if any, under its own name:
+ * the loader looks for `obsidian-<x.y.z>.asar` in the user data dir.
+ */
+export async function writeProfile(profileDir: string, options: ProfileOptions): Promise<void> {
+	if (options.asarPath) {
+		asarVersionOf(options.asarPath);
+		if (!(await exists(options.asarPath))) throw new Error(`OBSIDIAN_ASAR not found: ${options.asarPath}`);
+		// A clone where the file system supports it (APFS), else a plain copy.
+		await copyFile(options.asarPath, path.join(profileDir, path.basename(options.asarPath)), constants.COPYFILE_FICLONE);
+	}
+	const registry = {
+		updateDisabled: true,
+		vaults: { [options.vaultId]: { path: options.vaultPath, ts: options.now ?? Date.now(), open: true } },
+	};
+	await writeFile(path.join(profileDir, "obsidian.json"), JSON.stringify(registry));
+}
