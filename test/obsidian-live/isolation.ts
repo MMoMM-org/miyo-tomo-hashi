@@ -10,7 +10,7 @@
  * unit tests only ever fingerprint temp files.
  */
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { PLUGIN_ID } from "./vault";
 
@@ -23,6 +23,14 @@ export interface IsolationChange {
 	path: string;
 	change: "changed" | "created" | "deleted";
 }
+
+/**
+ * How two fingerprints of an existing file are compared: `content+mtime` (default)
+ * also flags a rewrite with identical bytes; `content` ignores mtime, for when the
+ * owner's own running Obsidian rewrites its `obsidian.json` during a run (phase-2
+ * Key Decisions; switched with `HASHI_OBSIDIAN_ISOLATION_MTIME=0`, isolationGate.ts).
+ */
+export type CompareMode = "content+mtime" | "content";
 
 export async function fingerprint(paths: readonly string[]): Promise<FileFingerprint[]> {
 	return Promise.all(paths.map(fingerprintOne));
@@ -46,21 +54,21 @@ async function fingerprintOne(file: string): Promise<FileFingerprint> {
 }
 
 /** Files of `before` that differ in `after`, in `before` order. */
-export function compareFingerprints(before: FileFingerprint[], after: FileFingerprint[]): IsolationChange[] {
+export function compareFingerprints(before: FileFingerprint[], after: FileFingerprint[], mode: CompareMode = "content+mtime"): IsolationChange[] {
 	const changes: IsolationChange[] = [];
 	for (const b of before) {
 		const a = after.find((f) => f.path === b.path) ?? { path: b.path, exists: false as const };
 		if (!b.exists && a.exists) changes.push({ path: b.path, change: "created" });
 		else if (b.exists && !a.exists) changes.push({ path: b.path, change: "deleted" });
-		else if (b.exists && a.exists && (b.sha256 !== a.sha256 || b.size !== a.size || b.mtimeMs !== a.mtimeMs))
+		else if (b.exists && a.exists && (b.sha256 !== a.sha256 || b.size !== a.size || (mode === "content+mtime" && b.mtimeMs !== a.mtimeMs)))
 			changes.push({ path: b.path, change: "changed" });
 	}
 	return changes;
 }
 
 /** Throws an error naming every changed file; returns quietly when isolated. */
-export function assertIsolated(before: FileFingerprint[], after: FileFingerprint[]): void {
-	const changes = compareFingerprints(before, after);
+export function assertIsolated(before: FileFingerprint[], after: FileFingerprint[], mode: CompareMode = "content+mtime"): void {
+	const changes = compareFingerprints(before, after, mode);
 	if (changes.length === 0) return;
 	const lines = changes.map((c) => `  ${c.change}: ${c.path}`).join("\n");
 	throw new Error(`Isolation broken — the live run touched the owner's files:\n${lines}`);
@@ -114,4 +122,29 @@ export function hashiDataPathsFromProfile(profileJson: string | undefined): stri
 
 function hashiDataPath(vault: string): string {
 	return path.join(vault, ".obsidian", "plugins", PLUGIN_ID, "data.json");
+}
+
+/**
+ * Files under `root` modified at or after `sinceMs` (mtime), skipping the folders
+ * in `exclude` (paths relative to `root`, e.g. `.git`, `test/obsidian-live/output`).
+ * The self-test uses it on the repo tree to prove a check wrote nothing outside
+ * its temp dirs and the run output (PRD F1 AC4). Symlinks are not followed.
+ */
+export async function filesWrittenSince(root: string, sinceMs: number, exclude: readonly string[]): Promise<string[]> {
+	const skipped = new Set(exclude.map((rel) => path.resolve(root, rel)));
+	const found: string[] = [];
+	const walk = async (dir: string): Promise<void> => {
+		const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+		for (const entry of entries) {
+			const full = path.join(dir, entry.name);
+			if (skipped.has(full)) continue;
+			if (entry.isDirectory()) await walk(full);
+			else if (entry.isFile()) {
+				const info = await stat(full).catch(() => null);
+				if (info !== null && info.mtimeMs >= sinceMs) found.push(full);
+			}
+		}
+	};
+	await walk(path.resolve(root));
+	return found.sort();
 }

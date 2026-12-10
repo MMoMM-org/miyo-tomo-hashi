@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { TestCase, TestModule } from "vitest/node";
+import { DISCOVERY_PREFIX, discoveryBlock } from "../../obsidian-live/discovery";
 import type { RowRegistry } from "../../obsidian-live/rows";
 import LiveRunReporter, {
 	formatDuration,
@@ -174,6 +175,16 @@ describe("LiveRunReporter", () => {
 		const log = await readFile(path.join(outputDir, "run.log"), "utf8");
 		expect(log).toContain(`${"x".repeat(MAX_LOG_LINE)}… [5 more characters cut]`);
 		expect(log).not.toContain("x".repeat(MAX_LOG_LINE + 1));
+	});
+
+	it("writes the self-test's discovery block verbatim (unindented, one line per probe) for T5.2", async () => {
+		const r = reporter(true);
+		r.onInit();
+		const block = discoveryBlock({ drag: { ok: true, value: { via: "mouse", attempts: 1, tried: [] } } });
+		r.onUserConsoleLog({ content: `${block}\n`, type: "stdout" });
+		const log = await readFile(path.join(outputDir, "run.log"), "utf8");
+		expect(log).toContain(`\n${block}\n`);
+		expect(log).not.toContain(`[stdout] ${DISCOVERY_PREFIX}`);
 	});
 
 	it("writes nothing and announces nothing when Obsidian is unavailable (container, CI)", () => {

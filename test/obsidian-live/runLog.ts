@@ -1,7 +1,7 @@
 // Ported from MMoMM-org/obsidian-manabi test/live/runLog.ts (MIT). Changes: Hashi output folder
 // (config.ts outputDir, shared run stamp) with a fixed `run.log` name, skipped-check notes, the
 // Obsidian version line, per-row `summary.md` (rows.ts), no files when Obsidian is unavailable;
-// the terminal console filter is dropped.
+// the terminal console filter is dropped; the self-test's discovery block is kept verbatim.
 /**
  * Run log and per-row summary of the live Obsidian suite (spec 008 T1.4, SDD ADR-6;
  * PRD F3 AC3, F4 AC2). Registered by path in vitest.obsidian.config.ts.
@@ -19,6 +19,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Reporter, TestCase, TestModule } from "vitest/node";
 import { loadLiveConfig, REPO_ROOT, runStamp, type LiveConfig } from "./config";
+import { isDiscoveryLine } from "./discovery";
 import { aggregate, CHECKLIST_007, failureDirName, loadRegistry, rowsOf, type RowRegistry } from "./rows";
 
 /** Console line the harness prints after launch; the reporter takes the version for the summary header. */
@@ -164,6 +165,8 @@ export default class LiveRunReporter implements Reporter {
 	onUserConsoleLog(log: { content: string; type: string }): void {
 		const content = log.content.replace(/\n$/, "");
 		if (content.startsWith(VERSION_PREFIX)) this.version = content.slice(VERSION_PREFIX.length).trim();
+		// The self-test's discovery block (discovery.ts, ADR-11) goes in verbatim, so T5.2 can grep it.
+		if (isDiscoveryLine(content)) return this.append(content);
 		this.append(`  [${log.type}] ${capLine(content)}`);
 	}
 

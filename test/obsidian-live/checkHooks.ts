@@ -36,7 +36,7 @@ export interface CheckSession {
 	readonly driver: Pick<Driver, "evidenceShots" | "resetUi" | "diagnose">;
 	readonly outputDir: string;
 	/** Attach windows opened during the check and detach closed ones (harness). */
-	syncWindows?(): Promise<void>;
+	syncWindows?(): Promise<unknown>;
 }
 
 export interface CheckHookDeps {
