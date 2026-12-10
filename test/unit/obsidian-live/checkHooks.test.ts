@@ -167,6 +167,43 @@ describe("createCheckHooks", () => {
 	});
 });
 
+describe("expected console entries (007 7.5: a check that must raise one error)", () => {
+	const portError = (e: ConsoleEntry) => e.text.includes("port 40123 in use");
+
+	it("does not fail the check on entries it declared as expected; other errors still fail it", async () => {
+		const { hooks, evidence } = fakeSession({ during: [entry("error", "port 40123 in use")] });
+		hooks.start();
+		hooks.expectConsole(portError);
+		await expect(hooks.finish({ title: TITLE, failed: false })).resolves.toBeUndefined();
+		expect(evidence).toEqual([]);
+
+		const other = fakeSession({ during: [entry("error", "port 40123 in use"), entry("error", "boom")] });
+		other.hooks.start();
+		other.hooks.expectConsole(portError);
+		const failure = await other.hooks.finish({ title: TITLE, failed: false }).then(
+			() => "",
+			(err: unknown) => (err as Error).message,
+		);
+		expect(failure).toMatch(/boom/);
+		expect(failure).not.toMatch(/40123/);
+	});
+
+	it("also tolerates the expected entry when it arrives during the reset", async () => {
+		const { hooks } = fakeSession({ duringReset: [entry("error", "port 40123 in use")] });
+		hooks.start();
+		hooks.expectConsole(portError);
+		await expect(hooks.finish({ title: TITLE, failed: false })).resolves.toBeUndefined();
+	});
+
+	it("forgets the declaration at the next check's start", async () => {
+		const { hooks } = fakeSession({ during: [entry("error", "port 40123 in use")] });
+		hooks.start();
+		hooks.expectConsole(portError);
+		hooks.start();
+		await expect(hooks.finish({ title: TITLE, failed: false })).rejects.toThrow(/40123/);
+	});
+});
+
 describe("installCheckHooks", () => {
 	it("wires beforeEach → mark and afterEach → finish with the test's title and state", async () => {
 		const { session, order } = fakeSession({ during: [entry("error", "x")] });

@@ -12,19 +12,25 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../src/types/index";
 import { validatePort, validateVaultPath } from "../../../src/settings/settingValues";
 import {
+	BRIDGE_COPY,
+	bridgeStatus,
 	controlMismatches,
+	DIALOG_COPY,
 	folderSuggestionProblems,
 	hasHashiHit,
 	headerSearchHits,
 	HEADER_TAGLINE,
 	INLINE_ERRORS,
 	isHiddenPath,
+	listenErrorEntries,
 	searchSettler,
 	sentenceCaseProblem,
 	shownSettings,
+	TOKEN_FORMAT,
 	visibleFolders,
 	type ShownValue,
 } from "../../obsidian-live/checks";
+import type { ConsoleEntry, ConsoleKind } from "../../obsidian-live/consoleTap";
 import { hashiData, MISSING_FOLDER, SEED_TOKEN } from "../../obsidian-live/fixtures";
 import { HASHI_TAB_NAME, type ControlState, type SearchHits } from "../../obsidian-live/page";
 
@@ -220,5 +226,56 @@ describe("folderSuggestionProblems (007 5.10–5.12: only existing, non-hidden f
 
 	it("reports an empty picker: nothing offered proves nothing", () => {
 		expect(folderSuggestionProblems([], folders)).toEqual(["the picker offered no folder"]);
+	});
+});
+
+describe("IDE bridge copy (007 6.1, 7.1–7.9)", () => {
+	const rows = readFileSync(path.resolve(__dirname, "../../../src/settings/rows.ts"), "utf8");
+
+	it("bridgeStatus renders the Status row's running line for a port and a client count", () => {
+		expect(bridgeStatus(40123, 0)).toBe("Running on 127.0.0.1:40123 — 0 client(s)");
+		expect(bridgeStatus(40123, 1)).toBe("Running on 127.0.0.1:40123 — 1 client(s)");
+	});
+
+	it("matches the copy in src/settings/rows.ts", () => {
+		expect(rows).toContain("`Running on 127.0.0.1:${state.port} — ${state.clientCount} client(s)`");
+		for (const text of Object.values(BRIDGE_COPY)) expect(rows, text).toContain(JSON.stringify(text));
+	});
+
+	it("DIALOG_COPY matches the confirm dialog and the instance picker", () => {
+		const confirm = readFileSync(path.resolve(__dirname, "../../../src/ui/ConfirmModal.ts"), "utf8");
+		const picker = readFileSync(path.resolve(__dirname, "../../../src/settings/InstancePickerModal.ts"), "utf8");
+		expect(confirm).toContain(`text: ${JSON.stringify(DIALOG_COPY.cancel)}`);
+		expect(confirm).toContain(`text: ${JSON.stringify(DIALOG_COPY.confirm)}`);
+		expect(picker).toContain(`setText(${JSON.stringify(DIALOG_COPY.pickerTitle)})`);
+	});
+
+	it("TOKEN_FORMAT accepts hashi_<UUID> and rejects anything else", () => {
+		expect(TOKEN_FORMAT.test(SEED_TOKEN)).toBe(true);
+		expect(TOKEN_FORMAT.test("hashi_")).toBe(false);
+		expect(TOKEN_FORMAT.test(`${SEED_TOKEN}x`)).toBe(false);
+		expect(TOKEN_FORMAT.test(SEED_TOKEN.replace("hashi_", "kado_"))).toBe(false);
+	});
+});
+
+describe("listenErrorEntries (007 7.5: the port error shows in the console exactly once)", () => {
+	const entry = (kind: ConsoleKind, text: string): ConsoleEntry => ({ window: "main", kind, text, at: 0 });
+
+	it("keeps failing entries that name the port and an in-use reason", () => {
+		const found = listenErrorEntries(
+			[
+				entry("error", "[hashi/ide] listen failed: port 40123 in use"),
+				entry("exception", "Error: listen EADDRINUSE: address already in use 127.0.0.1:40123"),
+				entry("warn", "port 40123 in use"),
+				entry("error", "port 40124 in use"),
+				entry("error", "something else on 40123"),
+			],
+			40123,
+		);
+		expect(found.map((e) => e.kind)).toEqual(["error", "exception"]);
+	});
+
+	it("does not take a longer port that contains the number", () => {
+		expect(listenErrorEntries([entry("error", "port 401234 in use")], 40123)).toEqual([]);
 	});
 });

@@ -8,7 +8,7 @@
  *
  * Independence (PRD Rule 2), one launch per block:
  *   - defaults (4.2, 4.3, 7.2): 4.2/4.3 only read. 7.2 turns the bridge on and
- *     off again (undoAfter); what stays behind is the token the first start
+ *     off again (bridgeActions startBridge); what stays behind is the token the first start
  *     created, which neither 4.2 nor 4.3 looks at.
  *   - first bridge start (7.1): it must see the token being CREATED, so no other
  *     check may have started the bridge in its vault before — its own launch.
@@ -22,8 +22,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it, type TestContext } from "vitest";
 import { DEFAULT_SETTINGS } from "../../src/types/index";
-import { undoAfter } from "./checkHooks";
-import { controlMismatches, shownSettings, type ShownValue } from "./checks";
+import { startBridge } from "./bridgeActions";
+import { controlMismatches, shownSettings, TOKEN_FORMAT, type ShownValue } from "./checks";
 import { buildVault, DATA_JSON, hashiData } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
 import { RESTART_TEST_TIMEOUT_MS } from "./lifecycle";
@@ -31,12 +31,6 @@ import { freePort, isPortBusy } from "./standins";
 
 /** Hashi's default bridge port (7.1/7.2 bind it on a fresh install). */
 const DEFAULT_PORT = DEFAULT_SETTINGS.ideBridgePort;
-
-/** 007 7.1: the Status row once the bridge listens on the default port. */
-const RUNNING_STATUS = `Running on 127.0.0.1:${DEFAULT_PORT} — 0 client(s)`;
-
-/** Hashi's token format (src/ide-bridge/token.ts: `hashi_${randomUUID()}`). */
-const TOKEN_FORMAT = /^hashi_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** 007 4.2: the defaults of a fresh install, as the checklist lists them. */
 const FRESH_DEFAULTS: ShownValue[] = [
@@ -81,19 +75,6 @@ async function skipIfDefaultPortBusy(ctx: TestContext): Promise<void> {
 	if (await isPortBusy(DEFAULT_PORT)) ctx.skip(`port ${DEFAULT_PORT} in use`);
 }
 
-/** Turns the bridge on in the open tab and waits for it to listen; turns it off again after the check. */
-async function startBridge(s: LiveSession): Promise<void> {
-	const d = s.driver;
-	undoAfter(s, "turning the bridge off", async () => {
-		await d.openSettings();
-		await d.setToggle("Enable", false);
-		await d.untilSettingDesc("Status", "Stopped");
-		await d.closeSettings();
-	});
-	await d.setToggle("Enable", true);
-	await d.untilSettingDesc("Status", RUNNING_STATUS);
-}
-
 describe.skipIf(!liveConfig.available)(`007 fresh install: defaults${skipNote}`, () => {
 	const session = freshLaunch("settings-fresh");
 
@@ -118,7 +99,7 @@ describe.skipIf(!liveConfig.available)(`007 fresh install: defaults${skipNote}`,
 		await skipIfDefaultPortBusy(ctx);
 		const s = session();
 		await s.driver.openSettings();
-		await startBridge(s);
+		await startBridge(s, DEFAULT_PORT);
 		const port = await s.driver.untilRow("Port", (r) => r.control.disabled, "the Port control to lock");
 		expect(port.control.value).toBe(String(DEFAULT_PORT));
 	});
@@ -133,7 +114,7 @@ describe.skipIf(!liveConfig.available)(`007 fresh install: first bridge start${s
 		const d = s.driver;
 		await d.openSettings();
 		const before = (await d.row("Auth token"))?.token ?? null;
-		await startBridge(s);
+		await startBridge(s, DEFAULT_PORT);
 		// Same open tab, no reopen: the token row must re-render with the minted token.
 		const row = await d.untilRow("Auth token", (r) => r.token !== null && TOKEN_FORMAT.test(r.token), "the Auth token row to show a hashi_<UUID> token");
 		expect(row.token).not.toBe(before);

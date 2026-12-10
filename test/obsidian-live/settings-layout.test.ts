@@ -14,9 +14,9 @@
  * expected values are the checklist's "Expected" column.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { undoAfter, unexpectedEntries, useTheme } from "./checkHooks";
+import { undoAfter, useTheme } from "./checkHooks";
 import { hasHashiHit, headerSearchHits, HEADER_TAGLINE, sentenceCaseProblem } from "./checks";
-import { formatConsole } from "./evidence";
+import { openSwitchCloseCycles, otherSettingsTab } from "./cycles";
 import { buildVault } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
 import { PLUGIN_READY } from "./lifecycle";
@@ -160,27 +160,15 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 		"[007 1.5] 10 open, switch tab, back, close cycles: one header each time, no console errors",
 		async () => {
 			const d = s.driver;
-			await d.openSettings();
-			const other = (await navItems()).find((i) => i.name !== HASHI_TAB_NAME)?.name;
-			await d.closeSettings();
-			if (other === undefined) throw new Error("No other settings tab to switch to");
-			const oneHeader = async (cycle: number, when: string) => {
-				const h = await d.until(header, (v) => v !== null, `the header (cycle ${cycle}, ${when})`);
-				expect(h?.count, `header count, cycle ${cycle}, ${when}`).toBe(1);
-			};
-			for (let cycle = 1; cycle <= CYCLES; cycle++) {
-				const mark = s.console.mark();
-				await d.openSettings();
-				await oneHeader(cycle, "after opening");
-				await d.switchTab(other);
-				await d.switchTab(HASHI_TAB_NAME);
-				await oneHeader(cycle, `after switching to "${other}" and back`);
-				await d.closeSettings();
-				await s.syncWindows();
-				await s.console.collect();
-				const raised = unexpectedEntries(s.console.since(mark));
-				expect(raised, `console errors in cycle ${cycle}:\n${formatConsole(raised)}`).toEqual([]);
-			}
+			const other = await otherSettingsTab(d);
+			await openSwitchCloseCycles(s, {
+				cycles: CYCLES,
+				other,
+				probe: async (cycle, when) => {
+					const h = await d.until(header, (v) => v !== null, `the header (cycle ${cycle}, ${when})`);
+					expect(h?.count, `header count, cycle ${cycle}, ${when}`).toBe(1);
+				},
+			});
 		},
 		240_000,
 	);

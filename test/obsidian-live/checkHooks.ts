@@ -11,7 +11,8 @@
  *               → evidence (failed check OR unexpected console entries)
  *               → driver.resetUi() (notices, dialogs, settings)
  *               → await collect() → since(mark) again (errors raised while resetting)
- *               → fail on error/exception/log-error entries (warn = evidence only)
+ *               → fail on error/exception/log-error entries (warn = evidence only),
+ *                 except the ones the check declared with `expectConsole`
  *
  * Reset-time errors (PRD F3 AC4 names "an error raised while closing settings")
  * and CDP events still in flight when the first slice was read belong to the
@@ -62,8 +63,17 @@ export interface CheckOutcome {
 	failed: boolean;
 }
 
+/** Picks a console entry the running check expects (and asserts on itself). */
+export type ConsoleMatch = (entry: ConsoleEntry) => boolean;
+
 export interface CheckHooks {
 	start(): void;
+	/**
+	 * Declares console entries the running check provokes on purpose (007 7.5:
+	 * "the developer console shows the error exactly once"): they do not fail
+	 * it, and the check asserts their count itself. Forgotten at the next start.
+	 */
+	expectConsole(match: ConsoleMatch): void;
 	/** Throws when the check must fail (console errors, UI not reset). */
 	finish(outcome: CheckOutcome): Promise<void>;
 }
@@ -78,10 +88,17 @@ export function createCheckHooks(ref: SessionRef, deps: CheckHookDeps = {}): Che
 	const writeEvidence = deps.writeEvidence ?? writeEvidenceToDisk;
 	const log = deps.log ?? ((line: string) => console.warn(line));
 	let mark = 0;
+	let expected: ConsoleMatch[] = [];
+	const unexpectedHere = (slice: readonly ConsoleEntry[]): ConsoleEntry[] => unexpectedEntries(slice).filter((e) => !expected.some((m) => m(e)));
 
 	return {
 		start() {
+			expected = [];
 			mark = current().console.mark();
+		},
+
+		expectConsole(match) {
+			expected.push(match);
 		},
 
 		async finish(outcome) {
@@ -92,7 +109,7 @@ export function createCheckHooks(ref: SessionRef, deps: CheckHookDeps = {}): Che
 			}
 			await session.console.collect();
 			const entries = session.console.since(mark);
-			const unexpected = unexpectedEntries(entries);
+			const unexpected = unexpectedHere(entries);
 
 			const saveEvidence = async (consoleSlice: ConsoleEntry[]): Promise<void> => {
 				const driver = session.driver;
@@ -127,7 +144,7 @@ export function createCheckHooks(ref: SessionRef, deps: CheckHookDeps = {}): Che
 			} catch (err) {
 				log(`[obsidian-live] console after resetting "${outcome.title}" could not be read: ${messageOf(err)}`);
 			}
-			const raisedByReset = unexpectedEntries(afterReset.slice(entries.length));
+			const raisedByReset = unexpectedHere(afterReset.slice(entries.length));
 			if (raisedByReset.length > 0) {
 				problems.unshift(`Unexpected console entries while resetting the UI after this check (ADR-7):\n${formatConsole(raisedByReset)}`);
 				if (!evidenceBeforeReset) await saveEvidence(afterReset);
@@ -177,7 +194,7 @@ export interface UndoSession {
 /** Registers a handler that runs once the current check finished (vitest `onTestFinished`; injectable for unit tests). */
 export type OnTestFinished = (fn: () => Promise<void>) => void;
 
-const VITEST_ON_TEST_FINISHED: OnTestFinished = (fn) => vitestOnTestFinished(() => fn());
+export const VITEST_ON_TEST_FINISHED: OnTestFinished = (fn) => vitestOnTestFinished(() => fn());
 
 /**
  * Undoes a check's change to Obsidian itself (theme, plugin enabled state, …)

@@ -10,6 +10,8 @@
  */
 import type { EditableKey } from "../../src/settings/settingValues";
 import type { PluginSettings } from "../../src/types/index";
+import { unexpectedEntries } from "./checkHooks";
+import type { ConsoleEntry } from "./consoleTap";
 import { HASHI_TAB_NAME, type ControlState, type SearchHit, type SearchHits } from "./page";
 
 /** Hashi's header tagline (src/settings/HeaderSection.ts TAGLINE; checks.test.ts guards the copy). */
@@ -184,4 +186,43 @@ export function folderSuggestionProblems(items: readonly string[], folders: read
 		else if (item !== "/" && !folders.includes(item)) problems.push(`${JSON.stringify(item)}: not an existing folder`);
 	}
 	return problems;
+}
+
+// ── Connection and IDE bridge (007 6.1, 6.2, 7.1–7.9) ───────────────
+
+/** Copy of the Connection, Status and Auth token rows (src/settings/rows.ts; checks.test.ts guards it). */
+export const BRIDGE_COPY = {
+	disconnected: "Disconnected",
+	connect: "Connect",
+	stopped: "Stopped",
+	copy: "Copy",
+	copied: "Copied!",
+	regenerate: "Regenerate",
+	regenerateTitle: "Regenerate token?",
+	regenerated: "IDE bridge token regenerated",
+} as const;
+
+/** The confirm dialog's buttons (src/ui/ConfirmModal.ts) and the instance picker's title (src/settings/InstancePickerModal.ts). */
+export const DIALOG_COPY = {
+	cancel: "Cancel",
+	confirm: "Confirm",
+	pickerTitle: "Tomo instance",
+} as const;
+
+/** Hashi's token format (src/ide-bridge/token.ts: `hashi_${randomUUID()}`). */
+export const TOKEN_FORMAT = /^hashi_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The Status row while the bridge listens on `port` with `clients` connected. */
+export function bridgeStatus(port: number, clients: number): string {
+	return `Running on 127.0.0.1:${port} — ${clients} client(s)`;
+}
+
+/**
+ * The failing console entries that report the bridge's port `port` as taken
+ * (007 7.5: "the developer console shows the error exactly once"): the text
+ * names the port as a whole number and says "in use" or EADDRINUSE.
+ */
+export function listenErrorEntries(entries: readonly ConsoleEntry[], port: number): ConsoleEntry[] {
+	const names = new RegExp(`(?<!\\d)${port}(?!\\d)`);
+	return unexpectedEntries(entries).filter((e) => names.test(e.text) && /in use|EADDRINUSE/i.test(e.text));
 }
