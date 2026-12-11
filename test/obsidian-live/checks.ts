@@ -203,14 +203,33 @@ export function controlMismatches(expected: readonly ShownValue[], read: Readonl
 
 // ── Value validation and folder pickers (007 5.1–5.12) ────────────────
 
-/** The inline messages of 007 5.1–5.7, as the checklist words them (checks.test.ts guards them against settingValues.ts). */
+/**
+ * The inline messages of 007 5.1–5.6, as the checklist words them (checks.test.ts guards them
+ * against settingValues.ts). Rows 5.5/5.7 expect Obsidian's built-in number validation message
+ * (owner decision 2026-12-11), whose wording is Obsidian's — so they assert any non-empty message.
+ */
 export const INLINE_ERRORS = {
 	absolutePath: "Invalid path (absolute path)",
 	driveLetter: "Invalid path (Windows drive letter)",
 	traversal: "Invalid path (traversal or empty segment)",
-	portRange: "Port must be a whole number from 1024 to 65535.",
 	portKado: "Port 23026 is reserved for Kado.",
 } as const;
+
+/**
+ * Stateful accept function for polling a row's inline message after typing: true on
+ * the second equal, non-empty message in a row that differs from `baseline` (the
+ * message shown before typing, if any) — so a check reads the message of the input
+ * it typed once Obsidian's validation settled, never a transient or earlier one.
+ */
+export function inlineMessageSettler(baseline: string | null = null): (row: { error: { text: string } | null }) => boolean {
+	let previous: string | null = null;
+	return (row) => {
+		const text = row.error?.text.trim() ?? "";
+		const stable = text !== "" && text === previous;
+		previous = text === "" ? null : text;
+		return stable && text !== baseline;
+	};
+}
 
 /** Whether a vault path is hidden: one of its segments starts with a dot (Obsidian does not index those folders). */
 export function isHiddenPath(p: string): boolean {

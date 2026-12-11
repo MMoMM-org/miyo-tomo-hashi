@@ -27,6 +27,7 @@ import {
 	hitsContaining,
 	HEADER_TAGLINE,
 	INLINE_ERRORS,
+	inlineMessageSettler,
 	isHiddenPath,
 	LIST_COPY,
 	listenErrorEntries,
@@ -177,9 +178,6 @@ describe("INLINE_ERRORS (007 5.1–5.7 inline messages)", () => {
 		expect(validateVaultPath("C:\\x")).toBe(INLINE_ERRORS.driveLetter);
 		expect(validateVaultPath("a/../b")).toBe(INLINE_ERRORS.traversal);
 		expect(validateVaultPath("a//b")).toBe(INLINE_ERRORS.traversal);
-		expect(validatePort(80)).toBe(INLINE_ERRORS.portRange);
-		expect(validatePort(0)).toBe(INLINE_ERRORS.portRange);
-		expect(validatePort(12.5)).toBe(INLINE_ERRORS.portRange);
 		expect(validatePort(23026)).toBe(INLINE_ERRORS.portKado);
 	});
 
@@ -187,8 +185,36 @@ describe("INLINE_ERRORS (007 5.1–5.7 inline messages)", () => {
 		expect(INLINE_ERRORS.absolutePath).toBe("Invalid path (absolute path)");
 		expect(INLINE_ERRORS.driveLetter).toBe("Invalid path (Windows drive letter)");
 		expect(INLINE_ERRORS.traversal).toBe("Invalid path (traversal or empty segment)");
-		expect(INLINE_ERRORS.portRange).toBe("Port must be a whole number from 1024 to 65535.");
 		expect(INLINE_ERRORS.portKado).toBe("Port 23026 is reserved for Kado.");
+	});
+});
+
+describe("inlineMessageSettler (007 5.5/5.7: the message of the input as typed, not an earlier one)", () => {
+	const at = (text: string | null) => ({ error: text === null ? null : { text, via: "setting-item-error" } });
+
+	it("settles on the second equal non-empty message in a row", () => {
+		const settled = inlineMessageSettler();
+		expect(settled(at("Value must be at least 1024"))).toBe(false);
+		expect(settled(at("Value must be at least 1024"))).toBe(true);
+	});
+
+	it("does not settle on no message, an empty message or a message that is still changing", () => {
+		const settled = inlineMessageSettler();
+		expect(settled(at(null))).toBe(false);
+		expect(settled(at(null))).toBe(false);
+		expect(settled(at(" "))).toBe(false);
+		expect(settled(at(" "))).toBe(false);
+		expect(settled(at("Value must be at least 1024"))).toBe(false);
+		expect(settled(at("Port must be a whole number from 1024 to 65535."))).toBe(false);
+		expect(settled(at("Port must be a whole number from 1024 to 65535."))).toBe(true);
+	});
+
+	it("does not count a message shown before the input was typed (baseline)", () => {
+		const settled = inlineMessageSettler("Value must be at least 1024");
+		expect(settled(at("Value must be at least 1024"))).toBe(false);
+		expect(settled(at("Value must be at least 1024"))).toBe(false);
+		expect(settled(at("Value must be a whole number"))).toBe(false);
+		expect(settled(at("Value must be a whole number"))).toBe(true);
 	});
 });
 

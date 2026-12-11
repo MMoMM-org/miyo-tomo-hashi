@@ -27,7 +27,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { undoAfter } from "./checkHooks";
-import { folderSuggestionProblems, INLINE_ERRORS, isHiddenPath, visibleFolders } from "./checks";
+import { folderSuggestionProblems, INLINE_ERRORS, inlineMessageSettler, isHiddenPath, visibleFolders } from "./checks";
 import type { Driver } from "./driver";
 import { buildVault, type VaultFiles } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
@@ -128,17 +128,23 @@ describe.skipIf(!liveConfig.available)(`007 value validation and folder fields${
 	 * at that row (`message` exact, or a pattern) while the saved value — on disk
 	 * and in memory — stays `start`.
 	 */
-	const expectRejected = async (field: Field, start: unknown, text: string, message: string | RegExp): Promise<void> => {
+	/**
+	 * Types `text` into `field`, expects an inline message (`message`; undefined: any non-empty one,
+	 * Obsidian's own wording) read once it settled, and the saved value still `start`.
+	 */
+	const expectRejected = async (field: Field, start: unknown, text: string, message?: string | RegExp): Promise<string> => {
 		const d = s.driver;
 		await d.openSettings();
 		expect((await d.row(field.row))?.error ?? null, `no inline message at "${field.row}" before typing`).toBeNull();
 		await d.type(field.row, text);
-		const row = await d.untilRow(field.row, (r) => r.error !== null, `an inline message at "${field.row}" after typing ${JSON.stringify(text)}`);
-		if (typeof message === "string") expect(row.error?.text, `message for ${JSON.stringify(text)}`).toBe(message);
-		else expect(row.error?.text, `message for ${JSON.stringify(text)}`).toMatch(message);
+		const row = await d.untilRow(field.row, inlineMessageSettler(), `a settled inline message at "${field.row}" after typing ${JSON.stringify(text)}`);
+		const shown = row.error?.text ?? "";
+		if (typeof message === "string") expect(shown, `message for ${JSON.stringify(text)}`).toBe(message);
+		else if (message !== undefined) expect(shown, `message for ${JSON.stringify(text)}`).toMatch(message);
 		await sleep(UNCHANGED_SETTLE_MS);
 		expect(await d.savedSetting(field.key), `"${field.row}" saved value after ${JSON.stringify(text)}`).toEqual({ disk: start, memory: start });
 		await d.closeSettings();
+		return shown;
 	};
 
 	/** Types `value` into `field`, expects no inline message, the value saved and shown after reopening. */
@@ -252,10 +258,11 @@ describe.skipIf(!liveConfig.available)(`007 value validation and folder fields${
 		await expectAccepted(TEMPLATE, "a/../b");
 	});
 
-	it("[007 5.5] bridge stopped, 80 in Port: inline range message; saved port unchanged", async () => {
+	it("[007 5.5] bridge stopped, 80 in Port: inline validation message; saved port unchanged", async () => {
 		const start = await keepSetting(PORT);
 		await expectPortEditable();
-		await expectRejected(PORT, start, "80", INLINE_ERRORS.portRange);
+		const shown = await expectRejected(PORT, start, "80");
+		console.log(`[obsidian-live] 5.5 message for "80": ${JSON.stringify(shown)}`);
 	});
 
 	it("[007 5.6] 23026 in Port: inline Port 23026 is reserved for Kado; saved port unchanged", async () => {
@@ -264,10 +271,13 @@ describe.skipIf(!liveConfig.available)(`007 value validation and folder fields${
 		await expectRejected(PORT, start, "23026", INLINE_ERRORS.portKado);
 	});
 
-	it("[007 5.7] abc and 12.5 in Port: inline message about a whole number; saved port unchanged", async () => {
+	it("[007 5.7] abc and 12.5 in Port: inline validation message; saved port unchanged", async () => {
 		const start = await keepSetting(PORT);
 		await expectPortEditable();
-		for (const text of ["abc", "12.5"]) await expectRejected(PORT, start, text, /whole number/);
+		for (const text of ["abc", "12.5"]) {
+			const shown = await expectRejected(PORT, start, text);
+			console.log(`[obsidian-live] 5.7 message for ${JSON.stringify(text)}: ${JSON.stringify(shown)}`);
+		}
 	});
 
 	// ── 5.8–5.12 Folder fields ─────────────────────────────────────────
