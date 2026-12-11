@@ -39,7 +39,7 @@ Documents the harness and proves it end-to-end on the host — the gate for spec
   4. Validate: links resolve; `npm run build`, `npm test`, `npm run lint` green
   5. Success: guide covers every F8 AC1 item `[ref: PRD/F8 AC1]`
 
-- [ ] **T5.2 Host run, discovery record and docs images (owner)** `[activity: validate]`
+- [x] **T5.2 Host run, discovery record and docs images (owner)** `[activity: validate]`
 
   1. Prime: `docs/live-testing.md`; `[ref: SDD/ADR-11; PRD/Success Metrics]`
   2. Test (owner on the Mac): `npm run build` → `npm run test:obsidian` (first run = discovery; read `run.log` + `summary.md`) → fix loop until green → three consecutive green full runs, each < 10 min → `npm run docs:screenshots` twice (second run produces no image diff) → isolation: no changed host files reported
