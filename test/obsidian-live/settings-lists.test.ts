@@ -159,7 +159,10 @@ describe.skipIf(!liveConfig.available)(`007 settings lists${skipNote}`, () => {
 			[FOLDERS, []],
 			[TAGS, []],
 		]);
-		expect(await d.list(FOLDERS.intro)).toMatchObject({ entries: [], empty: FOLDERS.empty });
+		const folders = await d.list(FOLDERS.intro);
+		// ADR-11: how the empty state was recognised (1.15.0 markup inferred) — confirmed by this line in run.log.
+		console.log(`[obsidian-live] 9.1 empty state: emptyVia=${folders?.emptyVia ?? "none"} rawItems=${folders?.rawItems ?? "none"}`);
+		expect(folders).toMatchObject({ entries: [], empty: FOLDERS.empty });
 		expect(await d.list(TAGS.intro)).toMatchObject({ entries: [], empty: TAGS.empty });
 	});
 

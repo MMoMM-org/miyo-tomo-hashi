@@ -332,12 +332,17 @@ export function headerSnippet(): string {
 }
 
 export interface OutlineItem {
-	kind: "header" | "heading" | "row";
+	/**
+	 * "list-header": a nameless heading row that holds a list's `+` (Obsidian 1.15.0 renders a
+	 * headingless list's header this way — inferred from the first host run, 007 3.1/3.2); its
+	 * name is the `+`'s label ("Add folder"). A nameless heading anywhere else stays a "heading".
+	 */
+	kind: "header" | "heading" | "list-header" | "row";
 	name: string;
 	desc: string;
 }
 
-/** Hashi's tab top to bottom: header, group headings and visible rows (list entries included), or [] when not shown. */
+/** Hashi's tab top to bottom: header, group headings, list headers and visible rows (list entries included), or [] when not shown. */
 export function settingsOutlineSnippet(): string {
 	return sync(`const content = __hashi();
 	if (!content) return [];
@@ -346,7 +351,16 @@ export function settingsOutlineSnippet(): string {
 		if (el.classList.contains("hashi-settings-header")) { out.push({ kind: "header", name: "", desc: "" }); continue; }
 		const nameEl = el.querySelector(".setting-item-name");
 		if (!__shown(nameEl)) continue;
-		out.push({ kind: __isHeading(el) ? "heading" : "row", name: __text(nameEl), desc: __text(el.querySelector(".setting-item-description")) });
+		const name = __text(nameEl);
+		const desc = __text(el.querySelector(".setting-item-description"));
+		if (__isHeading(el) && name === "") {
+			// The + in the heading row itself, else elsewhere in its group (ADR-11: placement inferred).
+			const isAdd = (x) => /^Add /.test(x.getAttribute("aria-label") || "");
+			const group = el.closest(".setting-group");
+			const add = [...el.querySelectorAll("[aria-label]")].find(isAdd) || (group ? [...group.querySelectorAll("[aria-label]")].find(isAdd) : undefined);
+			if (add) { out.push({ kind: "list-header", name: add.getAttribute("aria-label"), desc }); continue; }
+		}
+		out.push({ kind: __isHeading(el) ? "heading" : "row", name, desc });
 	}
 	return out;`);
 }
@@ -365,6 +379,13 @@ export interface ListState {
 	 * elements), or "none".
 	 */
 	entriesVia: "setting-item" | "children" | "none";
+	/**
+	 * How the empty state was recognised (ADR-11 discovery; null with entries): "class" (a row
+	 * whose class names "empty"), "no-controls" (the list's only row, without Delete/drag/any
+	 * control — Obsidian 1.15.0, inferred), "element" (a non-row child marked "empty"), or
+	 * "group-text" (the list group's own text).
+	 */
+	emptyVia: "class" | "no-controls" | "element" | "group-text" | null;
 	/** Raw child count of the list's item container (group header excluded), for the discovery run. */
 	rawItems: number;
 }
@@ -384,22 +405,31 @@ export function listSnippet(introName: string): string {
 	const children = [...box.children].filter((el) => !el.classList.contains("setting-group-header"));
 	const isEmptyEl = (el) => __cls(el).some((c) => /empty/.test(c));
 	const isAdd = (el) => [el, ...el.querySelectorAll("[aria-label]")].some((x) => /^Add /.test(x.getAttribute("aria-label") || ""));
-	let entries = [...list.querySelectorAll(".setting-item")].filter((r) => r !== intro && !__isHeading(r) && __shown(r.querySelector(".setting-item-name"))).map(__rowName);
+	// Hashi's lists set onDelete/onReorder, so every entry carries a Delete button (and a drag handle).
+	const hasControls = (el) => el.querySelector('button, [role=button], .clickable-icon, [aria-label], [draggable="true"], [class*="drag"], input, select') !== null;
+	const rows = [...list.querySelectorAll(".setting-item")].filter((r) => r !== intro && !__isHeading(r) && __shown(r.querySelector(".setting-item-name")));
+	// 1.15.0 renders the empty state as a plain setting row (ADR-11, inferred): a row marked "empty",
+	// or the list's only row when it carries no controls, is the empty state — never an entry.
+	let emptyRow = rows.find(isEmptyEl) || null;
+	let emptyVia = emptyRow ? "class" : null;
+	if (!emptyRow && rows.length === 1 && !hasControls(rows[0])) { emptyRow = rows[0]; emptyVia = "no-controls"; }
+	let entries = rows.filter((r) => r !== emptyRow).map(__rowName);
 	let entriesVia = entries.length > 0 ? "setting-item" : "none";
-	if (entries.length === 0) {
+	if (entries.length === 0 && !emptyRow) {
 		entries = children.filter((el) => __shown(el) && !isEmptyEl(el) && !isAdd(el) && !el.classList.contains("setting-item-heading"))
 			.map((el) => __text(el.querySelector(".setting-item-name")) || __visibleText(el)).filter((t) => t !== "");
 		if (entries.length > 0) entriesVia = "children";
 	}
 	let empty = null;
 	if (entries.length === 0) {
-		const emptyEl = children.find(isEmptyEl);
+		const emptyEl = emptyRow || children.find(isEmptyEl);
+		if (!emptyRow) emptyVia = emptyEl ? "element" : "group-text";
 		const copy = (emptyEl || list).cloneNode(true);
 		copy.querySelectorAll("button, [aria-label], .setting-item-heading").forEach((el) => el.remove());
 		empty = __text(copy) || null;
 	}
 	const add = [...list.querySelectorAll("[aria-label]")].find((el) => /^Add /.test(el.getAttribute("aria-label") || ""));
-	return { entries, empty, addLabel: add ? add.getAttribute("aria-label") : null, via, entriesVia, rawItems: children.length };`);
+	return { entries, empty, addLabel: add ? add.getAttribute("aria-label") : null, via, entriesVia, emptyVia, rawItems: children.length };`);
 }
 
 // ── Settings search ───────────────────────────────────────────────────

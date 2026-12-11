@@ -42,7 +42,7 @@ function finished() {
 
 const point = (y: number, mainDocument = true, via = "handle"): ActionPoint => ({ x: 50, y, rect: { x: 0, y: y - 10, width: 100, height: 20 }, mainDocument, via });
 
-const listState = (entries: string[]): ListState => ({ entries, empty: entries.length === 0 ? "All tags are offered." : null, addLabel: "Add tag filter", via: "next-group", entriesVia: "setting-item", rawItems: entries.length });
+const listState = (entries: string[]): ListState => ({ entries, empty: entries.length === 0 ? "All tags are offered." : null, addLabel: "Add tag filter", via: "next-group", entriesVia: "setting-item", emptyVia: entries.length === 0 ? "no-controls" : null, rawItems: entries.length });
 
 const picker = (placeholder: string, mainDocument = true, items: string[] = []): ModalState => ({
 	kind: "prompt",

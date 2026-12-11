@@ -160,6 +160,30 @@ function hashiTab(o: TabOptions = {}): string {
 	].join("");
 }
 
+/**
+ * Obsidian 1.15.0 list markup, INFERRED from the first host run (output/20261211-093113), not observed:
+ * - 4.3/9.x: an empty list's reader saw ONE `.setting-item` whose `.setting-item-name` is the empty-state
+ *   text (`entries: ["All folders are offered."], entriesVia: "setting-item", rawItems: 1`), so the empty
+ *   state is a plain setting row; its class is unknown (none assumed here).
+ * - 3.1/3.2: the outline found two extra headings with an EMPTY name after the last group (3.3/3.4 passed),
+ *   i.e. each list's header (the desktop `+`, `addItem.name` as its tooltip) is a `.setting-item-heading`
+ *   row without a name, outside `.setting-items` (an empty list read rawItems 1, the add button was found).
+ * The discovery probe and the 9.1 log line confirm or correct this on the next host run.
+ */
+const list115 = (addLabel: string, empty: string, entries: string[]) =>
+	`<div class="setting-group">${row("", { cls: "setting-item-heading", control: `<div class="clickable-icon extra-setting-button" aria-label="${esc(addLabel)}"></div>` })}<div class="setting-items">${
+		entries.length === 0
+			? row(empty)
+			: entries.map((e) => row(e, { control: `<div class="clickable-icon" aria-label="Delete"></div><div class="setting-drag-handle"></div>` })).join("")
+	}</div></div>`;
+
+/** The Hashi tab as Obsidian 1.15.0 renders it (inferred list markup, see list115). */
+function hashiTab115(o: { folders?: string[]; tags?: string[] } = {}): string {
+	return hashiTab()
+		.replace(/<div class="setting-group mod-list"><div class="setting-group-header"><div class="clickable-icon" aria-label="Add folder">[\s\S]*?<\/div><\/div><\/div>/, list115("Add folder", "All folders are offered.", o.folders ?? []))
+		.replace(/<div class="setting-group mod-list"><div class="setting-group-header"><div class="clickable-icon" aria-label="Add tag filter">[\s\S]*$/, list115("Add tag filter", "All tags are offered.", o.tags ?? []));
+}
+
 const ICON = `<svg class="svg-icon ${HASHI_TAB_ID}" viewBox="0 0 100 100">${HASHI_ICON_SVG}</svg>`;
 
 /** Obsidian's settings shell around the active tab's content. */
@@ -407,8 +431,8 @@ describe.each(MODES)("header, outline and lists (%s)", (mode) => {
 
 	it("reads an empty list's state and add label, and a list's entries", () => {
 		mountSettings(mode, settingsShell(hashiTab({ tags: ["a/", "b/"] })));
-		expect(run<ListState>(listSnippet("Location folders"))).toEqual({ entries: [], empty: "All folders are offered.", addLabel: "Add folder", via: "next-group", entriesVia: "none", rawItems: 1 });
-		expect(run<ListState>(listSnippet("Tag filters"))).toEqual({ entries: ["a/", "b/"], empty: null, addLabel: "Add tag filter", via: "next-group", entriesVia: "setting-item", rawItems: 2 });
+		expect(run<ListState>(listSnippet("Location folders"))).toEqual({ entries: [], empty: "All folders are offered.", addLabel: "Add folder", via: "next-group", entriesVia: "none", emptyVia: "element", rawItems: 1 });
+		expect(run<ListState>(listSnippet("Tag filters"))).toEqual({ entries: ["a/", "b/"], empty: null, addLabel: "Add tag filter", via: "next-group", entriesVia: "setting-item", emptyVia: null, rawItems: 2 });
 	});
 
 	it("falls back to the list's direct children when entries are not .setting-item rows", () => {
@@ -416,7 +440,49 @@ describe.each(MODES)("header, outline and lists (%s)", (mode) => {
 		const unknownList = `<div class="setting-group mod-list"><div class="setting-group-header"><div class="clickable-icon" aria-label="Add tag filter"></div></div><div class="setting-items">${entry("a/")}${entry("b/")}</div></div>`;
 		const tab = hashiTab().replace(/<div class="setting-group mod-list"><div class="setting-group-header"><div class="clickable-icon" aria-label="Add tag filter">[\s\S]*$/, unknownList);
 		mountSettings(mode, settingsShell(tab));
-		expect(run<ListState>(listSnippet("Tag filters"))).toEqual({ entries: ["a/", "b/"], empty: null, addLabel: "Add tag filter", via: "next-group", entriesVia: "children", rawItems: 2 });
+		expect(run<ListState>(listSnippet("Tag filters"))).toEqual({ entries: ["a/", "b/"], empty: null, addLabel: "Add tag filter", via: "next-group", entriesVia: "children", emptyVia: null, rawItems: 2 });
+	});
+
+	it("1.15 (inferred): an empty list's empty-state row is not an entry; the empty state is read from it", () => {
+		mountSettings(mode, settingsShell(hashiTab115()));
+		expect(run<ListState>(listSnippet("Location folders"))).toEqual({ entries: [], empty: "All folders are offered.", addLabel: "Add folder", via: "next-group", entriesVia: "none", emptyVia: "no-controls", rawItems: 1 });
+		expect(run<ListState>(listSnippet("Tag filters"))).toMatchObject({ entries: [], empty: "All tags are offered.", addLabel: "Add tag filter" });
+	});
+
+	it("1.15 (inferred): entries with Delete and drag handle are read, a lone entry included", () => {
+		mountSettings(mode, settingsShell(hashiTab115({ folders: ["Projects"], tags: ["a/", "b/"] })));
+		expect(run<ListState>(listSnippet("Location folders"))).toEqual({ entries: ["Projects"], empty: null, addLabel: "Add folder", via: "next-group", entriesVia: "setting-item", emptyVia: null, rawItems: 1 });
+		expect(run<ListState>(listSnippet("Tag filters"))).toMatchObject({ entries: ["a/", "b/"], empty: null });
+	});
+
+	it("an empty-state row marked by an `empty` class is not an entry even with an icon in it", () => {
+		const emptyRow = row("All folders are offered.", { cls: "mod-empty", control: `<div class="clickable-icon" aria-label="Info"></div>` });
+		mountSettings(mode, settingsShell(hashiTab115().replace(row("All folders are offered."), emptyRow)));
+		expect(run<ListState>(listSnippet("Location folders"))).toMatchObject({ entries: [], empty: "All folders are offered.", emptyVia: "class" });
+	});
+
+	it("1.15 (inferred): the outline reports a list's nameless header as its list header, not as a heading", () => {
+		mountSettings(mode, settingsShell(hashiTab115({ tags: ["a/"] })));
+		const outline = run<OutlineItem[]>(settingsOutlineSnippet());
+		expect(outline.filter((i) => i.kind === "heading").map((i) => i.name)).toEqual(["Tomo chat", "Tomo context", "Instruction executor"]);
+		expect(outline.filter((i) => i.kind === "list-header")).toEqual([
+			{ kind: "list-header", name: "Add folder", desc: "" },
+			{ kind: "list-header", name: "Add tag filter", desc: "" },
+		]);
+		expect(outline.filter((i) => i.kind === "row").map((i) => i.name)).toEqual([
+			"Container component", "Connection", "Status", "Enable", "Port", "Auth token", "Tomo inbox folder", "Execution mode", "Location folders", "All folders are offered.", "Tag filters", "a/",
+		]);
+	});
+
+	it("reports a nameless heading as a list header when the list's + sits elsewhere in its group", () => {
+		const elsewhere = `<div class="setting-group">${heading("")}<div class="setting-group-header"><div class="clickable-icon" aria-label="Add folder"></div></div><div class="setting-items">${row("All folders are offered.")}</div></div>`;
+		mountSettings(mode, settingsShell(hashiTab() + elsewhere));
+		expect(run<OutlineItem[]>(settingsOutlineSnippet()).filter((i) => i.kind === "list-header")).toEqual([{ kind: "list-header", name: "Add folder", desc: "" }]);
+	});
+
+	it("still reports a nameless heading outside a list as an (empty) heading", () => {
+		mountSettings(mode, settingsShell(hashiTab() + group("", row("Orphan"))));
+		expect(run<OutlineItem[]>(settingsOutlineSnippet()).filter((i) => i.kind === "heading").map((i) => i.name)).toEqual(["Tomo chat", "Tomo context", "Instruction executor", ""]);
 	});
 
 	it("returns null / [] when the tab is not shown", () => {

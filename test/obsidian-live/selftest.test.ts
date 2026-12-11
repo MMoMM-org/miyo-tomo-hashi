@@ -32,7 +32,7 @@ import { executorClockSnippet, hashiPreconditionSnippet, type ExecutorClockProbe
 import { buildVault, type VaultFiles } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
 import { filesWrittenSince, obsidianProfileDir, type WriteScanExcludes } from "./isolation";
-import { setSearchQuerySnippet, suggestionsSnippet, type NoticeItem, type SuggestionsState } from "./page";
+import { setSearchQuerySnippet, settingsOutlineSnippet, suggestionsSnippet, type NoticeItem, type OutlineItem, type SuggestionsState } from "./page";
 import { rowPartPointSnippet, type ActionPoint } from "./pageActions";
 import { freePort } from "./standins";
 import { PLUGIN_ID } from "./vault";
@@ -190,7 +190,13 @@ describe.skipIf(!liveConfig.available)(`live harness self-test${skipNote}`, () =
 		});
 		results["list-entries"] = await runProbe(async () => {
 			const list = await d.list("Location folders");
-			return list === null ? null : { via: list.via, entriesVia: list.entriesVia, rawItems: list.rawItems, entries: list.entries.length };
+			// 007 3.1/3.2: how 1.15 renders a headingless list's header (inferred: a nameless heading row holding the +).
+			const outline = await d.eval<OutlineItem[]>(settingsOutlineSnippet());
+			const listHeaders = outline.filter((i) => i.kind === "list-header").length;
+			const emptyHeadings = outline.filter((i) => i.kind === "heading" && i.name === "").length;
+			return list === null
+				? null
+				: { via: list.via, entriesVia: list.entriesVia, emptyVia: list.emptyVia, rawItems: list.rawItems, entries: list.entries.length, listHeaders, emptyHeadings };
 		});
 		results.drag = await runProbe(async () => {
 			const outcome = await d.dragListEntry("Location folders", LOCATION_FOLDERS[1] ?? "", LOCATION_FOLDERS[0] ?? "");
