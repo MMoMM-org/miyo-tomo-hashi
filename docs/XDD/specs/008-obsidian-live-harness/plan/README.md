@@ -138,7 +138,7 @@ Each phase is defined in a separate file. Tasks follow red-green-refactor: **Pri
 - [x] [Phase 2: Launch and driving layer](phase-2.md)
 - [x] [Phase 3: Spec 007 live suites](phase-3.md)
 - [x] [Phase 4: Docs screenshots, version pin and open command](phase-4.md)
-- [ ] [Phase 5: Documentation and host validation](phase-5.md)
+- [x] [Phase 5: Documentation and host validation](phase-5.md)
 
 ---
 

@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | **Created** | 2026-12-09 |
-| **Current Phase** | Ready |
+| **Current Phase** | Implemented |
 | **Decomposition tier** | Incremental |
 | **Model tier** | hard |
 | **Last Updated** | 2026-12-11 |
@@ -51,6 +51,8 @@
 | 2026-12-10 | Spec-007 findings recorded for 007 close-out (owner choice) | Source reading during Phase 3: (1) 7.5 busy bridge port logs no console error (checklist expects exactly one); (2) Enable off after a failed bridge start leaves Status "Error" (IdeBridge.stop returns early when no server); (3) 9.9 quick double delete can hit a stale render-time index (lists.ts deletes by index, redraw after await saveSettings). Live checks keep asserting the checklist; T5.2 confirms; fixes go to spec 007 |
 | 2026-12-11 | T5.2 host runs: three green suite runs; docs shots ship 11 of 12 (owner decision) | Obsidian 1.15.0, macOS: runs 4–6 green in a row (~1.5 min each): 85/89 automatable rows pass, 7.5/7.8 fail as expected (spec-007 defects), 7.1/7.2 skip (owner's bridge holds 23027). Temp vaults set nativeMenus false so menus reach the DOM; the docs vault uses fixed bridge port 23030 so shots repeat. file-menu-execute is not produced: spec-002 defect #195 (the Execute item is added after an async check, and Obsidian's Menu.addItem ignores items once shown). Owner deferred the fix; the scene stays and takes the shot once #195 is fixed |
 | 2026-12-11 | T5.2 closed without the second docs run (owner decision) | The owner waived the second docs:screenshots run and the byte-identical check. The 11 images committed come from the 14:59 run on Obsidian 1.15.0; settings-tab-chat-context shows the random port of that run, and the next run will show the fixed docs port 23030 |
+| 2026-12-11 | Phase 5 complete (T5.1–T5.3); T5.3 final validation | Drift check: 30/30 PRD ACs and ADR-1–11 implemented (F6 AC1/AC2 partial, owner-approved); doc drift fixed (SDD folds in sidebar/toggleActions, nativeMenus false, docs port 23030; 007 Decisions Log rows moved into the table; #195 image note). Constitution: L1 all PASS, L2 2 non-blocking WARNs (page.ts/pageActions.ts size debt; PRIVACY.md does not point to the dev-only harness). Suite gate 3785 tests, 0 failures; build, lint green; test:obsidian skips with exit 0 |
+| 2026-12-11 | Implementation complete | Branch feat/obsidian-live-harness (on top of feat/declarative-settings, spec 007): live harness under test/obsidian-live/ (9 suites, 96 checks, 89/89 automatable 007 rows), npm run test:obsidian / docs:screenshots / obsidian:open, 11 docs screenshots in assets/, docs/live-testing.md. Three green host runs on Obsidian 1.15.0. Open: #195 (file-menu shot), spec-007 defects for its close-out |
 
 ## Context
 

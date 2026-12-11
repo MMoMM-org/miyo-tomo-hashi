@@ -1,6 +1,6 @@
 ---
 title: "Phase 5: Documentation and host validation"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 5
 ---
@@ -47,6 +47,6 @@ Documents the harness and proves it end-to-end on the host — the gate for spec
   4. Validate: `summary.md` shows 89 pass (or documented skips 7.1/7.2/7.6 with reason), 0 fail, 0 missing, manual 6.3, 6.4, 6.5, 10.2
   5. Success: all PRD F1–F7, F9, F10 ACs observed on the host `[ref: PRD/F1–F7, F9, F10]`; KPIs met `[ref: PRD/Success Metrics]`; spec 007 T4.2 unblocked
 
-- [ ] **T5.3 Final validation** `[activity: validate]`
+- [x] **T5.3 Final validation** `[activity: validate]`
 
   - Full drift check of the implementation against PRD + SDD; `npm run build`, `npm test`, `npm run lint` green in the container; constitution check (no telemetry, no real vault content, no new deps); spec 008 finalized; PR opened from `feat/obsidian-live-harness` (squash-merge order: 007 branch first or 008 rebased onto main after 007 — decide at PR time).
