@@ -367,6 +367,20 @@ export function seededTags(files: Readonly<Record<string, unknown>>): string[] {
 }
 
 /**
+ * `tags` plus every ancestor of each (`#area` for `#area/garden`), sorted and
+ * unique — what the unlimited tag picker offers: a parent tag covers its
+ * children (007 9.20, owner decision 2026-12-11; third host run).
+ */
+export function withParentTags(tags: readonly string[]): string[] {
+	const all = new Set<string>();
+	for (const tag of tags) {
+		const parts = tag.split("/");
+		for (let depth = 1; depth <= parts.length; depth++) all.add(parts.slice(0, depth).join("/"));
+	}
+	return [...all].sort();
+}
+
+/**
  * The Suggestions editor's view type (src/ui/suggestions-view/index.ts), Hashi's "Open Tomo editor"
  * command and the sub-tab that renders suggestion cards (SuggestionsTab.ts label; checks.test.ts guards all three).
  */

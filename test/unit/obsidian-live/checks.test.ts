@@ -36,6 +36,7 @@ import {
 	sameEntries,
 	searchSettler,
 	seededTags,
+	withParentTags,
 	sentenceCaseProblem,
 	TAG_PROMPT_COPY,
 	shownSettings,
@@ -428,5 +429,11 @@ describe("settings lists (007 9.1–9.18, 9.20)", () => {
 			"image.png": new Uint8Array([1, 2]),
 		};
 		expect(seededTags(files)).toEqual(["#area/garden", "#project/birdhouse"]);
+	});
+
+	it("withParentTags adds every ancestor of each tag (a parent tag covers its children; 007 9.20 owner decision), sorted and unique", () => {
+		expect(withParentTags(["#area/garden", "#project/birdhouse"])).toEqual(["#area", "#area/garden", "#project", "#project/birdhouse"]);
+		expect(withParentTags(["#a/b/c", "#a/x", "#solo"])).toEqual(["#a", "#a/b", "#a/b/c", "#a/x", "#solo"]);
+		expect(withParentTags([])).toEqual([]);
 	});
 });

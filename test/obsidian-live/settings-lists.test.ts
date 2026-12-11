@@ -30,7 +30,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { foldersUnder, LIST_COPY, PICKER_PLACEHOLDERS, seededTags, TAG_PROMPT_COPY, visibleFolders, type ListSpec } from "./checks";
+import { foldersUnder, LIST_COPY, PICKER_PLACEHOLDERS, seededTags, TAG_PROMPT_COPY, visibleFolders, withParentTags, type ListSpec } from "./checks";
 import { REPO_ROOT } from "./config";
 import type { Driver } from "./driver";
 import { buildVault, type VaultFiles } from "./fixtures";
@@ -357,7 +357,8 @@ describe.skipIf(!liveConfig.available)(`007 settings lists${skipNote}`, () => {
 	it("[007 9.20] with empty lists the Suggestions editor's pickers offer all folders and tags", async () => {
 		await useList(s, FOLDERS, []);
 		await useList(s, TAGS, []);
-		const expected = { locations: ["/", ...folders].sort(), tags: seededTags(files) };
+		// Parent tags included (#area for #area/garden): owner decision after the third host run.
+		const expected = { locations: ["/", ...folders].sort(), tags: withParentTags(seededTags(files)) };
 		// Second host run: vitest folded both objects to "{ …(2) }"; the message shows them in full.
 		const offered = await editorPickers(expected);
 		expect(offered, `pickers offered ${JSON.stringify(offered)}, expected ${JSON.stringify(expected)}`).toEqual(expected);
