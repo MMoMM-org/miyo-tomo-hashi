@@ -9,9 +9,11 @@
  * heading — the searchable name+desc row placed before each list in the
  * definitions carries name, description and aliases.
  *
- * Index safety: Obsidian passes the click-time index to `onDelete`, never a
- * captured one, so a stale index (after a concurrent update) is ignored
- * rather than removing the wrong entry.
+ * Index safety: `onDelete` gets the index of the row as rendered, but the
+ * redraw only follows the async save — a second click in between would see
+ * the array already shifted. Deletion therefore resolves the index against
+ * the values that were rendered and removes that value (entries are unique);
+ * an index whose value is already gone is ignored, never a neighbour removed.
  *
  * [ref: SDD/Runtime View/Complex Logic; PRD/F7 AC1–AC6, F6 AC3, F10 AC1–AC2;
  *  plan phase-2 T2.3]
@@ -60,9 +62,10 @@ export function buildSettingsLists(deps: ListDeps): SettingsLists {
 		await persist(key);
 	};
 
-	const remove = async (key: ListKey, index: number): Promise<void> => {
+	const remove = async (key: ListKey, value: string | undefined): Promise<void> => {
 		const arr = entries(key);
-		if (index < 0 || index >= arr.length) return;
+		const index = value === undefined ? -1 : arr.indexOf(value);
+		if (index < 0) return;
 		arr.splice(index, 1);
 		await persist(key);
 	};
@@ -81,20 +84,23 @@ export function buildSettingsLists(deps: ListDeps): SettingsLists {
 		key: ListKey,
 		emptyState: string,
 		addItem: SettingDefinitionList["addItem"],
-	): SettingDefinitionList => ({
-		type: "list",
-		// Stored values are shown as-is — including folders that no longer exist,
-		// so they stay deletable.
-		items: entries(key).map((value): SettingDefinition => ({ name: value, searchable: false })),
-		emptyState,
-		addItem,
-		onDelete: (index) => {
-			void remove(key, index);
-		},
-		onReorder: (from, to) => {
-			void move(key, from, to);
-		},
-	});
+	): SettingDefinitionList => {
+		const rendered = [...entries(key)];
+		return {
+			type: "list",
+			// Stored values are shown as-is — including folders that no longer exist,
+			// so they stay deletable.
+			items: rendered.map((value): SettingDefinition => ({ name: value, searchable: false })),
+			emptyState,
+			addItem,
+			onDelete: (index) => {
+				void remove(key, rendered[index]);
+			},
+			onReorder: (from, to) => {
+				void move(key, from, to);
+			},
+		};
+	};
 
 	const locationFolders = (): SettingDefinitionList =>
 		buildList("suggestionsLocationFolders", "All folders are offered.", {

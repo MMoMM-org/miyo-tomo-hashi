@@ -263,6 +263,31 @@ describe("buildSettingsLists — delete", () => {
 		expect(h.settings.suggestionsLocationFolders).toEqual(["A"]);
 	});
 
+	it("a quick double delete on one entry before the redraw spares its neighbour", async () => {
+		const h = makeHarness({ suggestionsLocationFolders: ["A", "B", "C"] });
+		const rendered = h.locationFolders();
+
+		// Both clicks land before the save resolves and the tab redraws.
+		deleteAt(rendered, 1);
+		deleteAt(rendered, 1);
+		await settle(h);
+		await flush();
+
+		expect(h.settings.suggestionsLocationFolders).toEqual(["A", "C"]);
+	});
+
+	it("two deletes before the redraw remove the two clicked entries", async () => {
+		const h = makeHarness({ suggestionsTagFilters: ["a/", "b/", "c/"] });
+		const rendered = h.tagFilters();
+
+		deleteAt(rendered, 1);
+		deleteAt(rendered, 2);
+		await settle(h);
+		await flush();
+
+		expect(h.settings.suggestionsTagFilters).toEqual(["a/"]);
+	});
+
 	it("tag delete ignores a stale index past the end", async () => {
 		const h = makeHarness({ suggestionsTagFilters: ["a/", "b/"] });
 		const stale = h.tagFilters();
