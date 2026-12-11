@@ -7,8 +7,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { DATA_JSON, buildVault } from "../../obsidian-live/fixtures";
-import { docsVault } from "../../obsidian-live/docsVault";
-import { OPEN_USAGE, launchKeep, openBanner, openMain, openVaultFiles, parseOpenArgs, type OpenMainDeps, type OpenOptions } from "../../obsidian-live/openArgs";
+import { DOCS_BRIDGE_PORT, docsVault } from "../../obsidian-live/docsVault";
+import { OPEN_USAGE, launchKeep, openBanner, openBridgePort, openMain, openVaultFiles, parseOpenArgs, type OpenMainDeps, type OpenOptions } from "../../obsidian-live/openArgs";
 
 const PORTS = { bridge: 40_123 };
 
@@ -52,6 +52,16 @@ describe("parseOpenArgs", () => {
 
 	it("rejects --empty together with --docs", () => {
 		expect(() => parseOpenArgs(["--empty", "--docs"])).toThrow(/--empty and --docs exclude each other/);
+	});
+});
+
+describe("openBridgePort", () => {
+	it("docs: the fixed DOCS_BRIDGE_PORT, as docs:screenshots uses, never the free port", () => {
+		expect(openBridgePort("docs", 40_555)).toBe(DOCS_BRIDGE_PORT);
+	});
+
+	it.each(["seeded", "empty"] as const)("%s: the free port passed in", (vault) => {
+		expect(openBridgePort(vault, 40_555)).toBe(40_555);
 	});
 });
 

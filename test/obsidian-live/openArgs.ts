@@ -9,7 +9,7 @@
  * where Obsidian is unavailable — lives here and is unit-tested (test/unit/obsidian-live/openArgs.test.ts).
  * This file must not import harness.ts or anything that imports `obsidian`.
  */
-import { docsVault } from "./docsVault";
+import { DOCS_BRIDGE_PORT, docsVault } from "./docsVault";
 import { DATA_JSON, buildVault, hashiData, type VaultFiles } from "./fixtures";
 
 /** Which vault the instance opens: the standard seed, Hashi only (no notes), or the docs demo vault. */
@@ -45,6 +45,14 @@ export function parseOpenArgs(argv: readonly string[]): OpenOptions {
 	if (empty) options.vault = "empty";
 	if (docs) options.vault = "docs";
 	return options;
+}
+
+/**
+ * The bridge port the vault is seeded with: the docs vault uses the fixed DOCS_BRIDGE_PORT (like
+ * docs:screenshots, so the settings screen looks the same); the others use a free port.
+ */
+export function openBridgePort(vault: OpenVault, freeBridgePort: number): number {
+	return vault === "docs" ? DOCS_BRIDGE_PORT : freeBridgePort;
 }
 
 /** The temp vault's file map (the plugin itself is copied in by createTempVault). */

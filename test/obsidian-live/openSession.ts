@@ -11,11 +11,11 @@
  * tests never import this file (it imports the harness); its logic is in openArgs.ts.
  */
 import { launch, liveConfig } from "./harness";
-import { launchKeep, openBanner, openMain, openVaultFiles, type OpenOptions } from "./openArgs";
+import { launchKeep, openBanner, openBridgePort, openMain, openVaultFiles, type OpenOptions } from "./openArgs";
 import { freePort } from "./standins";
 
 async function openForInspection(options: OpenOptions): Promise<void> {
-	const ports = { bridge: await freePort() };
+	const ports = { bridge: openBridgePort(options.vault, await freePort()) };
 	const keep = launchKeep(options);
 	const session = await launch({ label: "open", files: openVaultFiles(options.vault, ports), ...(keep === undefined ? {} : { keep }) });
 	for (const line of openBanner(options.vault, session)) console.log(line);
