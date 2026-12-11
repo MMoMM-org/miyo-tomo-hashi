@@ -384,6 +384,33 @@ describe("authToken row", () => {
 		cleanup();
 	});
 
+	it("re-rendering the same row keeps exactly one token span with the current token", () => {
+		const deps = makeDeps();
+		const rows = buildSettingsRows(deps);
+		const row = freshRow();
+		vi.mocked(deps.ideBridge.getToken).mockReturnValue("old-token");
+		const first = cleanupOf(render(rows.authToken, row));
+
+		// Regenerate → refresh() → update() re-runs render on the same row.
+		vi.mocked(deps.ideBridge.getToken).mockReturnValue("new-token");
+		const second = cleanupOf(render(rows.authToken, row));
+
+		const spans = row.settingEl.querySelectorAll("span.hashi-ide-bridge-token");
+		expect(Array.from(spans).map((s) => s.textContent)).toEqual(["new-token"]);
+		// A late cleanup of the earlier render must not take the new span with it.
+		first();
+		expect(row.settingEl.querySelector("span.hashi-ide-bridge-token")?.textContent).toBe("new-token");
+		second();
+	});
+
+	it("authToken cleanup removes the token span", () => {
+		const { row, cleanup } = renderToken();
+
+		cleanup();
+
+		expect(row.settingEl.querySelector("span.hashi-ide-bridge-token")).toBeNull();
+	});
+
 	it("Copy writes the token and shows Copied! then Copy after 1500 ms", async () => {
 		vi.useFakeTimers();
 		const writeText = stubClipboard(async () => {});

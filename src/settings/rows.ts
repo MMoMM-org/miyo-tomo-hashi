@@ -138,7 +138,10 @@ export function buildSettingsRows(deps: RowDeps): SettingsRows {
 			setting.settingEl.addClass("hashi-ide-bridge-token-row");
 			// Read at render time: Enable and Regenerate re-render via refresh().
 			const token = deps.ideBridge.getToken();
-			setting.settingEl.createSpan({ cls: "hashi-ide-bridge-token", text: token });
+			// update() re-runs render on the same row: drop a span a previous
+			// render left behind so Regenerate never stacks token lines (row 7.8).
+			setting.settingEl.querySelectorAll(":scope > .hashi-ide-bridge-token").forEach((el) => el.remove());
+			const tokenEl = setting.settingEl.createSpan({ cls: "hashi-ide-bridge-token", text: token });
 
 			let resetTimer: number | null = null;
 			// A write can settle after teardown; it must then arm nothing.
@@ -192,6 +195,7 @@ export function buildSettingsRows(deps: RowDeps): SettingsRows {
 				disposed = true;
 				if (resetTimer !== null) window.clearTimeout(resetTimer);
 				resetTimer = null;
+				tokenEl.remove();
 			};
 		},
 	};
