@@ -15,7 +15,7 @@ import path from "node:path";
 import { CleanupStack } from "./cleanups";
 import { REPO_ROOT } from "./config";
 import { DOC_SHOTS, assertDocShotRegistry, mouseAway, resetDocWindow, type DocContext } from "./docScenes";
-import { docsSettings, docsVault } from "./docsVault";
+import { DOCS_BRIDGE_PORT, docsSettings, docsVault } from "./docsVault";
 import {
 	DOC_SHOT_NAMES,
 	DOC_WINDOW,
@@ -32,7 +32,6 @@ import {
 import { DATA_JSON } from "./fixtures";
 import { launch, liveConfig, type LiveSession } from "./harness";
 import { cleanStateSnippet, undoCleanStateSnippet } from "./page";
-import { freePort } from "./standins";
 import { ensureTheme } from "./theme";
 import type { CdpClient } from "./types";
 import { sleep } from "./wait";
@@ -130,7 +129,8 @@ function liveStage(s: LiveSession, ports: { bridge: number }, startKey: string):
 /** Launches Obsidian on the docs vault and takes the shots (`only`: those names). */
 async function takeDocShots(only: readonly string[] | null): Promise<DocRun> {
 	assertDocShotRegistry();
-	const ports = { bridge: await freePort() };
+	// Fixed, not freePort(): a random port would change the settings screenshot on every run.
+	const ports = { bridge: DOCS_BRIDGE_PORT };
 	const start = firstSettings(DOC_SHOTS, only);
 	const session = await launch({ label: "docs", files: docsVault(ports, start) });
 	try {

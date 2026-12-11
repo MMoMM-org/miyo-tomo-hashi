@@ -32,6 +32,7 @@ import {
 	DOCS_RUN_LOG_STARTED,
 	docsSettings,
 	docsVault,
+	DOCS_BRIDGE_PORT,
 	type LocalTime,
 	holdDocGateSnippet,
 	releaseDocGateSnippet,
@@ -249,5 +250,20 @@ describe("docs demo vault — seeded on disk", () => {
 		} finally {
 			await rm(scratch, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("docs demo vault — bridge port", () => {
+	it("seeds the fixed docs port so the Port field repeats byte for byte between runs", () => {
+		const seeded = JSON.parse(text(DATA_JSON)) as { ideBridgePort: number };
+		const again = docsVault({ bridge: DOCS_BRIDGE_PORT });
+		expect(DOCS_BRIDGE_PORT).toBe(23030);
+		expect(JSON.parse(String(again[DATA_JSON])).ideBridgePort).toBe(23030);
+		expect(seeded.ideBridgePort).toBe(BRIDGE);
+	});
+
+	it("is not a reserved port (23026 Kado, 23027 default)", () => {
+		expect([23026, 23027]).not.toContain(DOCS_BRIDGE_PORT);
+		expect(() => docsVault({ bridge: DOCS_BRIDGE_PORT })).not.toThrow();
 	});
 });

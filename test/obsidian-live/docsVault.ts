@@ -18,6 +18,13 @@ import { DATA_JSON, hashiData, type VaultFiles } from "./fixtures";
 // eslint-disable-next-line obsidianmd/hardcoded-config-path -- a temp test vault's file map: Obsidian's default config dir is the literal folder name written to disk, not a runtime config lookup.
 export const DOCS_ALLOWED_TOP_LEVEL: readonly string[] = [".obsidian", ".tomo-hashi", "Inbox", "Maps", "Notes", "Templates"];
 
+/**
+ * Fixed Port-field value of the docs vault. A random free port would make `assets/settings-tab-chat-context.png`
+ * differ on every run; no docs scene starts the IDE bridge (Enable stays off), so it is never bound.
+ * Not 23026 (Kado) or 23027 (the default), which the seed rejects.
+ */
+export const DOCS_BRIDGE_PORT = 23030;
+
 export const DOCS_INBOX = "Inbox";
 /** The set the executor scenes run: every action applies. */
 export const DOCS_INSTRUCTION_SET = `${DOCS_INBOX}/2026-03-14_0930_instructions.json`;
