@@ -8,7 +8,7 @@
 | **Current Phase** | Ready |
 | **Decomposition tier** | Incremental |
 | **Model tier** | hard |
-| **Last Updated** | 2026-12-10 |
+| **Last Updated** | 2026-12-11 |
 
 ## Documents
 
@@ -49,6 +49,7 @@
 | 2026-12-10 | Phase 3 complete (T3.1–T3.8) | Suite gate 3452 → 3605 tests, 0 failures; 8 live suites (96 checks, host-only) cover 89/89 automatable 007 rows; row-coverage gate in npm test; checklist "Automated by" column. Drift folded into SDD: new helper modules (checks, coverage, *Actions, cycles), search settle rule + SearchHits.query, ADR-4 per-block launches (~13), ADR-7 expectConsole, drag no-op ok semantics, page.ts/driver.ts size as tech debt. Gate hardened (describe.skip/.todo, .only rejected) |
 | 2026-12-10 | Phase 4 complete (T4.1–T4.5) | Suite gate 3605 → 3710 tests, 0 failures; docs:screenshots / obsidian:open / test:obsidian skip with exit 0 in the container. Asar pin script, docs demo vault, docs screenshot runner + 12 scenes, open command. Drift folded into SDD (DocShot shape + settings relaunch, skipped status, frozen-clock shot list, docStrip/docRunEnd, LiveSession.exited/keep, open flags); settings-connection shot now waits for the disconnected state. Owner: two pre-existing broken image links (instance-picker, session-view-zoom) fixed in T5.1 |
 | 2026-12-10 | Spec-007 findings recorded for 007 close-out (owner choice) | Source reading during Phase 3: (1) 7.5 busy bridge port logs no console error (checklist expects exactly one); (2) Enable off after a failed bridge start leaves Status "Error" (IdeBridge.stop returns early when no server); (3) 9.9 quick double delete can hit a stale render-time index (lists.ts deletes by index, redraw after await saveSettings). Live checks keep asserting the checklist; T5.2 confirms; fixes go to spec 007 |
+| 2026-12-11 | T5.2 host runs: three green suite runs; docs shots ship 11 of 12 (owner decision) | Obsidian 1.15.0, macOS: runs 4–6 green in a row (~1.5 min each): 85/89 automatable rows pass, 7.5/7.8 fail as expected (spec-007 defects), 7.1/7.2 skip (owner's bridge holds 23027). Temp vaults set nativeMenus false so menus reach the DOM; the docs vault uses fixed bridge port 23030 so shots repeat. file-menu-execute is not produced: spec-002 defect #195 (the Execute item is added after an async check, and Obsidian's Menu.addItem ignores items once shown). Owner deferred the fix; the scene stays and takes the shot once #195 is fixed |
 
 ## Context
 
