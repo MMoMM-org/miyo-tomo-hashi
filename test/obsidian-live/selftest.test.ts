@@ -32,8 +32,8 @@ import { executorClockSnippet, hashiPreconditionSnippet, type ExecutorClockProbe
 import { buildVault, type VaultFiles } from "./fixtures";
 import { installCheckHooks, launch, liveConfig, type LiveSession } from "./harness";
 import { filesWrittenSince, obsidianProfileDir, type WriteScanExcludes } from "./isolation";
-import { setSearchQuerySnippet, settingsOutlineSnippet, suggestionsSnippet, type NoticeItem, type OutlineItem, type SuggestionsState } from "./page";
-import { rowPartPointSnippet, type ActionPoint } from "./pageActions";
+import { HASHI_TAB_NAME, setSearchQuerySnippet, settingsOutlineSnippet, suggestionsSnippet, type NoticeItem, type OutlineItem, type SuggestionsState } from "./page";
+import { navItemProbeSnippet, rowPartPointSnippet, type ActionPoint, type NavItemProbe } from "./pageActions";
 import { freePort } from "./standins";
 import { PLUGIN_ID } from "./vault";
 
@@ -210,6 +210,13 @@ describe.skipIf(!liveConfig.available)(`live harness self-test${skipNote}`, () =
 			const ours = (n: NoticeItem) => n.text.includes(REGENERATED_NOTICE);
 			const state = await d.until(() => d.notices(), (n) => n.notices.some(ours), "the notice after regenerating the token", 5_000);
 			return { via: state.via, count: state.notices.length, mainDocument: state.notices.find(ours)?.mainDocument ?? null };
+		});
+		results.sidebar = await runProbe(async () => {
+			// 007 1.5/2.1/2.2/8.26: 1.15.0 matched sidebar entries by name that had no box (cause inferred).
+			await d.openSettings();
+			const general = await d.eval<NavItemProbe>(navItemProbeSnippet("General"));
+			const hashi = await d.eval<NavItemProbe>(navItemProbeSnippet(HASHI_TAB_NAME));
+			return { ...general, hashiMatches: hashi.matches, hashiSized: hashi.sized, hashiVia: hashi.via };
 		});
 		results.clipboard = await runProbe(async () => {
 			const read = await d.readClipboard(); // only the way is logged — never the owner's clipboard text

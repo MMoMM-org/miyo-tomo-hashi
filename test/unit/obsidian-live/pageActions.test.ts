@@ -20,6 +20,7 @@ import {
 	markSettingsDocumentSnippet,
 	modalButtonPointSnippet,
 	navItemPointSnippet,
+	navItemProbeSnippet,
 	openFileSnippet,
 	pickerItemPointSnippet,
 	readClipboardSnippet,
@@ -37,6 +38,7 @@ import {
 	type ActionPoint,
 	type ClipboardRead,
 	type MarkResult,
+	type NavItemProbe,
 	type ResetResult,
 	type RowInView,
 	type SearchHitPoint,
@@ -190,6 +192,35 @@ describe.each<Mode>(["modal", "window"])("setting-row action points (%s)", (mode
 		mount(mode, shell(hashiTab([])));
 		expect(run<ActionPoint>(navItemPointSnippet("General"))).toMatchObject({ via: "nav-item", mainDocument: main });
 		expect(run(navItemPointSnippet("Hotkeys"))).toBeNull();
+	});
+
+	/*
+	 * Obsidian 1.15.0 (first host run, 1.5/2.1/2.2/8.26): navItemsSnippet found "General" and "MiYo Tomo
+	 * Hashi" by name (2.1's glyph and colour checks passed), yet navItemPointSnippet returned null — so the
+	 * first match had no box. Which shape caused it is INFERRED, not observed: a hidden or zero-size copy
+	 * matched first, or the item itself has no box (display: contents) while its icon and label do. The
+	 * locator handles both; the sidebar discovery line names which held on the next host run.
+	 */
+	it("1.15 (inferred): skips a zero-size copy of the nav item and clicks the one with a box", () => {
+		mount(mode, shell(hashiTab([])).replace('<div class="vertical-tab-header">', '<div class="vertical-tab-header"><div class="vertical-tab-nav-item" data-zero>General</div>'));
+		expect(run<ActionPoint>(navItemPointSnippet("General"))).toEqual({ ...POINT, mainDocument: main, via: "nav-item" });
+	});
+
+	it("1.15 (inferred): a nav item without a box of its own is clicked on its icon and label", () => {
+		const item = `<div class="vertical-tab-nav-item" data-zero><div class="vertical-tab-nav-item-icon" data-top="100"></div><div class="vertical-tab-nav-item-title" data-top="100">General</div></div>`;
+		mount(mode, shell(hashiTab([])).replace('<div class="vertical-tab-nav-item">General</div>', item));
+		expect(run<ActionPoint>(navItemPointSnippet("General"))).toEqual({ x: 60, y: 110, rect: { x: 10, y: 100, width: 100, height: 20 }, mainDocument: main, via: "nav-item:children" });
+	});
+
+	it("returns null when no copy of the nav item has a box", () => {
+		mount(mode, shell(hashiTab([])).replace('<div class="vertical-tab-nav-item">General</div>', '<div class="vertical-tab-nav-item" data-zero><span data-zero>General</span></div>'));
+		expect(run(navItemPointSnippet("General"))).toBeNull();
+	});
+
+	it("probes the sidebar entries named `name` for the discovery run (ADR-11)", () => {
+		mount(mode, shell(hashiTab([])).replace('<div class="vertical-tab-header">', '<div class="vertical-tab-header"><div class="vertical-tab-nav-item" data-zero>General</div>'));
+		expect(run<NavItemProbe>(navItemProbeSnippet("General"))).toEqual({ matches: 2, sized: 1, inSettings: 2, mainDocument: main, via: "nav-item" });
+		expect(run<NavItemProbe>(navItemProbeSnippet("Nope"))).toEqual({ matches: 0, sized: 0, inSettings: 0, mainDocument: null, via: null });
 	});
 
 	it("locates the best search hit, Hashi's group first, and lists hits when none matches", () => {
@@ -378,6 +409,7 @@ describe("hostile arguments are data, never code", () => {
 			focusModalInputSnippet(HOSTILE),
 			pickerItemPointSnippet(HOSTILE),
 			navItemPointSnippet(HOSTILE),
+			navItemProbeSnippet(HOSTILE),
 			groupPointSnippet(HOSTILE),
 			searchHitPointSnippet(HOSTILE),
 			rowInViewSnippet(HOSTILE),

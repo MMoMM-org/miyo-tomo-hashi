@@ -217,10 +217,68 @@ export function pickerItemPointSnippet(text: string): string {
 	return popup ? pick([...popup.querySelectorAll(".suggestion-item")].filter(__shown), "suggestion-container") : null;`);
 }
 
-/** The settings sidebar entry labelled `name` (search results excluded), to switch tabs (007 1.5). */
+/**
+ * Sidebar entries labelled `name` (search results excluded), those inside the settings root
+ * first, and a click point for one of them. Obsidian 1.15.0 (first host run) matched an entry
+ * by name that had no box of its own; inferred causes, both handled: a zero-size copy matched
+ * first (the next copy is tried) or the item has no box while its icon and label do (their
+ * union is used, via "nav-item:children").
+ */
+const NAV_ITEMS = String.raw`
+	const __navMatches = (name) => {
+		const found = __settings();
+		const all = __all(".vertical-tab-nav-item").filter((el) => !el.closest('[class*="search-result"]') && __text(el) === name);
+		const inside = (el) => !!found && found.root.contains(el);
+		return [...all.filter(inside), ...all.filter((el) => !inside(el))];
+	};
+	const __sized = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+	const __navPoint = (el) => {
+		const own = __point(el, "nav-item");
+		if (own || !__shown(el)) return own;
+		const parts = [...el.children].filter((c) => __shown(c) && __sized(c));
+		if (parts.length === 0) return null;
+		if (typeof parts[0].scrollIntoView === "function") parts[0].scrollIntoView({ block: "center", inline: "nearest" });
+		const rs = parts.map((c) => c.getBoundingClientRect());
+		const x0 = Math.min(...rs.map((r) => r.left)), y0 = Math.min(...rs.map((r) => r.top));
+		const x1 = Math.max(...rs.map((r) => r.left + r.width)), y1 = Math.max(...rs.map((r) => r.top + r.height));
+		return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, mainDocument: el.ownerDocument === document, via: "nav-item:children" };
+	};
+`;
+
+/** The settings sidebar entry labelled `name` (search results excluded), to switch tabs (007 1.5) and for review shots (2.1/2.2). */
 export function navItemPointSnippet(name: string): string {
-	return action(`const item = __all(".vertical-tab-nav-item").find((el) => !el.closest('[class*="search-result"]') && __text(el) === ${lit(name)});
-	return __point(item, "nav-item");`);
+	return action(`${NAV_ITEMS}
+	for (const item of __navMatches(${lit(name)})) { const p = __navPoint(item); if (p) return p; }
+	return null;`);
+}
+
+/** ADR-11 discovery: how the sidebar entries labelled `name` look to the locator. */
+export interface NavItemProbe {
+	/** Entries with that label (search results excluded), in every document. */
+	matches: number;
+	/** Of those, entries with a box of their own. */
+	sized: number;
+	/** Of those, entries inside the settings root. */
+	inSettings: number;
+	/** Document of the entry the locator clicks (null: none). */
+	mainDocument: boolean | null;
+	/** "nav-item", "nav-item:children" or null (no clickable entry). */
+	via: string | null;
+}
+
+export function navItemProbeSnippet(name: string): string {
+	return action(`${NAV_ITEMS}
+	const items = __navMatches(${lit(name)});
+	const found = __settings();
+	let point = null;
+	for (const item of items) { point = __navPoint(item); if (point) break; }
+	return {
+		matches: items.length,
+		sized: items.filter(__sized).length,
+		inSettings: items.filter((el) => !!found && found.root.contains(el)).length,
+		mainDocument: point ? point.mainDocument : null,
+		via: point ? point.via : null,
+	};`);
 }
 
 /** The settings group under heading `heading` (its `.setting-group`), for review shots of a group (007 3.1); null when none. */

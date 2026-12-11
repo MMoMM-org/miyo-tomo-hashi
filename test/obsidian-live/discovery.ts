@@ -4,9 +4,9 @@
  * Why this file exists: some Obsidian behaviour cannot be known in the container
  * (settings window vs modal, settings-search classes, the declarative control's
  * commit event, the list drag mechanism, the inline-error element, the executor's
- * time source, and the markup behind notices, suggest popups, list entries and the
- * clipboard). The helpers carry a fallback for each and report the path taken as
- * `via`; the self-test collects those into this block, printed once, so the first
+ * time source, and the markup behind notices, suggest popups, list entries, the
+ * clipboard and the settings sidebar entries). The helpers carry a fallback for
+ * each and report the path taken as `via`; the self-test collects those into this block, printed once, so the first
  * host run turns them into facts (docs/ai/memory/tools.md, T5.2).
  *
  * The block is a set of console lines with a fixed prefix; the run-log reporter
@@ -29,6 +29,7 @@ export const DISCOVERY_KEYS = [
 	"suggestions",
 	"list-entries",
 	"clipboard",
+	"sidebar",
 ] as const;
 
 export type DiscoveryKey = (typeof DISCOVERY_KEYS)[number];

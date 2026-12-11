@@ -26,6 +26,7 @@ const FULL: DiscoveryResults = {
 	suggestions: { ok: true, value: { via: "suggestion-container" } },
 	"list-entries": { ok: true, value: { via: "next-group", entriesVia: "setting-item", rawItems: 2 } },
 	clipboard: { ok: true, value: { via: "electron" } },
+	sidebar: { ok: true, value: { matches: 1, sized: 1, inSettings: 1, mainDocument: false, via: "nav-item" } },
 };
 
 describe("discoveryBlock", () => {
@@ -38,7 +39,7 @@ describe("discoveryBlock", () => {
 		expect(keys).toEqual([...DISCOVERY_KEYS]);
 	});
 
-	it("covers the ADR-11 unknowns plus the notice, suggest, list-entry and clipboard markup", () => {
+	it("covers the ADR-11 unknowns plus the notice, suggest, list-entry, clipboard and sidebar markup", () => {
 		expect(DISCOVERY_KEYS).toEqual([
 			"settings-window",
 			"search-classes",
@@ -50,6 +51,7 @@ describe("discoveryBlock", () => {
 			"suggestions",
 			"list-entries",
 			"clipboard",
+			"sidebar",
 		]);
 	});
 
