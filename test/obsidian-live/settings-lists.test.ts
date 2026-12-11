@@ -350,13 +350,16 @@ describe.skipIf(!liveConfig.available)(`007 settings lists${skipNote}`, () => {
 		const expected = { locations: foldersUnder(folders, ["Projects"]), tags: seededTags(files).filter((t) => t.startsWith("#area/")) };
 		expect(expected.locations, "the seed has a nested folder under the entry").toEqual(["Projects", "Projects/Birdhouse"]);
 		expect(expected.tags.length, "the seed has a tag under the entry").toBeGreaterThan(0);
-		expect(await editorPickers(expected)).toEqual(expected);
+		const offered = await editorPickers(expected);
+		expect(offered, `pickers offered ${JSON.stringify(offered)}, expected ${JSON.stringify(expected)}`).toEqual(expected);
 	});
 
 	it("[007 9.20] with empty lists the Suggestions editor's pickers offer all folders and tags", async () => {
 		await useList(s, FOLDERS, []);
 		await useList(s, TAGS, []);
 		const expected = { locations: ["/", ...folders].sort(), tags: seededTags(files) };
-		expect(await editorPickers(expected)).toEqual(expected);
+		// Second host run: vitest folded both objects to "{ …(2) }"; the message shows them in full.
+		const offered = await editorPickers(expected);
+		expect(offered, `pickers offered ${JSON.stringify(offered)}, expected ${JSON.stringify(expected)}`).toEqual(expected);
 	});
 });
