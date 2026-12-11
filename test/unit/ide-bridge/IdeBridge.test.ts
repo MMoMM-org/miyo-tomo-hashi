@@ -615,4 +615,30 @@ describe("IdeBridge — failed start (spec 007 T4.2)", () => {
 
 		expect(h.logError).not.toHaveBeenCalled();
 	});
+
+	it("stop() after a failed start returns the status to stopped and notifies listeners", async () => {
+		const h = makeHarness();
+		h.failNextListen("port 23027 in use");
+		await h.bridge.start();
+		const seen: IdeBridgeState[] = [];
+		const unsubscribe = ideBridgeStore.subscribe((s) => seen.push(s));
+
+		await h.bridge.stop();
+		unsubscribe();
+
+		expect(currentState()).toEqual({ kind: "stopped" });
+		expect(seen.at(-1)).toEqual({ kind: "stopped" });
+		expect(seen).toHaveLength(2); // initial replay + the stop transition
+	});
+
+	it("stop() while already stopped stays a no-op without notifying listeners", async () => {
+		const h = makeHarness();
+		const seen: IdeBridgeState[] = [];
+		const unsubscribe = ideBridgeStore.subscribe((s) => seen.push(s));
+
+		await h.bridge.stop();
+		unsubscribe();
+
+		expect(seen).toHaveLength(1); // only the subscribe replay
+	});
 });

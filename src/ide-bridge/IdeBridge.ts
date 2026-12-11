@@ -193,13 +193,16 @@ export class IdeBridge {
 	/**
 	 * Stop the bridge. Idempotent: a no-op when already stopped. Closes all
 	 * clients then the server (via WsServer.stop), disposes the tracker timer,
-	 * and sets the store to `stopped`.
+	 * and sets the store to `stopped` — also from `error` when no server exists.
 	 */
 	async stop(): Promise<void> {
 		const restartWasPending = this.cancelRestart();
 		const server = this.server;
 		if (server === null) {
-			if (restartWasPending) ideBridgeStore.set({ kind: "stopped" });
+			// No server, but a failed start or crash left the status in `error`:
+			// disabling must still read "Stopped" (spec 007 T4.2).
+			const inError = ideBridgeStore.get().kind === "error";
+			if (restartWasPending || inError) ideBridgeStore.set({ kind: "stopped" });
 			return;
 		}
 		this.server = null;
