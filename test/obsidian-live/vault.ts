@@ -56,10 +56,39 @@ async function installPlugin(vault: string, pluginDir: string): Promise<void> {
 	for (const name of PLUGIN_FILES) await copyFile(path.join(pluginDir, name), path.join(target, name));
 }
 
+/** Vault config file holding Obsidian's app settings (`app.vault.getConfig`). */
+const APP_JSON = ".obsidian/app.json";
+
 /**
- * Writes a temp vault: the generated Obsidian config (community plugins with Hashi enabled, empty
- * app.json), the plugin build, then `files` at their vault-relative paths (a seed may override the
- * generated config). Returns the vault's real path; on failure nothing is left behind.
+ * Obsidian settings every temp vault gets. `nativeMenus: false`: Obsidian 1.15 app.js
+ * `updateUseNativeMenu()` turns an unset (null) `nativeMenus` into `true` on macOS, and
+ * `Menu.showAtPosition` (also behind `showAtMouseEvent`) then shows an Electron menu that never
+ * reaches the DOM — a check or docs scene waiting for `.menu` would time out (T5.2 host run).
+ * Obsidian loads app.json over appearance.json, so app.json is enough.
+ */
+const HARNESS_APP_CONFIG: Readonly<Record<string, unknown>> = { nativeMenus: false };
+
+/** The seeded app.json (if any) with the harness settings merged in; a key the seed sets wins. */
+function appJson(seed: string | Uint8Array | undefined): string {
+	if (seed === undefined) return JSON.stringify(HARNESS_APP_CONFIG);
+	const text = typeof seed === "string" ? seed : new TextDecoder().decode(seed);
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		parsed = undefined;
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new Error(`Seeded ${APP_JSON} must be a JSON object: ${JSON.stringify(text.slice(0, 80))}`);
+	}
+	return JSON.stringify({ ...HARNESS_APP_CONFIG, ...(parsed as Record<string, unknown>) });
+}
+
+/**
+ * Writes a temp vault: the generated Obsidian config (community plugins with Hashi enabled, an
+ * app.json with native menus off), the plugin build, then `files` at their vault-relative paths (a
+ * seed may override the generated config; a seeded app.json is merged with the harness settings).
+ * Returns the vault's real path; on failure nothing is left behind.
  */
 export async function createTempVault(files: VaultFiles, options: VaultOptions): Promise<string> {
 	const entries = Object.entries(files).map(([file, content]) => [vaultRelative(file), content] as const);
@@ -68,9 +97,11 @@ export async function createTempVault(files: VaultFiles, options: VaultOptions):
 		const config = path.join(vault, ".obsidian");
 		await mkdir(config, { recursive: true });
 		await writeFile(path.join(config, "community-plugins.json"), JSON.stringify([PLUGIN_ID]));
-		await writeFile(path.join(config, "app.json"), "{}");
+		const seededAppJson = entries.find(([file]) => file === APP_JSON)?.[1];
+		await writeFile(path.join(config, "app.json"), appJson(seededAppJson));
 		await installPlugin(vault, options.pluginDir);
 		for (const [file, content] of entries) {
+			if (file === APP_JSON) continue;
 			const target = path.join(vault, ...file.split("/"));
 			await mkdir(path.dirname(target), { recursive: true });
 			await writeFile(target, content);

@@ -61,9 +61,30 @@ describe("createTempVault", () => {
 		expect((await readdir(path.join(vault, ".obsidian/plugins/miyo-tomo-hashi"))).sort()).toEqual(["data.json", "main.js", "manifest.json", "styles.css"]);
 	});
 
-	it("lets seeded files override the generated Obsidian config", async () => {
-		const vault = await createTempVault({ ".obsidian/app.json": '{"livePreview":false}' }, { pluginDir, tmpRoot: scratch });
-		expect(await read(vault, ".obsidian/app.json")).toBe('{"livePreview":false}');
+	it("turns Obsidian's native menus off, so context menus are DOM menus a check can see (macOS default is native)", async () => {
+		const vault = await createTempVault({ "A.md": "a" }, { pluginDir, tmpRoot: scratch });
+		expect(JSON.parse(await read(vault, ".obsidian/app.json"))).toEqual({ nativeMenus: false });
+	});
+
+	it("merges nativeMenus false into a seeded app.json, keeping the seed's keys", async () => {
+		const vault = await createTempVault({ ".obsidian/app.json": '{"livePreview":false,"tabSize":2}' }, { pluginDir, tmpRoot: scratch });
+		expect(JSON.parse(await read(vault, ".obsidian/app.json"))).toEqual({ livePreview: false, tabSize: 2, nativeMenus: false });
+	});
+
+	it("keeps a nativeMenus value the seed sets itself", async () => {
+		const vault = await createTempVault({ ".obsidian/app.json": '{"nativeMenus":true}' }, { pluginDir, tmpRoot: scratch });
+		expect(JSON.parse(await read(vault, ".obsidian/app.json"))).toEqual({ nativeMenus: true });
+	});
+
+	it("rejects a seeded app.json that is not a JSON object, leaving nothing behind", async () => {
+		await expect(createTempVault({ ".obsidian/app.json": "[1]" }, { pluginDir, tmpRoot: scratch })).rejects.toThrow(/app\.json.*JSON object/);
+		await expect(createTempVault({ ".obsidian/app.json": "{oops" }, { pluginDir, tmpRoot: scratch })).rejects.toThrow(/app\.json.*JSON object/);
+		expect(await leftovers()).toEqual([]);
+	});
+
+	it("lets other seeded files override the generated Obsidian config", async () => {
+		const vault = await createTempVault({ ".obsidian/community-plugins.json": "[]" }, { pluginDir, tmpRoot: scratch });
+		expect(await read(vault, ".obsidian/community-plugins.json")).toBe("[]");
 	});
 
 	it("aborts with 'run npm run build first' when build/ is missing, leaving nothing behind", async () => {

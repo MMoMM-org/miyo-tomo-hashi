@@ -18,6 +18,7 @@ import {
 	listAddPointSnippet,
 	listEntryPointSnippet,
 	markSettingsDocumentSnippet,
+	menuStateSnippet,
 	modalButtonPointSnippet,
 	navItemPointSnippet,
 	navItemProbeSnippet,
@@ -41,6 +42,7 @@ import {
 	type ActionPoint,
 	type ClipboardRead,
 	type MarkResult,
+	type MenuState,
 	type NavItemProbe,
 	type ResetResult,
 	type RowInView,
@@ -379,6 +381,33 @@ describe("dialogs, pickers and reset", () => {
 		document.body.innerHTML = `<div class="status-bar"><div class="hashi-status-bar-bridge">橋</div></div>`;
 		expect(run<ActionPoint>(selectorPointSnippet(".hashi-status-bar-bridge"))).toMatchObject({ ...POINT, via: "selector" });
 		expect(run(selectorPointSnippet(".hashi-status-bar-bridge", 1))).toBeNull();
+	});
+});
+
+describe("menuStateSnippet (docs scenes: a menu wait that times out explains itself)", () => {
+	const MENU = `<div class="menu"><div class="menu-item"><div class="menu-item-title"> Open chat window </div></div><div class="menu-item"><div class="menu-item-title">Settings</div></div></div>`;
+	const vaultWith = (getConfig: (key: string) => unknown) => ({ vault: { getConfig } });
+
+	it("lists the DOM menu's item titles and the nativeMenus config in effect", () => {
+		document.body.innerHTML = MENU;
+		const asked: string[] = [];
+		g.app = vaultWith((key) => (asked.push(key), false));
+		expect(run<MenuState>(menuStateSnippet())).toEqual({ titles: ["Open chat window", "Settings"], nativeMenus: false });
+		expect(asked).toEqual(["nativeMenus"]);
+	});
+
+	it("names Obsidian's default when nativeMenus is unset (null: native menus on macOS, never in the DOM)", () => {
+		g.app = vaultWith(() => null);
+		expect(run<MenuState>(menuStateSnippet())).toEqual({ titles: [], nativeMenus: "null (Obsidian default: native on macOS)" });
+	});
+
+	it("still reports the titles when the config cannot be read", () => {
+		document.body.innerHTML = MENU;
+		expect(run<MenuState>(menuStateSnippet()).nativeMenus).toBe("unavailable");
+		g.app = vaultWith(() => {
+			throw new Error("boom");
+		});
+		expect(run<MenuState>(menuStateSnippet())).toEqual({ titles: ["Open chat window", "Settings"], nativeMenus: "error: boom" });
 	});
 });
 

@@ -556,3 +556,34 @@ export function writeClipboardSnippet(text: string): string {
 		return null;
 	})()`;
 }
+
+// ── Menus (docs scenes) ───────────────────────────────────────────────
+
+/**
+ * Item titles of the DOM menu(s) in the main document, plus the `nativeMenus` vault config in effect.
+ * On macOS an unset (null) `nativeMenus` means Electron menus, which never reach the DOM — so a menu
+ * wait that times out shows in its "Last seen" why no title appeared (T5.2 host run).
+ */
+export interface MenuState {
+	titles: string[];
+	/** The config value, or what Obsidian does with null, "unavailable" or "error: …". */
+	nativeMenus: unknown;
+}
+
+export function menuStateSnippet(): string {
+	return `(() => {
+	const titles = [...document.querySelectorAll(".menu .menu-item-title")].map((t) => t.textContent.trim());
+	let nativeMenus;
+	try {
+		const vault = typeof app === "undefined" ? undefined : app.vault;
+		if (!vault || typeof vault.getConfig !== "function") nativeMenus = "unavailable";
+		else {
+			nativeMenus = vault.getConfig("nativeMenus");
+			if (nativeMenus === null || nativeMenus === undefined) nativeMenus = "null (Obsidian default: native on macOS)";
+		}
+	} catch (e) {
+		nativeMenus = "error: " + (e && e.message ? e.message : String(e));
+	}
+	return { titles, nativeMenus };
+})()`;
+}

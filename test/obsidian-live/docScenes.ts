@@ -36,7 +36,7 @@ import { STRIP_ID, removeStripSnippet, showStripSnippet, snapshotSnippet } from 
 import type { Driver } from "./driver";
 import { ESCAPE, clickAt, mouse, pressKey } from "./input";
 import { lit, statusBarSnippet, sync, type ModalState, type StatusBarState } from "./page";
-import { selectorPointSnippet, type ActionPoint } from "./pageActions";
+import { menuStateSnippet, selectorPointSnippet, type ActionPoint, type MenuState } from "./pageActions";
 import { PLUGIN_ID } from "./vault";
 import { sleep } from "./wait";
 
@@ -216,7 +216,10 @@ async function rightClick(d: Driver, at: ActionPoint): Promise<void> {
 	}
 }
 
-const menuTitlesSnippet = (): string => `[...document.querySelectorAll(".menu .menu-item-title")].map((t) => t.textContent.trim())`;
+/** Waits for a DOM menu holding `title`; a timeout's "Last seen" also names the nativeMenus config in effect. */
+async function untilMenuWith(d: Driver, title: string, what: string): Promise<void> {
+	await d.until(() => d.eval<MenuState>(menuStateSnippet()), (m) => m.titles.includes(title), what);
+}
 
 /** Closes an open Obsidian menu (Escape, then any leftover removed). */
 async function closeMenus(d: Driver): Promise<void> {
@@ -259,7 +262,7 @@ async function tomoPopover(ctx: DocContext): Promise<Region> {
 	const d = ctx.d;
 	ctx.onCleanup(() => closeMenus(d));
 	await clickAt(d.main, await pointOf(d, ".hashi-status-bar", "the 友 status-bar item"));
-	await d.until(() => d.eval<string[]>(menuTitlesSnippet()), (t) => t.includes("Open chat window"), "the 友 popover menu");
+	await untilMenuWith(d, "Open chat window", "the 友 popover menu");
 	return unionRegion("the 友 popover with its status-bar item", [".menu", ".hashi-status-bar"], PAD);
 }
 
@@ -307,7 +310,7 @@ async function fileMenu(ctx: DocContext): Promise<Region> {
 	if (!revealed) throw new Error(`no file explorer, or ${PEER_NOTE} is not in the vault`);
 	const title = `.nav-file-title[data-path=${JSON.stringify(PEER_NOTE)}]`;
 	await rightClick(d, await pointOf(d, title, `${PEER_NOTE} in the file explorer`));
-	await d.until(() => d.eval<string[]>(menuTitlesSnippet()), (t) => t.includes("Execute instructions…"), "the file menu with Execute instructions…");
+	await untilMenuWith(d, "Execute instructions…", "the file menu with Execute instructions…");
 	return unionRegion("the file menu with its file", [".menu", title], PAD);
 }
 

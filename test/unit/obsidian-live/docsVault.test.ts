@@ -7,6 +7,9 @@
  * released, that the content stays inside an invented folder allowlist, and that the run-log fixture
  * is exactly what Hashi's RunLogWriter would write for the frozen timestamps.
  */
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import nodePath from "node:path";
 import * as vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { RunLogWriter } from "../../../src/executor/runLog";
@@ -35,6 +38,7 @@ import {
 	docGateReachedSnippet,
 } from "../../obsidian-live/docsVault";
 import { DATA_JSON } from "../../obsidian-live/fixtures";
+import { createTempVault } from "../../obsidian-live/vault";
 
 const BRIDGE = 41234;
 const files = docsVault({ bridge: BRIDGE });
@@ -230,5 +234,20 @@ describe("docs demo vault — run-log fixture and frozen clock", () => {
 		}
 		await writer.finalize(local(DOCS_RUN_LOG_ENDED), "always");
 		expect(text(DOCS_RUN_LOG)).toBe(written[DOCS_RUN_LOG]);
+	});
+});
+
+describe("docs demo vault — seeded on disk", () => {
+	it("turns Obsidian's native menus off, so the 友 popover and file menu scenes find a DOM menu (macOS defaults to native)", async () => {
+		const scratch = await mkdtemp(nodePath.join(tmpdir(), "hashi-docs-unit-"));
+		try {
+			const pluginDir = nodePath.join(scratch, "build");
+			await mkdir(pluginDir);
+			for (const name of ["main.js", "manifest.json", "styles.css"]) await writeFile(nodePath.join(pluginDir, name), "");
+			const vault = await createTempVault(files, { pluginDir, tmpRoot: scratch });
+			expect(JSON.parse(await readFile(nodePath.join(vault, ".obsidian", "app.json"), "utf8"))).toMatchObject({ nativeMenus: false });
+		} finally {
+			await rm(scratch, { recursive: true, force: true });
+		}
 	});
 });
