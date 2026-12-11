@@ -394,10 +394,15 @@ export class Driver {
 		const mouseWay = (name: string, steps: number, holdMs: number): DragWay => ({
 			name,
 			run: async () => {
-				const handle = await this.locate(listEntryPointSnippet(introName, from, { kind: "handle" }), `the drag handle of ${JSON.stringify(from)}`);
-				const drop = await this.eval<ActionPoint | null>(listEntryPointSnippet(introName, to, { kind: "entry" }));
+				// Scroll once (the handle into view), then measure both points where they are now: a second
+				// scrolling read would move the list under the first point (second host run, 9.7).
+				await this.locate(listEntryPointSnippet(introName, from, { kind: "handle" }), `the drag handle of ${JSON.stringify(from)}`);
+				const drop = await this.eval<ActionPoint | null>(listEntryPointSnippet(introName, to, { kind: "entry" }, { scroll: false }));
 				if (drop === null) throw new Error(`entry ${JSON.stringify(to)} vanished`);
-				await mouseDrag(handle.target, handle.point, { x: drop.x, y: drop.y + drop.rect.height / 4 }, { steps, holdMs });
+				const handle = await this.locate(listEntryPointSnippet(introName, from, { kind: "handle" }, { scroll: false }), `the drag handle of ${JSON.stringify(from)}`);
+				const end = { x: drop.x, y: drop.y + drop.rect.height / 4 };
+				await mouseDrag(handle.target, handle.point, end, { steps, holdMs });
+				return `handle ${Math.round(handle.point.x)},${Math.round(handle.point.y)} -> drop ${Math.round(end.x)},${Math.round(end.y)}`;
 			},
 		});
 		const ways: DragWay[] = [

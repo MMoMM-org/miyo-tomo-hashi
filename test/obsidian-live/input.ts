@@ -99,7 +99,8 @@ export async function mouseDrag(cdp: CdpClient, from: Point, to: Point, options:
 /** One drag mechanism: locates its own points each time (the layout may change after a failed try). */
 export interface DragWay {
 	name: string;
-	run(): Promise<void>;
+	/** Runs the drag; may return a note (e.g. the points used) that a failed attempt's `tried` entry carries. */
+	run(): Promise<void | string>;
 }
 
 export const DRAG_ATTEMPTS = 3;
@@ -125,9 +126,9 @@ export async function boundedDrag(ways: readonly DragWay[], verify: () => Promis
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		const way = ways[Math.min(attempt - 1, ways.length - 1)] as DragWay;
 		try {
-			await way.run();
+			const note = await way.run();
 			if (await verify()) return { ok: true, via: way.name, attempts: attempt, tried };
-			tried.push(`${way.name}: order unchanged`);
+			tried.push(`${way.name}: order unchanged${typeof note === "string" ? ` (${note})` : ""}`);
 		} catch (err) {
 			tried.push(`${way.name}: ${err instanceof Error ? err.message : String(err)}`);
 		}

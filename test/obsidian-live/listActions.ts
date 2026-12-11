@@ -142,7 +142,8 @@ export async function dragInPlace(d: ListDriver, spec: ListSpec, entry: string, 
 		run: async () => {
 			const handle = await d.eval<ActionPoint | null>(listEntryPointSnippet(spec.intro, entry, { kind: "handle" }));
 			if (handle === null) throw new Error(`no drag handle for ${show(entry)}`);
-			const row = (await d.eval<ActionPoint | null>(listEntryPointSnippet(spec.intro, entry, { kind: "entry" }))) ?? handle;
+			// Measured without scrolling: a second scroll would move the handle away from `handle`'s point.
+			const row = (await d.eval<ActionPoint | null>(listEntryPointSnippet(spec.intro, entry, { kind: "entry" }, { scroll: false }))) ?? handle;
 			const target = await clientOf(d.main, d.lookup, handle.mainDocument);
 			await mouseDrag(target, handle, { x: handle.x, y: row.rect.y + row.rect.height * 1.5 }, { steps, holdMs });
 		},

@@ -16,6 +16,7 @@ import { DRAG_SETTLE_MS, Driver } from "../../obsidian-live/driver";
 import { DRAG_ATTEMPTS } from "../../obsidian-live/input";
 import { closeSettingsSnippet, listSnippet, settingRowSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, suggestionsSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
 import { focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
+import type { ActionPoint } from "../../obsidian-live/pageActions";
 import type { CdpClient } from "../../obsidian-live/types";
 import { fakeCdp, type FakeCdp } from "./fakeCdp";
 
@@ -405,8 +406,10 @@ describe("dragListEntry (bounded retry)", () => {
 		const main = fakeCdp("main", {
 			evaluate: (e) => {
 				if (e === listSnippet("Tag filters")) return { entries: ["topic/", "area/"] };
-				if (e === listEntryPointSnippet("Tag filters", "topic/", { kind: "handle" })) return POINT(false);
-				if (e === listEntryPointSnippet("Tag filters", "area/", { kind: "entry" })) return { ...POINT(false), y: 90 };
+				for (const scroll of [true, false]) {
+					if (e === listEntryPointSnippet("Tag filters", "topic/", { kind: "handle" }, { scroll })) return POINT(false);
+					if (e === listEntryPointSnippet("Tag filters", "area/", { kind: "entry" }, { scroll })) return { ...POINT(false), y: 90 };
+				}
 				if (e === html5DragSnippet("Tag filters", "topic/", "area/")) return true;
 				return null;
 			},
@@ -417,7 +420,12 @@ describe("dragListEntry (bounded retry)", () => {
 		const outcome = driver.dragListEntry("Tag filters", "topic/", "area/");
 		// Each way's verify gives up after DRAG_SETTLE_MS (bounded), plus the drag holds.
 		await vi.advanceTimersByTimeAsync(DRAG_ATTEMPTS * (DRAG_SETTLE_MS + 1_000));
-		expect(await outcome).toEqual({ ok: false, via: null, attempts: 3, tried: ["mouse: order unchanged", "mouse-slow: order unchanged", "html5-events: order unchanged"] });
+		expect(await outcome).toEqual({
+			ok: false,
+			via: null,
+			attempts: 3,
+			tried: ["mouse: order unchanged (handle 50,60 -> drop 50,95)", "mouse-slow: order unchanged (handle 50,60 -> drop 50,95)", "html5-events: order unchanged"],
+		});
 		expect(clicks(settings)).toBe(2); // two real mouse drags in the settings window, then the in-page fallback
 		expect(clicks(main)).toBe(0);
 	});
@@ -463,6 +471,63 @@ describe("dragListEntry (bounded retry)", () => {
 		});
 		const { driver } = driverWith(main, null);
 		await expect(driver.dragListEntry("Tag filters", "topic/", "area/")).resolves.toEqual({ ok: true, via: "mouse", attempts: 1, tried: [] });
+	});
+
+	/*
+	 * Second host run (9.7): every way reported "order unchanged" although the selftest's drag worked. The
+	 * locators scroll their element to the centre of the view, so measuring the drop entry after the handle
+	 * scrolled the list and left the handle's point stale: the press landed beside the handle. The fake
+	 * models that: a scrolling read centres its element; a measure-only read ({ scroll: false }) does not.
+	 */
+	it("measures the handle and the drop entry after the last scroll, so the press lands on the handle (9.7)", async () => {
+		const contentY: Record<string, number> = { "topic/": 900, "area/": 820 };
+		let scrollTop = 0;
+		const at = (entry: string): ActionPoint => {
+			const y = (contentY[entry] ?? 0) - scrollTop;
+			return { x: 50, y, rect: { x: 0, y: y - 10, width: 100, height: 20 }, mainDocument: false, via: "test" };
+		};
+		const read = (entry: string, scroll: boolean): ActionPoint => {
+			if (scroll) scrollTop = (contentY[entry] ?? 0) - 350;
+			return at(entry);
+		};
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e === listSnippet("Tag filters")) return { entries: ["area/", "topic/"] };
+				if (e === listEntryPointSnippet("Tag filters", "topic/", { kind: "handle" })) return read("topic/", true);
+				if (e === listEntryPointSnippet("Tag filters", "area/", { kind: "entry" })) return read("area/", true);
+				if (e === listEntryPointSnippet("Tag filters", "topic/", { kind: "handle" }, { scroll: false })) return read("topic/", false);
+				if (e === listEntryPointSnippet("Tag filters", "area/", { kind: "entry" }, { scroll: false })) return read("area/", false);
+				return null;
+			},
+		});
+		const settings = fakeCdp("settings");
+		const { driver } = driverWith(main, settings);
+		vi.useFakeTimers();
+		const outcome = driver.dragListEntry("Tag filters", "topic/", "area/");
+		await vi.advanceTimersByTimeAsync(DRAG_ATTEMPTS * (DRAG_SETTLE_MS + 1_000));
+		await outcome;
+		const events = settings.commands("Input.dispatchMouseEvent") as { type: string; y: number }[];
+		const press = events.find((e) => e.type === "mousePressed");
+		const release = events.find((e) => e.type === "mouseReleased");
+		// Where the handle and the drop entry are once every scroll has happened.
+		expect(press?.y).toBe(at("topic/").y);
+		expect(release?.y).toBe(at("area/").y + 20 / 4);
+	});
+
+	it("names the measured handle and drop points in each failed mouse way (run.log diagnostics)", async () => {
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e === listSnippet("Tag filters")) return { entries: ["topic/", "area/"] };
+				if (e.startsWith(listEntryPointSnippet("Tag filters", "area/", { kind: "entry" }, { scroll: false }))) return { ...POINT(true), y: 90 };
+				if (e.includes("drag")) return e === html5DragSnippet("Tag filters", "topic/", "area/") ? true : POINT(true);
+				return null;
+			},
+		});
+		const { driver } = driverWith(main, null);
+		vi.useFakeTimers();
+		const outcome = driver.dragListEntry("Tag filters", "topic/", "area/");
+		await vi.advanceTimersByTimeAsync(DRAG_ATTEMPTS * (DRAG_SETTLE_MS + 1_000));
+		expect((await outcome).tried[0]).toBe("mouse: order unchanged (handle 50,60 -> drop 50,95)");
 	});
 
 	it("refuses entries that are not in the list", async () => {

@@ -40,7 +40,7 @@ export interface ActionPoint {
 const ACTIONS = String.raw`
 	const __point = (el, via) => {
 		if (!el || !__shown(el)) return null;
-		if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", inline: "nearest" });
+		if (__scroll && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", inline: "nearest" });
 		const r = el.getBoundingClientRect();
 		if (!(r.width > 0 && r.height > 0)) return null;
 		return { x: r.left + r.width / 2, y: r.top + r.height / 2, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, mainDocument: el.ownerDocument === document, via };
@@ -69,8 +69,9 @@ const ACTIONS = String.raw`
 	};
 `;
 
-function action(body: string): string {
-	return sync(`${ACTIONS}\n${body}`);
+/** `scroll: false` measures the element where it is (no scrollIntoView) — for a second point read after a first one scrolled. */
+function action(body: string, scroll = true): string {
+	return sync(`const __scroll = ${scroll ? "true" : "false"};\n${ACTIONS}\n${body}`);
 }
 
 /** The part of a Hashi setting row to act on. */
@@ -142,7 +143,7 @@ export type ListPart =
 	| { kind: "button"; label: string };
 
 /** Click point of a part of the list entry `entry` in the list after intro row `introName`, or null. */
-export function listEntryPointSnippet(introName: string, entry: string, part: ListPart): string {
+export function listEntryPointSnippet(introName: string, entry: string, part: ListPart, options: { scroll?: boolean } = {}): string {
 	return action(`const el = __listEntry(${lit(introName)}, ${lit(entry)});
 	if (!el) return null;
 	const part = ${lit(part)};
@@ -150,7 +151,7 @@ export function listEntryPointSnippet(introName: string, entry: string, part: Li
 	if (part.kind === "button") return __point(__button(el, part.label), "button");
 	const handle = [...el.querySelectorAll('.drag-handle, [class*="drag-handle"], [class*="drag"], [draggable="true"]')].find(__shown);
 	if (handle) return __point(handle, "handle:" + (__cls(handle).join(".") || "draggable"));
-	return __point(el, el.getAttribute("draggable") === "true" ? "entry:draggable" : "entry");`);
+	return __point(el, el.getAttribute("draggable") === "true" ? "entry:draggable" : "entry");`, options.scroll !== false);
 }
 
 /**

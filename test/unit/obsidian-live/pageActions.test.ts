@@ -167,6 +167,20 @@ describe.each<Mode>(["modal", "window"])("setting-row action points (%s)", (mode
 		expect(run(listEntryPointSnippet("Tag filters", "gone/", { kind: "entry" }))).toBeNull();
 	});
 
+	it("scrolls an entry into view by default, and only measures it with { scroll: false } (drag points, 9.7)", () => {
+		mount(mode, shell(hashiTab(["topic/", "area/"])));
+		const scrolled: string[] = [];
+		Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: function (this: Element) { scrolled.push(this.className); } });
+		try {
+			expect(run<ActionPoint>(listEntryPointSnippet("Tag filters", "topic/", { kind: "handle" }, { scroll: false }))?.via).toBe("handle:setting-drag-handle");
+			expect(scrolled).toEqual([]);
+			run(listEntryPointSnippet("Tag filters", "topic/", { kind: "handle" }));
+			expect(scrolled).toEqual(["setting-drag-handle"]);
+		} finally {
+			Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+		}
+	});
+
 	it("falls back to the entry when no drag handle is rendered (ADR-11)", () => {
 		const doc = mount(mode, shell(hashiTab(["topic/"])));
 		doc.querySelector(".setting-drag-handle")?.remove();
