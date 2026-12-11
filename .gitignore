@@ -16,6 +16,10 @@ build/
 test/Hashi/
 test/*.zip
 
+# Live Obsidian harness (spec 008): run output and the downloaded Obsidian app cache
+test/obsidian-live/output/
+.obsidian-cache/
+
 # Test coverage
 coverage/
 
