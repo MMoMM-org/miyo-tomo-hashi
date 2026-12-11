@@ -179,9 +179,11 @@ export class IdeBridge {
 				this.server = null;
 				this.tracker = null;
 				tracker.dispose();
-				if (ideBridgeStore.get().kind !== "error") {
-					this.transitionError(err instanceof Error ? err.message : String(err));
-				}
+				const reason = err instanceof Error ? err.message : String(err);
+				// One console line per failed attempt (spec 007 QA row 7.5) — the
+				// status surfaces only re-read the store, so they never re-log.
+				this.deps.log.error(`[hashi/ide] IDE bridge could not start: ${reason}`);
+				if (ideBridgeStore.get().kind !== "error") this.transitionError(reason);
 			}
 		} finally {
 			this.starting = false;
