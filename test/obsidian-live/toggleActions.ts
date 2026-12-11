@@ -15,6 +15,10 @@
  * click that took effect late (after its wait, or while the retry was aiming)
  * already shows the value, and a second click would flip it back. Only a wait
  * that timed out counts as "no effect"; any other error (CDP, row()) is rethrown.
+ * Third host run: the clicks did land; the row read the hidden checkbox's
+ * `checked` (which Obsidian's ToggleComponent never syncs) as "on", so a toggle
+ * rendered on and clicked off still read on — page.ts now reads `is-enabled`
+ * only. With a settings key, a failure also names the saved value.
  * Kept out of driver.ts (over the size guideline); unit-tested in
  * test/unit/obsidian-live/toggleActions.test.ts.
  */
@@ -33,11 +37,13 @@ const EFFECT_MS = 5_000;
 const SETTLE_READS = 5;
 
 /** What a toggle click needs of the driver (a `Driver` fits). */
-export type ToggleDriver = Pick<Driver, "main" | "lookup" | "eval" | "row" | "until">;
+export type ToggleDriver = Pick<Driver, "main" | "lookup" | "eval" | "row" | "until"> & Partial<Pick<Driver, "savedSetting">>;
 
 export interface ToggleOptions {
 	/** Pause before each measuring read (unit tests: 0). */
 	settleMs?: number;
+	/** The toggle's settings key: a failure then names its saved value next to the shown one (a stale toggle vs a lost click). */
+	savedKey?: string;
 }
 
 const TOGGLE = { kind: "toggle" } as const;
@@ -50,6 +56,17 @@ const clickable = (p: ActionPoint): boolean => p.hit?.inViewport !== false && p.
 function describeHit(hit: HitTest | undefined): string {
 	if (hit === undefined) return "no hit test";
 	return `hits=${String(hit.hits)} at=${hit.at ?? "none"} inViewport=${hit.inViewport} viewport=${hit.viewport ?? "unknown"} visibility=${hit.visibility ?? "unknown"} focused=${String(hit.focused)}`;
+}
+
+/** " (saved <key>: disk=… memory=…)" for a failure message; empty without a key, or when the read fails. */
+async function describeSaved(d: ToggleDriver, key: string | undefined): Promise<string> {
+	if (key === undefined || d.savedSetting === undefined) return "";
+	try {
+		const v = await d.savedSetting(key);
+		return ` (saved ${key}: disk=${JSON.stringify(v.disk)} memory=${JSON.stringify(v.memory)})`;
+	} catch (err) {
+		return ` (saved ${key}: unreadable, ${err instanceof Error ? err.message : String(err)})`;
+	}
 }
 
 /** Scrolls row `name`'s toggle into view, then measures until two reads agree and the hit test is clean (else the last read). */
@@ -74,7 +91,7 @@ async function aim(d: ToggleDriver, name: string, settleMs: number): Promise<Act
  * shows `on`) and returns the row once it shows the new value; throws naming
  * each click's point and hit test when {@link TOGGLE_CLICKS} clicks had no effect.
  */
-export async function setToggle(d: ToggleDriver, name: string, on: boolean, { settleMs = 80 }: ToggleOptions = {}): Promise<SettingRow> {
+export async function setToggle(d: ToggleDriver, name: string, on: boolean, { settleMs = 80, savedKey }: ToggleOptions = {}): Promise<SettingRow> {
 	const start = await d.row(name);
 	if (start?.control.kind !== "toggle") throw new Error(`Row "${name}" has no toggle: ${JSON.stringify(start)}`);
 	if (start.control.value === on) return start;
@@ -99,5 +116,6 @@ export async function setToggle(d: ToggleDriver, name: string, on: boolean, { se
 			if (!(err instanceof Error) || !err.message.startsWith("Timed out after")) throw err;
 		}
 	}
-	throw new Error(`The "${name}" toggle is still ${on ? "off" : "on"} after ${TOGGLE_CLICKS} clicks: ${tries.join("; ")}`);
+	const saved = await describeSaved(d, savedKey);
+	throw new Error(`The "${name}" toggle is still ${on ? "off" : "on"} after ${TOGGLE_CLICKS} clicks${saved}: ${tries.join("; ")}`);
 }

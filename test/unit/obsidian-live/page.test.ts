@@ -332,6 +332,21 @@ describe.each(MODES)("settingRowSnippet (%s)", (mode) => {
 		expect(run<SettingRow>(settingRowSnippet("Enable")).control.value).toBe(true);
 	});
 
+	it("reads a toggle from its is-enabled class only, never from the hidden checkbox's checked state", () => {
+		// Obsidian 1.15 ToggleComponent keeps its value in `is-enabled` and never syncs the
+		// hidden input: a label click flips `input.checked` natively, so after a toggle was
+		// rendered on and clicked off, the box is checked while the toggle is off (host run 3).
+		const doc = mountSettings(mode, settingsShell(hashiTab({ enabled: true })));
+		const box = doc.querySelector<HTMLInputElement>(".checkbox-container input[type=checkbox]");
+		if (box === null) throw new Error("no toggle checkbox in the fixture");
+		box.closest(".checkbox-container")?.classList.remove("is-enabled");
+		box.checked = true;
+		expect(run<SettingRow>(settingRowSnippet("Enable")).control.value).toBe(false);
+		box.closest(".checkbox-container")?.classList.add("is-enabled");
+		box.checked = false;
+		expect(run<SettingRow>(settingRowSnippet("Enable")).control.value).toBe(true);
+	});
+
 	it("reads a dropdown's value, label and options", () => {
 		mountSettings(mode, settingsShell(hashiTab()));
 		expect(run<SettingRow>(settingRowSnippet("Execution mode")).control).toEqual({

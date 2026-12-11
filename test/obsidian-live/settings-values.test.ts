@@ -64,10 +64,10 @@ const skipNote = liveConfig.available ? "" : ` — skipped: ${liveConfig.skipRea
 /** What a row's control shows for a saved value (number inputs hold text). */
 const shown = (value: unknown): ControlState["value"] => (typeof value === "boolean" ? value : String(value));
 
-/** Writes `value` into row `row` through the UI, by the row's control kind. */
-async function writeThroughUi(d: Driver, row: string, value: unknown): Promise<void> {
+/** Writes `value` into `field`'s row through the UI, by the row's control kind. */
+async function writeThroughUi(d: Driver, { row, key }: Field, value: unknown): Promise<void> {
 	const kind = (await d.row(row))?.control.kind;
-	if (kind === "toggle") await d.setToggle(row, value === true);
+	if (kind === "toggle") await d.setToggle(row, value === true, key);
 	else if (kind === "dropdown") await d.select(row, String(value));
 	else if (value === "") await d.clear(row);
 	else await d.type(row, String(value));
@@ -102,7 +102,7 @@ describe.skipIf(!liveConfig.available)(`007 value validation and folder fields${
 			const now = await d.savedSetting(field.key);
 			if (now.memory === start && now.disk === start) return;
 			await d.openSettings();
-			await writeThroughUi(d, field.row, start);
+			await writeThroughUi(d, field, start);
 			await d.untilSaved(field.key, start);
 			await d.closeSettings();
 		});
@@ -111,7 +111,7 @@ describe.skipIf(!liveConfig.available)(`007 value validation and folder fields${
 
 	/** Sets `value` through the UI in the open tab and waits until it is saved. */
 	const setSaved = async (field: Field, value: unknown): Promise<void> => {
-		await writeThroughUi(s.driver, field.row, value);
+		await writeThroughUi(s.driver, field, value);
 		await s.driver.untilSaved(field.key, value);
 	};
 

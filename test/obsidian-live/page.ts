@@ -257,7 +257,8 @@ export function settingRowSnippet(name: string): string {
 	let control;
 	if (toggle) {
 		const box = toggle.querySelector("input[type=checkbox]");
-		control = { kind: "toggle", value: toggle.classList.contains("is-enabled") || (!!box && box.checked), disabled: toggle.classList.contains("is-disabled") || (!!box && box.disabled) };
+		// The value is the is-enabled class only: Obsidian's ToggleComponent never syncs the hidden box, whose checked state a label click flips natively.
+		control = { kind: "toggle", value: toggle.classList.contains("is-enabled"), disabled: toggle.classList.contains("is-disabled") || (!!box && box.disabled) };
 	} else if (select) {
 		const opt = select.options[select.selectedIndex];
 		control = { kind: "dropdown", value: select.value, label: opt ? __text(opt) : "", disabled: select.disabled, options: [...select.options].map((o) => ({ value: o.value, label: __text(o) })) };

@@ -81,7 +81,7 @@ describe.skipIf(!liveConfig.available)(`007 IDE bridge${skipNote}`, () => {
 		await d.openSettings();
 		await startBridge(s, port);
 		await d.untilRow("Port", (r) => r.control.disabled, "the Port control to lock while the bridge runs");
-		await d.setToggle("Enable", false);
+		await d.setToggle("Enable", false, "ideBridgeEnabled");
 		await d.untilSettingDesc("Status", BRIDGE_COPY.stopped);
 		await d.untilRow("Port", (r) => !r.control.disabled, "the Port control to be editable again");
 	});
@@ -197,14 +197,14 @@ describe.skipIf(!liveConfig.available)(`007 IDE bridge: port taken${skipNote}`, 
 		await holdPortFor(port);
 		undoAfter(s, "turning Enable off", async () => {
 			await d.openSettings();
-			await d.setToggle("Enable", false);
+			await d.setToggle("Enable", false, "ideBridgeEnabled");
 			await d.untilSaved("ideBridgeEnabled", false);
 			await d.closeSettings();
 		});
 		hooks.expectConsole((e) => listenErrorEntries([e], port).length > 0);
 		await d.openSettings();
 		const mark = s.console.mark();
-		await d.setToggle("Enable", true);
+		await d.setToggle("Enable", true, "ideBridgeEnabled");
 		await d.untilSettingDesc("Status", /^Error: \S/);
 		await sleep(RETRY_SETTLE_MS);
 		expect((await d.row("Status"))?.desc, "Status after the re-listen").toMatch(/^Error: \S/);

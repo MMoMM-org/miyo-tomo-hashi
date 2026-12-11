@@ -241,8 +241,8 @@ export class Driver {
 	}
 
 	/** Sets row `name`'s toggle with real clicks (only when it differs) and waits for the new state (toggleActions.ts). */
-	setToggle(name: string, on: boolean): Promise<SettingRow> {
-		return setToggleByClick(this, name, on);
+	setToggle(name: string, on: boolean, savedKey?: string): Promise<SettingRow> {
+		return setToggleByClick(this, name, on, savedKey === undefined ? {} : { savedKey });
 	}
 
 	/**

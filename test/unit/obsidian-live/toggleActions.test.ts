@@ -136,6 +136,16 @@ describe("setToggle", () => {
 		expect(presses(settings)).toHaveLength(TOGGLE_CLICKS);
 	});
 
+	it("names the saved setting next to the shown value when the toggle's settings key is given", async () => {
+		// A click that saved the value while the row still shows the old one (a stale toggle) is told apart from a lost click.
+		const page: Page = { reads: new Map([[SCROLL, [at(350)]], [MEASURE, [at(350)]]]), value: true, clickWorks: () => false };
+		const { d } = driverOn(page);
+		d.savedSetting = async (key) => ({ disk: key === "ideBridgeEnabled" ? false : "?", memory: false });
+		await expect(setToggle(d, "Enable", false, { settleMs: 0, savedKey: "ideBridgeEnabled" })).rejects.toThrow(
+			/The "Enable" toggle is still on after 2 clicks \(saved ideBridgeEnabled: disk=false memory=false\)/,
+		);
+	});
+
 	it("rethrows a wait error that is not a timeout instead of reporting a lost click", async () => {
 		const page: Page = { reads: new Map([[SCROLL, [at(350)]], [MEASURE, [at(350)]]]), value: true, clickWorks: () => false };
 		const { d, settings } = driverOn(page);

@@ -33,13 +33,13 @@ export async function startBridge(s: BridgeSession, port: number, onFinished?: O
 		async () => {
 			const d = s.driver;
 			await d.openSettings();
-			await d.setToggle("Enable", false);
+			await d.setToggle("Enable", false, "ideBridgeEnabled");
 			await d.untilSettingDesc("Status", BRIDGE_COPY.stopped);
 			await d.closeSettings();
 		},
 		onFinished,
 	);
-	await s.driver.setToggle("Enable", true);
+	await s.driver.setToggle("Enable", true, "ideBridgeEnabled");
 	await s.driver.untilSettingDesc("Status", bridgeStatus(port, 0));
 }
 
