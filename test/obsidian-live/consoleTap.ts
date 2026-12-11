@@ -51,11 +51,24 @@ export interface ConsoleTap {
 /** Text matchers for recorded Obsidian-core noise: a string matches as a substring. */
 export type AllowPattern = string | RegExp;
 
+/** Never allowlisted: anything that names Hashi or a plugin frame is Hashi's to answer for. */
+const NOT_HASHI = String.raw`^(?![\s\S]*(?:[Hh][Aa][Ss][Hh][Ii]|plugin:))`;
+
 /**
- * Obsidian-core noise that does not fail a check. Empty until the first host run
- * records what Obsidian itself logs (SDD ADR-7, ADR-11); add only core noise here.
+ * Obsidian-core noise that does not fail a check (SDD ADR-7, ADR-11), recorded on
+ * the first host run (Obsidian 1.15.0, output/20261211-093113; docs/ai/memory/tools.md).
+ * Each pattern matches the whole first line and, for an exception, Obsidian's own
+ * `app://obsidian.md/app.js` frame on top of the stack; add only core noise here.
  */
-export const OBSIDIAN_CORE_NOISE: readonly AllowPattern[] = [];
+export const OBSIDIAN_CORE_NOISE: readonly AllowPattern[] = [
+	// Chromium blocks Obsidian's haptic feedback (toggles, menus) before a real user gesture.
+	new RegExp(
+		NOT_HASHI +
+			String.raw`Blocked call to navigator\.vibrate because user hasn't tapped on the frame or any embedded frame yet: https://www\.chromestatus\.com/feature/\d+\.$`,
+	),
+	// Obsidian's zoom status update calls an Electron API this webContents does not have (settings window).
+	new RegExp(NOT_HASHI + String.raw`TypeError: [\w$]+\.webContents\.getZoomFactor is not a function\n\s+at [\w$.]+ \(app://obsidian\.md/app\.js:\d+:\d+\)`),
+];
 
 export interface ConsoleTapOptions {
 	allowlist?: readonly AllowPattern[];

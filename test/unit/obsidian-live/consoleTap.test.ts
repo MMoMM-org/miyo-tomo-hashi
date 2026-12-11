@@ -6,7 +6,7 @@
  * filtered by an allowlist. Driven by a fake CdpClient — no Obsidian.
  */
 import { describe, expect, it } from "vitest";
-import { createConsoleTap, IN_PAGE_DRAIN, IN_PAGE_TAP } from "../../obsidian-live/consoleTap";
+import { createConsoleTap, IN_PAGE_DRAIN, IN_PAGE_TAP, OBSIDIAN_CORE_NOISE } from "../../obsidian-live/consoleTap";
 import type { CdpClient, Rect } from "../../obsidian-live/types";
 
 class FakeCdp implements CdpClient {
@@ -142,6 +142,57 @@ describe("consoleTap", () => {
 		main.consoleCall("error", "real Hashi error");
 
 		expect(tap.since(0).map((e) => e.text)).toEqual(["real Hashi error"]);
+	});
+
+	describe("OBSIDIAN_CORE_NOISE (recorded on the first host run, Obsidian 1.15.0)", () => {
+		/** Verbatim from failures/4.4/console.txt and 5.9/console.txt of output/20261211-093113. */
+		const VIBRATE = "Blocked call to navigator.vibrate because user hasn't tapped on the frame or any embedded frame yet: https://www.chromestatus.com/feature/5644273861001216.";
+		const ZOOM = "TypeError: e.webContents.getZoomFactor is not a function\n    at tH.updateStatus (app://obsidian.md/app.js:215:13646)\n    at c (app://obsidian.md/app.js:41:38522)\n    at d (app://obsidian.md/app.js:41:38630)";
+
+		const recorded = async (emit: (main: FakeCdp) => void): Promise<string[]> => {
+			const tap = createConsoleTap();
+			const main = new FakeCdp();
+			await tap.attach(main, "main");
+			emit(main);
+			await tap.collect();
+			return tap.since(0).map((e) => e.text);
+		};
+
+		it("is the default allowlist and filters Obsidian's vibrate log entry and zoom-factor exception", async () => {
+			expect(
+				await recorded((main) => {
+					main.emit("Log.entryAdded", { entry: { level: "error", text: VIBRATE } });
+					main.emit("Runtime.exceptionThrown", { exceptionDetails: { text: "Uncaught", exception: { description: ZOOM } } });
+					// The in-page tap sees the same exception (window error event: e.error.stack).
+					main.pageBuffer = [{ kind: "exception", text: ZOOM, at: 1 }];
+				}),
+			).toEqual([]);
+		});
+
+		it("still reports a Hashi entry that looks like the noise", async () => {
+			const hashiZoom = "TypeError: e.webContents.getZoomFactor is not a function\n    at t.updateStatus (plugin:miyo-tomo-hashi:12:34)";
+			const hashiAppFrame = ZOOM + "\n    at HashiStatus.refresh (app://obsidian.md/app.js:1:2)";
+			const hashiVibrate = "[hashi] Blocked call to navigator.vibrate because user hasn't tapped on the frame or any embedded frame yet";
+			const vibrateFromHashi = VIBRATE + " (hashi)";
+			expect(
+				await recorded((main) => {
+					main.emit("Runtime.exceptionThrown", { exceptionDetails: { text: "Uncaught", exception: { description: hashiZoom } } });
+					main.emit("Runtime.exceptionThrown", { exceptionDetails: { text: "Uncaught", exception: { description: hashiAppFrame } } });
+					main.consoleCall("error", hashiVibrate);
+					main.emit("Log.entryAdded", { entry: { level: "error", text: vibrateFromHashi } });
+				}),
+			).toEqual([hashiZoom, hashiAppFrame, hashiVibrate, vibrateFromHashi]);
+		});
+
+		it("still reports the zoom-factor TypeError without Obsidian's app.js frame", async () => {
+			const bare = "TypeError: e.webContents.getZoomFactor is not a function";
+			expect(await recorded((main) => main.emit("Runtime.exceptionThrown", { exceptionDetails: { text: "Uncaught", exception: { description: bare } } }))).toEqual([bare]);
+		});
+
+		it("holds only patterns: no string matches everything", () => {
+			expect(OBSIDIAN_CORE_NOISE.length).toBe(2);
+			for (const p of OBSIDIAN_CORE_NOISE) expect(p).toBeInstanceOf(RegExp);
+		});
 	});
 
 	it("is a no-op when the same target is attached twice", async () => {
