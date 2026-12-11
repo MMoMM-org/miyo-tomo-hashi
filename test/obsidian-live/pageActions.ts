@@ -194,6 +194,16 @@ export function listEntryPointSnippet(introName: string, entry: string, part: Li
 }
 
 /**
+ * How many drop ghosts (`.drag-reorder-ghost`) and still-hidden dropped items
+ * (`.drag-ghost-hidden`) any document shows; 0 once a drop settled. Obsidian
+ * 1.15 keeps the dropped item `visibility: hidden` while its ghost animates into
+ * place (150–320 ms): a click on it then falls through (third host run, 9.18).
+ */
+export function dragSettleSnippet(): string {
+	return sync(`return __all(".drag-reorder-ghost, .drag-ghost-hidden").length;`);
+}
+
+/**
  * HTML5 drag fallback (ADR-11 drag mechanism): dispatches dragstart → dragenter →
  * dragover → drop → dragend from entry `from` onto entry `to` in their own window.
  * False when either entry is missing.

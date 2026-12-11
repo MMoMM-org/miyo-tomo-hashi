@@ -15,7 +15,7 @@ import { ReviewShots, type TargetLookup } from "../../obsidian-live/capture";
 import { DRAG_SETTLE_MS, Driver } from "../../obsidian-live/driver";
 import { DRAG_ATTEMPTS } from "../../obsidian-live/input";
 import { closeSettingsSnippet, listSnippet, settingRowSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, suggestionsSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
-import { focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
+import { dragSettleSnippet, focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
 import type { ActionPoint } from "../../obsidian-live/pageActions";
 import type { CdpClient } from "../../obsidian-live/types";
 import { fakeCdp, type FakeCdp } from "./fakeCdp";
@@ -435,6 +435,7 @@ describe("dragListEntry (bounded retry)", () => {
 		const main = fakeCdp("main", {
 			evaluate: (e) => {
 				if (e === listSnippet("Tag filters")) return { entries };
+				if (e === dragSettleSnippet()) return 0;
 				if (e.includes("entry") || e.includes("handle")) return POINT(true);
 				return null;
 			},
@@ -461,6 +462,7 @@ describe("dragListEntry (bounded retry)", () => {
 		const main = fakeCdp("main", {
 			evaluate: (e) => {
 				if (e === listSnippet("Tag filters")) return { entries };
+				if (e === dragSettleSnippet()) return 0;
 				if (e.includes("entry") || e.includes("handle")) return POINT(true);
 				return null;
 			},
@@ -528,6 +530,41 @@ describe("dragListEntry (bounded retry)", () => {
 		const outcome = driver.dragListEntry("Tag filters", "topic/", "area/");
 		await vi.advanceTimersByTimeAsync(DRAG_ATTEMPTS * (DRAG_SETTLE_MS + 1_000));
 		expect((await outcome).tried[0]).toBe("mouse: order unchanged (handle 50,60 -> drop 50,95)");
+	});
+
+	/*
+	 * Third host run (9.18): a delete click on the entry just dropped did nothing — Obsidian keeps the dropped
+	 * item hidden (visibility: hidden, clicks fall through) while its ghost animates into place.
+	 */
+	it("returns a successful drop only once Obsidian's drop animation settled (no ghost, no hidden item)", async () => {
+		let entries = ["topic/", "area/"];
+		let animating = 0;
+		const main = fakeCdp("main", {
+			evaluate: (e) => {
+				if (e === listSnippet("Tag filters")) return { entries };
+				if (e === dragSettleSnippet()) return animating;
+				if (e.includes("entry") || e.includes("handle")) return POINT(true);
+				return null;
+			},
+			send: (method, params) => {
+				if (method === "Input.dispatchMouseEvent" && (params as { type: string }).type === "mouseReleased") {
+					entries = ["area/", "topic/"];
+					animating = 2;
+					setTimeout(() => {
+						animating = 0;
+					}, 1_000);
+				}
+				return {};
+			},
+		});
+		const { driver } = driverWith(main, null);
+		vi.useFakeTimers();
+		let settled = false;
+		const outcome = driver.dragListEntry("Tag filters", "topic/", "area/").then((o) => ((settled = true), o));
+		await vi.advanceTimersByTimeAsync(800);
+		expect(settled, "returned while the dropped entry was still hidden").toBe(false);
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(await outcome).toEqual({ ok: true, via: "mouse", attempts: 1, tried: [] });
 	});
 
 	it("refuses entries that are not in the list", async () => {

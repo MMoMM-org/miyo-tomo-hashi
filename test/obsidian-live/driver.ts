@@ -54,6 +54,7 @@ import {
 	pickerItemPointSnippet,
 	readClipboardSnippet,
 	resetUiSnippet,
+	dragSettleSnippet,
 	rowPartPointSnippet,
 	searchHitPointSnippet,
 	selectOptionSnippet,
@@ -423,7 +424,10 @@ export class Driver {
 				if (Date.now() >= deadline) return false;
 			}
 		};
-		return boundedDrag(ways, verify);
+		const outcome = await boundedDrag(ways, verify);
+		// The dropped entry stays hidden (clicks fall through) while its ghost animates into place (9.18, third host run).
+		if (outcome.ok) await this.until(() => this.eval<number>(dragSettleSnippet()), (n) => n === 0, "the dropped entry to settle (drop animation)");
+		return outcome;
 	}
 
 	// ── Clipboard (007 7.6) ────────────────────────────────────────────

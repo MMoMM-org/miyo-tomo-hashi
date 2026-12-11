@@ -36,6 +36,7 @@ import {
 	suggestionsSubtabPointSnippet,
 	TARGET_MARK,
 	updateSettingTabSnippet,
+	dragSettleSnippet,
 	writeClipboardSnippet,
 	type ActionPoint,
 	type ClipboardRead,
@@ -378,6 +379,27 @@ describe("dialogs, pickers and reset", () => {
 		document.body.innerHTML = `<div class="status-bar"><div class="hashi-status-bar-bridge">橋</div></div>`;
 		expect(run<ActionPoint>(selectorPointSnippet(".hashi-status-bar-bridge"))).toMatchObject({ ...POINT, via: "selector" });
 		expect(run(selectorPointSnippet(".hashi-status-bar-bridge", 1))).toBeNull();
+	});
+});
+
+describe("dragSettleSnippet (Obsidian's drop animation, 007 9.7/9.18)", () => {
+	/*
+	 * Third host run, 9.18: the delete click on the entry just dropped did nothing. Obsidian 1.15 (app.js Up/Nae)
+	 * keeps the dropped item `.drag-ghost-hidden` (visibility: hidden — clicks fall through it) while a
+	 * `.drag-reorder-ghost` clone animates to its place (150–320 ms), in the settings window's document.
+	 */
+	it("counts the drop ghosts and hidden dropped items in every document; 0 once the drop settled", () => {
+		const doc = mount("window", shell(hashiTab(["c/", "a/"])));
+		expect(run<number>(dragSettleSnippet())).toBe(0);
+		const dropped = doc.querySelector(".mod-list .setting-item");
+		dropped?.classList.add("drag-ghost-hidden");
+		const ghost = doc.createElement("div");
+		ghost.className = "drag-reorder-ghost is-settling";
+		doc.body.append(ghost);
+		expect(run<number>(dragSettleSnippet())).toBe(2);
+		ghost.remove();
+		dropped?.classList.remove("drag-ghost-hidden");
+		expect(run<number>(dragSettleSnippet())).toBe(0);
 	});
 });
 
