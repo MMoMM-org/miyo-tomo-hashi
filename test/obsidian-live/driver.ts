@@ -68,6 +68,7 @@ import {
 import type { Theme } from "./png";
 import { sidebarEntryPoint } from "./sidebar";
 import { ensureTheme, type DocumentTheme, type ShotTheme } from "./theme";
+import { setToggle as setToggleByClick } from "./toggleActions";
 import type { CdpClient } from "./types";
 import { PLUGIN_ID, realPathInside, strictlyInside } from "./vault";
 import { sleep, until } from "./wait";
@@ -239,12 +240,9 @@ export class Driver {
 		return this.clickRow(name, { kind: "button", label });
 	}
 
-	/** Sets row `name`'s toggle with a real click (only when it differs) and waits for the new state. */
-	async setToggle(name: string, on: boolean): Promise<SettingRow> {
-		const row = await this.row(name);
-		if (row?.control.kind !== "toggle") throw new Error(`Row "${name}" has no toggle: ${show(row)}`);
-		if (row.control.value !== on) await this.clickRow(name, { kind: "toggle" });
-		return this.untilRow(name, (r) => r.control.value === on, `the "${name}" toggle to be ${on ? "on" : "off"}`);
+	/** Sets row `name`'s toggle with real clicks (only when it differs) and waits for the new state (toggleActions.ts). */
+	setToggle(name: string, on: boolean): Promise<SettingRow> {
+		return setToggleByClick(this, name, on);
 	}
 
 	/**

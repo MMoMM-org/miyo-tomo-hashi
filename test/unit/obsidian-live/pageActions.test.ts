@@ -137,6 +137,37 @@ describe.each<Mode>(["modal", "window"])("setting-row action points (%s)", (mode
 		expect(run<ActionPoint>(rowPartPointSnippet("Port", { kind: "row" }))?.via).toBe("row");
 	});
 
+	/*
+	 * Second host run (4.4, 7.4, 7.9): a click on a toggle had no effect. The hit test says, before the
+	 * click, whether the point is in the window's viewport and whether the element there is the target.
+	 */
+	it("hit-tests a row part without scrolling: in the viewport, the element at its centre, the document state", () => {
+		const doc = mount(mode, shell(hashiTab([])));
+		const toggle = doc.querySelector(".checkbox-container") as Element;
+		const scrolled: Element[] = [];
+		Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, writable: true, value: function (this: Element) { scrolled.push(this); } });
+		let atPoint: Element | null = toggle.querySelector("input");
+		Object.defineProperty(doc, "elementFromPoint", { configurable: true, value: () => atPoint });
+		try {
+			const hit = run<ActionPoint>(rowPartPointSnippet("Enable", { kind: "toggle" }, { scroll: false, hitTest: true }))?.hit;
+			expect(hit).toMatchObject({ inViewport: true, hits: true, at: "input" });
+			expect(scrolled).toEqual([]);
+			atPoint = doc.querySelector(".setting-item") as Element;
+			expect(run<ActionPoint>(rowPartPointSnippet("Enable", { kind: "toggle" }, { scroll: false, hitTest: true }))?.hit).toMatchObject({ hits: false, at: "div.setting-item" });
+			expect(run<ActionPoint>(rowPartPointSnippet("Enable", { kind: "toggle" }))?.hit, "no hit test unless asked").toBeUndefined();
+			expect(scrolled).toEqual([toggle]);
+		} finally {
+			Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+			Reflect.deleteProperty(doc, "elementFromPoint");
+		}
+	});
+
+	it("reports an unknown hit (null) where the document cannot hit-test, and a point outside the viewport", () => {
+		const doc = mount(mode, shell(hashiTab([])));
+		doc.querySelector(".checkbox-container")?.setAttribute("data-top", "5000");
+		expect(run<ActionPoint>(rowPartPointSnippet("Enable", { kind: "toggle" }, { hitTest: true }))?.hit).toMatchObject({ inViewport: false, hits: null, at: null });
+	});
+
 	it("returns null for a missing row, part or a zero-size element", () => {
 		const doc = mount(mode, shell(hashiTab([])));
 		expect(run(rowPartPointSnippet("Nope", { kind: "row" }))).toBeNull();

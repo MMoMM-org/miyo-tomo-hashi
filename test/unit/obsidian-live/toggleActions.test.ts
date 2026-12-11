@@ -1,0 +1,119 @@
+// @vitest-environment node
+/**
+ * Toggle clicks of the live harness (toggleActions.ts; second host run 4.4,
+ * 7.4, 7.9: clicks on "Debug logging" and "Enable" had no effect). Before a
+ * click the toggle is scrolled into view and re-measured until two reads
+ * agree, with a hit test; a click without effect is retried once; when none
+ * worked, the error names every try's point and hit test.
+ */
+import { describe, expect, it } from "vitest";
+import type { ControlState, SettingRow } from "../../obsidian-live/page";
+import { rowPartPointSnippet, type ActionPoint, type HitTest } from "../../obsidian-live/pageActions";
+import { setToggle, TOGGLE_CLICKS, type ToggleDriver } from "../../obsidian-live/toggleActions";
+import { fakeCdp, type FakeCdp } from "./fakeCdp";
+
+const SCROLL = rowPartPointSnippet("Enable", { kind: "toggle" });
+const MEASURE = rowPartPointSnippet("Enable", { kind: "toggle" }, { scroll: false, hitTest: true });
+
+const hit = (over: Partial<HitTest> = {}): HitTest => ({ inViewport: true, hits: true, at: "input", viewport: "900x700", visibility: "visible", focused: true, ...over });
+
+const at = (y: number, h: HitTest | undefined = hit()): ActionPoint => ({ x: 800, y, rect: { x: 780, y: y - 10, width: 40, height: 20 }, mainDocument: false, via: "checkbox-container", ...(h ? { hit: h } : {}) });
+
+const row = (value: boolean): SettingRow => ({
+	name: "Enable",
+	desc: "",
+	group: null,
+	control: { kind: "toggle", value, disabled: false } as ControlState,
+	buttons: [],
+	error: null,
+	invalid: false,
+	token: null,
+	mainDocument: false,
+});
+
+interface Page {
+	/** Answers per snippet; `reads` are consumed in order, the last one repeats. */
+	reads: Map<string, ActionPoint[]>;
+	value: boolean;
+	/** Whether a click flips the toggle. */
+	clickWorks: (n: number) => boolean;
+}
+
+function driverOn(page: Page): { d: ToggleDriver; settings: FakeCdp; main: FakeCdp } {
+	let clicks = 0;
+	const settings = fakeCdp("settings", {
+		send: (method, params) => {
+			if (method === "Input.dispatchMouseEvent" && (params as { type: string }).type === "mouseReleased" && page.clickWorks(++clicks)) page.value = !page.value;
+			return {};
+		},
+	});
+	const main = fakeCdp("main", {
+		evaluate: (e) => {
+			const queue = page.reads.get(e);
+			if (queue === undefined) return null;
+			return queue.length > 1 ? queue.shift() : queue[0];
+		},
+	});
+	const d: ToggleDriver = {
+		main,
+		lookup: { settings: async () => settings, release: () => undefined },
+		eval: <T>(expr: string) => main.evaluate<T>(expr),
+		row: async () => row(page.value),
+		until: async (probe, accept, what) => {
+			for (let i = 0; i < 3; i++) {
+				const v = await probe();
+				if (accept(v)) return v;
+			}
+			throw new Error(`Timed out waiting for ${what}`);
+		},
+	};
+	return { d, settings, main };
+}
+
+const presses = (cdp: FakeCdp) => (cdp.commands("Input.dispatchMouseEvent") as { type: string; y: number }[]).filter((e) => e.type === "mousePressed");
+
+describe("setToggle", () => {
+	it("scrolls the toggle into view, then clicks where two measuring reads agree", async () => {
+		// The scrolling read sees the pre-scroll position (600); the layout settles at 350.
+		const page: Page = { reads: new Map([[SCROLL, [at(600)]], [MEASURE, [at(420), at(350), at(350)]]]), value: true, clickWorks: () => true };
+		const { d, settings } = driverOn(page);
+		await expect(setToggle(d, "Enable", false, { settleMs: 0 })).resolves.toMatchObject({ control: { value: false } });
+		expect(presses(settings).map((p) => p.y)).toEqual([350]);
+	});
+
+	it("does not click when the toggle already shows the value", async () => {
+		const page: Page = { reads: new Map([[SCROLL, [at(350)]], [MEASURE, [at(350)]]]), value: false, clickWorks: () => true };
+		const { d, settings } = driverOn(page);
+		await setToggle(d, "Enable", false, { settleMs: 0 });
+		expect(presses(settings)).toEqual([]);
+	});
+
+	it("clicks once more when the first click had no effect", async () => {
+		const page: Page = { reads: new Map([[SCROLL, [at(350)]], [MEASURE, [at(350)]]]), value: true, clickWorks: (n) => n === 2 };
+		const { d, settings } = driverOn(page);
+		await expect(setToggle(d, "Enable", false, { settleMs: 0 })).resolves.toMatchObject({ control: { value: false } });
+		expect(presses(settings)).toHaveLength(2);
+	});
+
+	it(`stops after ${TOGGLE_CLICKS} clicks without effect and names each try's point and hit test`, async () => {
+		const page: Page = { reads: new Map([[SCROLL, [at(350)]], [MEASURE, [at(350, hit({ hits: false, at: "div.modal-bg" }))]]]), value: true, clickWorks: () => false };
+		const { d, settings } = driverOn(page);
+		const failure = setToggle(d, "Enable", false, { settleMs: 0 });
+		await expect(failure).rejects.toThrow(/The "Enable" toggle is still on after 2 clicks/);
+		await expect(failure).rejects.toThrow(/click 1 at 800,350: hits=false at=div\.modal-bg inViewport=true viewport=900x700 visibility=visible focused=true/);
+		expect(presses(settings)).toHaveLength(TOGGLE_CLICKS);
+	});
+
+	it("names the row when it has no toggle", async () => {
+		const page: Page = { reads: new Map(), value: true, clickWorks: () => true };
+		const { d } = driverOn(page);
+		d.row = async () => ({ ...row(true), control: { kind: "text", value: "x", disabled: false } as ControlState });
+		await expect(setToggle(d, "Enable", false, { settleMs: 0 })).rejects.toThrow(/Row "Enable" has no toggle/);
+	});
+
+	it("fails naming the toggle when it cannot be located", async () => {
+		const page: Page = { reads: new Map(), value: true, clickWorks: () => true };
+		const { d } = driverOn(page);
+		await expect(setToggle(d, "Enable", false, { settleMs: 0 })).rejects.toThrow(/Cannot find the toggle of row "Enable"/);
+	});
+});

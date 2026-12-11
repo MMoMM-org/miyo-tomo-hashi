@@ -34,6 +34,29 @@ export interface ActionPoint {
 	mainDocument: boolean;
 	/** Which locator matched (ADR-11 fallbacks are named, e.g. a drag handle vs the entry itself). */
 	via: string;
+	/** Only when the snippet was asked for it (`hitTest: true`). */
+	hit?: HitTest;
+}
+
+/** What a click at the point would reach (toggleActions: a click without effect explains itself). */
+export interface HitTest {
+	/** The centre lies inside the element's window. */
+	inViewport: boolean;
+	/** The element at the centre is the target or inside it; null where the document cannot hit-test. */
+	hits: boolean | null;
+	/** That element as "tag.firstClass" (null: none, or no hit test). */
+	at: string | null;
+	/** Inner size of the element's window, "WxH". */
+	viewport: string | null;
+	/** `document.visibilityState` and `document.hasFocus()` of the element's document. */
+	visibility: string | null;
+	focused: boolean | null;
+}
+
+/** How a point snippet measures: `scroll: false` reads the element where it is (no scrollIntoView); `hitTest` adds {@link HitTest}. */
+export interface PointOptions {
+	scroll?: boolean;
+	hitTest?: boolean;
 }
 
 /** Point helpers shared by every action snippet. */
@@ -43,7 +66,23 @@ const ACTIONS = String.raw`
 		if (__scroll && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", inline: "nearest" });
 		const r = el.getBoundingClientRect();
 		if (!(r.width > 0 && r.height > 0)) return null;
-		return { x: r.left + r.width / 2, y: r.top + r.height / 2, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, mainDocument: el.ownerDocument === document, via };
+		const out = { x: r.left + r.width / 2, y: r.top + r.height / 2, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, mainDocument: el.ownerDocument === document, via };
+		if (__hitTest) {
+			const doc = el.ownerDocument, w = __win(el);
+			const vw = w.innerWidth || 0, vh = w.innerHeight || 0;
+			const canHit = typeof doc.elementFromPoint === "function";
+			const at = canHit ? doc.elementFromPoint(out.x, out.y) : null;
+			const name = (e) => e.tagName.toLowerCase() + (__cls(e)[0] ? "." + __cls(e)[0] : "");
+			out.hit = {
+				inViewport: out.x >= 0 && out.y >= 0 && out.x < vw && out.y < vh,
+				hits: canHit ? !!at && (at === el || el.contains(at)) : null,
+				at: at ? name(at) : null,
+				viewport: vw > 0 && vh > 0 ? vw + "x" + vh : null,
+				visibility: doc.visibilityState || null,
+				focused: typeof doc.hasFocus === "function" ? doc.hasFocus() : null,
+			};
+		}
+		return out;
 	};
 	// A button by visible text or aria-label (icon buttons), shown only.
 	const __button = (root, label) => root ? [...root.querySelectorAll("button, [role=button], .clickable-icon")].find((b) => __shown(b) && (__text(b) === label || b.getAttribute("aria-label") === label)) || null : null;
@@ -70,8 +109,8 @@ const ACTIONS = String.raw`
 `;
 
 /** `scroll: false` measures the element where it is (no scrollIntoView) — for a second point read after a first one scrolled. */
-function action(body: string, scroll = true): string {
-	return sync(`const __scroll = ${scroll ? "true" : "false"};\n${ACTIONS}\n${body}`);
+function action(body: string, { scroll = true, hitTest = false }: PointOptions = {}): string {
+	return sync(`const __scroll = ${scroll ? "true" : "false"};\nconst __hitTest = ${hitTest ? "true" : "false"};\n${ACTIONS}\n${body}`);
 }
 
 /** The part of a Hashi setting row to act on. */
@@ -84,7 +123,7 @@ export type RowPart =
 	| { kind: "button"; label: string };
 
 /** Click point of a part of the visible Hashi setting row `name`, or null. */
-export function rowPartPointSnippet(name: string, part: RowPart): string {
+export function rowPartPointSnippet(name: string, part: RowPart, options: PointOptions = {}): string {
 	return action(`const row = __findRow(${lit(name)});
 	if (!row) return null;
 	const part = ${lit(part)};
@@ -94,7 +133,7 @@ export function rowPartPointSnippet(name: string, part: RowPart): string {
 	if (part.kind === "input") return __point(ctl.querySelector("input:not([type=checkbox]), textarea"), "input");
 	if (part.kind === "dropdown") return __point(ctl.querySelector("select"), "select");
 	if (part.kind === "button") return __point(__button(ctl, part.label) || __button(row, part.label), "button");
-	return null;`);
+	return null;`, options);
 }
 
 /** Focuses the text/number input of row `name` and selects its text; null when the row has none. */
@@ -143,7 +182,7 @@ export type ListPart =
 	| { kind: "button"; label: string };
 
 /** Click point of a part of the list entry `entry` in the list after intro row `introName`, or null. */
-export function listEntryPointSnippet(introName: string, entry: string, part: ListPart, options: { scroll?: boolean } = {}): string {
+export function listEntryPointSnippet(introName: string, entry: string, part: ListPart, options: PointOptions = {}): string {
 	return action(`const el = __listEntry(${lit(introName)}, ${lit(entry)});
 	if (!el) return null;
 	const part = ${lit(part)};
@@ -151,7 +190,7 @@ export function listEntryPointSnippet(introName: string, entry: string, part: Li
 	if (part.kind === "button") return __point(__button(el, part.label), "button");
 	const handle = [...el.querySelectorAll('.drag-handle, [class*="drag-handle"], [class*="drag"], [draggable="true"]')].find(__shown);
 	if (handle) return __point(handle, "handle:" + (__cls(handle).join(".") || "draggable"));
-	return __point(el, el.getAttribute("draggable") === "true" ? "entry:draggable" : "entry");`, options.scroll !== false);
+	return __point(el, el.getAttribute("draggable") === "true" ? "entry:draggable" : "entry");`, options);
 }
 
 /**
