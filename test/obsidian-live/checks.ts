@@ -217,17 +217,16 @@ export const INLINE_ERRORS = {
 
 /**
  * Stateful accept function for polling a row's inline message after typing: true on
- * the second equal, non-empty message in a row that differs from `baseline` (the
- * message shown before typing, if any) — so a check reads the message of the input
- * it typed once Obsidian's validation settled, never a transient or earlier one.
+ * the second equal, non-empty message in a row — so a check reads the message once
+ * Obsidian's validation settled, never a transient one.
  */
-export function inlineMessageSettler(baseline: string | null = null): (row: { error: { text: string } | null }) => boolean {
+export function inlineMessageSettler(): (row: { error: { text: string } | null }) => boolean {
 	let previous: string | null = null;
 	return (row) => {
 		const text = row.error?.text.trim() ?? "";
 		const stable = text !== "" && text === previous;
 		previous = text === "" ? null : text;
-		return stable && text !== baseline;
+		return stable;
 	};
 }
 

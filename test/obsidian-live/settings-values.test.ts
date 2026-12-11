@@ -124,12 +124,7 @@ describe.skipIf(!liveConfig.available)(`007 value validation and folder fields${
 	};
 
 	/**
-	 * Opens the tab fresh, types `text` into `field`, and expects an inline message
-	 * at that row (`message` exact, or a pattern) while the saved value — on disk
-	 * and in memory — stays `start`.
-	 */
-	/**
-	 * Types `text` into `field`, expects an inline message (`message`; undefined: any non-empty one,
+	 * Opens the tab fresh, types `text` into `field`, expects an inline message (`message`; undefined: any non-empty one,
 	 * Obsidian's own wording) read once it settled, and the saved value still `start`.
 	 */
 	const expectRejected = async (field: Field, start: unknown, text: string, message?: string | RegExp): Promise<string> => {

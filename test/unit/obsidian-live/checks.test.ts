@@ -208,14 +208,6 @@ describe("inlineMessageSettler (007 5.5/5.7: the message of the input as typed, 
 		expect(settled(at("Port must be a whole number from 1024 to 65535."))).toBe(false);
 		expect(settled(at("Port must be a whole number from 1024 to 65535."))).toBe(true);
 	});
-
-	it("does not count a message shown before the input was typed (baseline)", () => {
-		const settled = inlineMessageSettler("Value must be at least 1024");
-		expect(settled(at("Value must be at least 1024"))).toBe(false);
-		expect(settled(at("Value must be at least 1024"))).toBe(false);
-		expect(settled(at("Value must be a whole number"))).toBe(false);
-		expect(settled(at("Value must be a whole number"))).toBe(true);
-	});
 });
 
 describe("isHiddenPath / visibleFolders (007 5.10–5.12 folder pickers)", () => {

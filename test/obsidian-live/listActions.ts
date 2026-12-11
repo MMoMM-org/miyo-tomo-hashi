@@ -195,12 +195,12 @@ export async function openSuggestionsEditor(s: ListSession, mdPath: string, sugg
 	const d = s.driver;
 	if (!(await d.eval<boolean>(openFileSnippet(mdPath)))) throw new Error(`Cannot open ${mdPath}: not in the vault`);
 	await d.command(SUGGESTIONS_EDITOR.command);
-	const subtab = await d.until(
+	const subtab = (await d.until(
 		() => d.eval<ActionPoint | null>(suggestionsSubtabPointSnippet(SUGGESTIONS_EDITOR.subtab)),
-		(p) => p !== null,
+		(p): p is ActionPoint => p !== null,
 		`the Suggestions editor's "${SUGGESTIONS_EDITOR.subtab}" sub-tab`,
-	);
-	if (subtab !== null && subtab.via !== "subtab:active") await clickAt(await clientOf(d.main, d.lookup, subtab.mainDocument), subtab);
+	)) as ActionPoint;
+	if (subtab.via !== "subtab:active") await clickAt(await clientOf(d.main, d.lookup, subtab.mainDocument), subtab);
 	await d.until(
 		() => d.eval<ActionPoint | null>(suggestionCardButtonPointSnippet(suggestionId, "Location")),
 		(p) => p !== null,
