@@ -3,7 +3,8 @@
  * Toggle clicks of the live harness (toggleActions.ts; second host run 4.4,
  * 7.4, 7.9: clicks on "Debug logging" and "Enable" had no effect). Before a
  * click the toggle is scrolled into view and re-measured until two reads
- * agree, with a hit test; a click without effect is retried once; when none
+ * agree, with a hit test; a click without effect is retried once, unless the
+ * row (re-read before aiming and before clicking) already shows a late effect; when none
  * worked, the error names every try's point and hit test.
  */
 import { describe, expect, it } from "vitest";
@@ -37,10 +38,19 @@ interface Page {
 	value: boolean;
 	/** Whether a click flips the toggle. */
 	clickWorks: (n: number) => boolean;
+	/** A first click whose effect shows late: once its wait timed out ("timeout"), or during the next measuring read ("aim"). */
+	late?: "timeout" | "aim";
 }
 
 function driverOn(page: Page): { d: ToggleDriver; settings: FakeCdp; main: FakeCdp } {
 	let clicks = 0;
+	let lateDue = false;
+	const flipLate = () => {
+		if (lateDue) {
+			lateDue = false;
+			page.value = !page.value;
+		}
+	};
 	const settings = fakeCdp("settings", {
 		send: (method, params) => {
 			if (method === "Input.dispatchMouseEvent" && (params as { type: string }).type === "mouseReleased" && page.clickWorks(++clicks)) page.value = !page.value;
@@ -49,6 +59,7 @@ function driverOn(page: Page): { d: ToggleDriver; settings: FakeCdp; main: FakeC
 	});
 	const main = fakeCdp("main", {
 		evaluate: (e) => {
+			if (e === MEASURE && page.late === "aim") flipLate();
 			const queue = page.reads.get(e);
 			if (queue === undefined) return null;
 			return queue.length > 1 ? queue.shift() : queue[0];
@@ -63,6 +74,10 @@ function driverOn(page: Page): { d: ToggleDriver; settings: FakeCdp; main: FakeC
 			for (let i = 0; i < 3; i++) {
 				const v = await probe();
 				if (accept(v)) return v;
+			}
+			if (page.late !== undefined && clicks === 1) {
+				lateDue = true;
+				if (page.late === "timeout") flipLate();
 			}
 			throw new Error(`Timed out waiting for ${what}`);
 		},
@@ -93,6 +108,23 @@ describe("setToggle", () => {
 		const { d, settings } = driverOn(page);
 		await expect(setToggle(d, "Enable", false, { settleMs: 0 })).resolves.toMatchObject({ control: { value: false } });
 		expect(presses(settings)).toHaveLength(2);
+	});
+
+	it("does not click again when the first click took effect after its wait", async () => {
+		// Click 1 shows no effect in time; its effect lands once the wait timed out. A second click would flip it back.
+		const page: Page = { reads: new Map([[SCROLL, [at(350)]], [MEASURE, [at(350)]]]), value: true, clickWorks: (n) => n === 2, late: "timeout" };
+		const { d, settings } = driverOn(page);
+		await expect(setToggle(d, "Enable", false, { settleMs: 0 })).resolves.toMatchObject({ control: { value: false } });
+		expect(presses(settings)).toHaveLength(1);
+		expect(page.value).toBe(false);
+	});
+
+	it("does not click again when the first click took effect while the retry was aiming", async () => {
+		const page: Page = { reads: new Map([[SCROLL, [at(350)]], [MEASURE, [at(350)]]]), value: true, clickWorks: (n) => n === 2, late: "aim" };
+		const { d, settings } = driverOn(page);
+		await expect(setToggle(d, "Enable", false, { settleMs: 0 })).resolves.toMatchObject({ control: { value: false } });
+		expect(presses(settings)).toHaveLength(1);
+		expect(page.value).toBe(false);
 	});
 
 	it(`stops after ${TOGGLE_CLICKS} clicks without effect and names each try's point and hit test`, async () => {

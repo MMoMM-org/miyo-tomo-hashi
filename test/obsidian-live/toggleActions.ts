@@ -10,7 +10,10 @@
  * reads agree (the layout settled, the point is not stale), with a hit test
  * (in the viewport? the element at the point? the document visible and
  * focused?). A click without effect is tried once more; when none worked, the
- * error names every click's point and hit test. Kept out of driver.ts (over
+ * error names every click's point and hit test. Before that retry the row is
+ * read again, before aiming and once more right before the click: a first
+ * click that took effect late (after its wait, or while the retry was aiming)
+ * already shows the value, and a second click would flip it back. Kept out of driver.ts (over
  * the size guideline); unit-tested in test/unit/obsidian-live/toggleActions.test.ts.
  */
 import { clientOf } from "./capture";
@@ -76,13 +79,21 @@ export async function setToggle(d: ToggleDriver, name: string, on: boolean, { se
 	const shows = (r: SettingRow | null): r is SettingRow => r !== null && r.control.value === on;
 	const tries: string[] = [];
 	for (let click = 1; click <= TOGGLE_CLICKS; click++) {
+		if (click > 1) {
+			const before = await d.row(name);
+			if (shows(before)) return before;
+		}
 		const point = await aim(d, name, settleMs);
+		if (click > 1) {
+			const aimed = await d.row(name);
+			if (shows(aimed)) return aimed;
+		}
 		await clickAt(await clientOf(d.main, d.lookup, point.mainDocument), point);
 		tries.push(`click ${click} at ${Math.round(point.x)},${Math.round(point.y)}: ${describeHit(point.hit)}`);
 		try {
 			return (await d.until(() => d.row(name), shows, `the "${name}" toggle to be ${on ? "on" : "off"}`, EFFECT_MS)) as SettingRow;
 		} catch {
-			// No effect within EFFECT_MS: measure again and click once more.
+			// No effect within EFFECT_MS: re-read the row, measure again and click once more.
 		}
 	}
 	throw new Error(`The "${name}" toggle is still ${on ? "off" : "on"} after ${TOGGLE_CLICKS} clicks: ${tries.join("; ")}`);
