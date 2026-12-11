@@ -51,7 +51,6 @@ import {
 	listAddPointSnippet,
 	listEntryPointSnippet,
 	modalButtonPointSnippet,
-	navItemPointSnippet,
 	pickerItemPointSnippet,
 	readClipboardSnippet,
 	resetUiSnippet,
@@ -67,6 +66,7 @@ import {
 	type SelectResult,
 } from "./pageActions";
 import type { Theme } from "./png";
+import { sidebarEntryPoint } from "./sidebar";
 import { ensureTheme, type DocumentTheme, type ShotTheme } from "./theme";
 import type { CdpClient } from "./types";
 import { PLUGIN_ID, realPathInside, strictlyInside } from "./vault";
@@ -174,9 +174,10 @@ export class Driver {
 		return state;
 	}
 
-	/** Clicks the sidebar entry `name` and waits until it is the active tab (007 1.5 switches away and back). */
+	/** Clicks the sidebar entry `name` (sidebar.ts lookup) and waits until it is the active tab (007 1.5 switches away and back). */
 	async switchTab(name: string): Promise<void> {
-		await this.clickPoint(navItemPointSnippet(name), `the settings tab "${name}" in the sidebar`);
+		const point = await sidebarEntryPoint(this, name);
+		await clickAt(await this.targetOf(point.mainDocument), point);
 		await this.until(() => this.settingsState(), (s) => s.activeTab === name, `the "${name}" tab to be active`);
 	}
 

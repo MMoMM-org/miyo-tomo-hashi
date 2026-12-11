@@ -449,7 +449,7 @@ export interface SearchHits {
 }
 
 /** The settings search input (1.15.0 `.setting-search-container`, else the sidebar's search box), first shown one. */
-const SEARCH_INPUT = `__all(".setting-search-container input, .vertical-tab-header .search-input-container input").find(__shown)`;
+export const SEARCH_INPUT = `__all(".setting-search-container input, .vertical-tab-header .search-input-container input").find(__shown)`;
 
 /** Settings search hits; ADR-11: 1.14.4 classes unknown, so a generic fallback follows the 1.15.0 markup. */
 export const SEARCH_HITS = String.raw`

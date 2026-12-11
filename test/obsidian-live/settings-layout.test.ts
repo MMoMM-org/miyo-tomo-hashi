@@ -31,7 +31,8 @@ import {
 	type NavItemState,
 	type OutlineItem,
 } from "./page";
-import { groupPointSnippet, navItemPointSnippet, selectorPointSnippet, type ActionPoint } from "./pageActions";
+import { groupPointSnippet, selectorPointSnippet, type ActionPoint } from "./pageActions";
+import { sidebarEntryPoint } from "./sidebar";
 import { searchAbsent } from "./searchActions";
 import { freePort } from "./standins";
 import { PLUGIN_ID } from "./vault";
@@ -176,7 +177,7 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 		const { hashi, reference } = await icons();
 		expect(hashi.hashiGlyph, "the 橋 glyph").toBe(true);
 		expect(hashi.iconColor, `icon colour like "${reference.name}"`).toBe(reference.iconColor);
-		await s.driver.reviewShot("2.1", "sidebar-icon", { region: await point(navItemPointSnippet(HASHI_TAB_NAME), "the Hashi sidebar entry"), pad: 8 });
+		await s.driver.reviewShot("2.1", "sidebar-icon", { region: await sidebarEntryPoint(s.driver, HASHI_TAB_NAME), pad: 8 });
 	});
 
 	it("[007 2.2] dark theme: the glyph is still visible, in the dark theme icon colour", async () => {
@@ -188,7 +189,7 @@ describe.skipIf(!liveConfig.available)(`007 settings layout, header, icon and ma
 		expect(hashi.hashiGlyph, "the 橋 glyph").toBe(true);
 		expect(hashi.iconColor, `icon colour like "${reference.name}"`).toBe(reference.iconColor);
 		expect(hashi.iconColor, "the dark colour differs from the light one").not.toBe(light);
-		await s.driver.reviewShot("2.2", "sidebar-icon", { region: await point(navItemPointSnippet(HASHI_TAB_NAME), "the Hashi sidebar entry"), pad: 8 });
+		await s.driver.reviewShot("2.2", "sidebar-icon", { region: await sidebarEntryPoint(s.driver, HASHI_TAB_NAME), pad: 8 });
 	});
 
 	it("[007 2.3] with Hashi disabled the sidebar has no Hashi entry or icon; other icons are unchanged", async () => {

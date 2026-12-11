@@ -21,7 +21,7 @@
  * test/unit/obsidian-live/pageActions.test.ts.
  */
 import type { PluginSettings } from "../../src/types/index";
-import { lit, SEARCH_HITS, sync } from "./page";
+import { lit, SEARCH_HITS, SEARCH_INPUT, sync } from "./page";
 import type { Rect } from "./types";
 import { PLUGIN_ID } from "./vault";
 
@@ -264,6 +264,10 @@ export interface NavItemProbe {
 	mainDocument: boolean | null;
 	/** "nav-item", "nav-item:children" or null (no clickable entry). */
 	via: string | null;
+	/** The settings search query shown (null: no search input) — a non-empty one replaces the sidebar entries with results. */
+	query: string | null;
+	/** Inner size of the settings' window as "WxH" (null: unknown). */
+	viewport: string | null;
 }
 
 export function navItemProbeSnippet(name: string): string {
@@ -272,12 +276,16 @@ export function navItemProbeSnippet(name: string): string {
 	const found = __settings();
 	let point = null;
 	for (const item of items) { point = __navPoint(item); if (point) break; }
+	const input = ${SEARCH_INPUT};
+	const w = found ? __win(found.root) : window;
 	return {
 		matches: items.length,
 		sized: items.filter(__sized).length,
 		inSettings: items.filter((el) => !!found && found.root.contains(el)).length,
 		mainDocument: point ? point.mainDocument : null,
 		via: point ? point.via : null,
+		query: input ? input.value : null,
+		viewport: w && w.innerWidth > 0 && w.innerHeight > 0 ? w.innerWidth + "x" + w.innerHeight : null,
 	};`);
 }
 

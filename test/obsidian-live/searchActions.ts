@@ -10,10 +10,13 @@
  * re-rendered yet. Kept out of driver.ts (already over the size guideline);
  * unit-tested in test/unit/obsidian-live/searchActions.test.ts.
  */
-import { hashiRowListed, searchSettler } from "./checks";
+import { hashiRowListed } from "./checks";
 import { UI_TIMEOUT_MS, type Driver } from "./driver";
-import { searchHitsSnippet, setSearchQuerySnippet, type SearchHits } from "./page";
+import type { SearchHits } from "./page";
 import { rowInViewSnippet, type RowInView } from "./pageActions";
+
+/** Lives with the sidebar lookup (sidebar.ts), which needs it too; re-exported for the search checks. */
+export { clearSearch } from "./sidebar";
 
 /** A query with a known Hashi hit: the search state every absence query must change from. */
 export const SEARCH_ANCHOR = "Execution mode";
@@ -36,15 +39,4 @@ export async function openSearchHit(d: Pick<Driver, "clickSearchHit" | "eval" | 
 export async function searchAbsent(d: Pick<Driver, "search">, query: string): Promise<SearchHits> {
 	const anchor = await d.search(SEARCH_ANCHOR, { accept: (h) => hashiRowListed(h, SEARCH_ANCHOR) });
 	return d.search(query, { changedFrom: anchor });
-}
-
-/**
- * Empties the settings search and waits until two reads show the empty query
- * (PRD Rule 2: Obsidian may keep the last query when the settings reopen, and a
- * check must not start from another check's results — nor could `driver.search`
- * tell two queries with the same hits apart, e.g. 007 8.19 "IDE" and 8.20 "websocket").
- */
-export async function clearSearch(d: Pick<Driver, "eval" | "until">): Promise<SearchHits> {
-	if (!(await d.eval<boolean>(setSearchQuerySnippet("")))) throw new Error("No settings search input found");
-	return d.until(() => d.eval<SearchHits>(searchHitsSnippet()), searchSettler({ query: "" }), "the settings search to clear");
 }

@@ -63,7 +63,7 @@ const HOSTILE = `"); globalThis.__pwned = 1; ("\`\${globalThis.__pwned = 2}\`'</
 
 function otherDocument(title: string): Document {
 	const doc = document.implementation.createHTMLDocument(title);
-	const view = { closed: false, getComputedStyle: (el: Element) => window.getComputedStyle(el), Event, DragEvent: undefined };
+	const view = { closed: false, innerWidth: 900, innerHeight: 700, getComputedStyle: (el: Element) => window.getComputedStyle(el), Event, DragEvent: undefined };
 	Object.defineProperty(doc, "defaultView", { get: () => view });
 	return doc;
 }
@@ -221,8 +221,20 @@ describe.each<Mode>(["modal", "window"])("setting-row action points (%s)", (mode
 
 	it("probes the sidebar entries named `name` for the discovery run (ADR-11)", () => {
 		mount(mode, shell(hashiTab([])).replace('<div class="vertical-tab-header">', '<div class="vertical-tab-header"><div class="vertical-tab-nav-item" data-zero>General</div>'));
-		expect(run<NavItemProbe>(navItemProbeSnippet("General"))).toEqual({ matches: 2, sized: 1, inSettings: 2, mainDocument: main, via: "nav-item" });
-		expect(run<NavItemProbe>(navItemProbeSnippet("Nope"))).toEqual({ matches: 0, sized: 0, inSettings: 0, mainDocument: null, via: null });
+		const viewport = main ? `${window.innerWidth}x${window.innerHeight}` : "900x700";
+		expect(run<NavItemProbe>(navItemProbeSnippet("General"))).toEqual({ matches: 2, sized: 1, inSettings: 2, mainDocument: main, via: "nav-item", query: null, viewport });
+		expect(run<NavItemProbe>(navItemProbeSnippet("Nope"))).toEqual({ matches: 0, sized: 0, inSettings: 0, mainDocument: null, via: null, query: null, viewport });
+	});
+
+	/*
+	 * Second host run (1.5, 2.1, 2.2, 8.26): the settings window kept the previous check's search query
+	 * ("No settings found." in settings.png) and the sidebar entries had no box. The probe names the query
+	 * so a miss explains itself.
+	 */
+	it("probes the settings search query that hides the sidebar entries", () => {
+		const doc = mount(mode, shell(hashiTab([])).replace('<div class="vertical-tab-header">', '<div class="vertical-tab-header"><div class="search-input-container"><input type="search" value="quokka"></div>'));
+		doc.querySelectorAll(".vertical-tab-nav-item").forEach((el) => el.setAttribute("data-zero", ""));
+		expect(run<NavItemProbe>(navItemProbeSnippet("General"))).toMatchObject({ matches: 1, sized: 0, via: null, query: "quokka" });
 	});
 
 	it("locates the best search hit, Hashi's group first, and lists hits when none matches", () => {
