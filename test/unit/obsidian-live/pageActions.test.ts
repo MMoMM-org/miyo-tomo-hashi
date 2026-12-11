@@ -35,6 +35,7 @@ import {
 	suggestionCardButtonPointSnippet,
 	suggestionsSubtabPointSnippet,
 	TARGET_MARK,
+	updateSettingTabSnippet,
 	writeClipboardSnippet,
 	type ActionPoint,
 	type ClipboardRead,
@@ -365,6 +366,26 @@ describe("plugin settings and workspace setup snippets", () => {
 		expect(saved).toBe(1);
 		g.app = { plugins: { plugins: {} } };
 		expect(await runAsync<boolean>(setPluginSettingSnippet("suggestionsTagFilters", []))).toBe(false);
+	});
+
+	/*
+	 * Second host run (9.2, 9.8–9.11, 9.16, 9.18): a list written into plugin.settings did not show in the
+	 * reopened tab — Obsidian renders a declarative tab from `settingItems`, which only `update()` refreshes
+	 * (obsidian.d.ts SettingTab.update), so the seed must re-run Hashi's getSettingDefinitions.
+	 */
+	it("re-runs Hashi's settings tab definitions (update), found among the plugin tabs; null when there is no such tab", () => {
+		const updated: string[] = [];
+		const tab = (id: string) => ({ id, update: () => void updated.push(id) });
+		g.app = { setting: { pluginTabs: [tab("other"), tab("miyo-tomo-hashi")], settingTabs: [] } };
+		expect(run(updateSettingTabSnippet())).toBe("pluginTabs");
+		expect(updated).toEqual(["miyo-tomo-hashi"]);
+		g.app = { setting: { settingTabs: [tab("miyo-tomo-hashi")] } };
+		expect(run(updateSettingTabSnippet())).toBe("settingTabs");
+		expect(updated).toEqual(["miyo-tomo-hashi", "miyo-tomo-hashi"]);
+		g.app = { setting: { pluginTabs: [tab("other")], settingTabs: [] } };
+		expect(run(updateSettingTabSnippet())).toBeNull();
+		g.app = {};
+		expect(run(updateSettingTabSnippet())).toBeNull();
 	});
 
 	it("opens a vault file in a leaf; false when the file is missing", async () => {

@@ -26,6 +26,7 @@ import {
 	setPluginSettingSnippet,
 	suggestionCardButtonPointSnippet,
 	suggestionsSubtabPointSnippet,
+	updateSettingTabSnippet,
 	type ActionPoint,
 } from "./pageActions";
 import { sleep } from "./wait";
@@ -43,16 +44,23 @@ export interface ListSession extends UndoSession {
 
 const show = (value: unknown): string => JSON.stringify(value);
 
-/** Writes `entries` into Hashi's list setting (memory + data.json) and waits until both hold them. */
+/**
+ * Writes `entries` into Hashi's list setting (memory + data.json), waits until
+ * both hold them, then re-runs Hashi's tab definitions so the tab shows them
+ * when it is displayed next (`updateSettingTabSnippet`: without it the reopened
+ * tab kept the list it was last built with — second host run, 9.2/9.8–9.18).
+ */
 async function writeList(d: ListDriver, spec: ListSpec, entries: readonly string[]): Promise<void> {
 	if (!(await d.eval<boolean>(setPluginSettingSnippet(spec.key, [...entries])))) throw new Error(`Hashi is not loaded: cannot set ${spec.key}`);
 	await untilListSaved(d, spec, entries);
+	const via = await d.eval<string | null>(updateSettingTabSnippet());
+	if (via === null) throw new Error(`Cannot find Hashi's settings tab to re-render "${spec.intro}" (app.setting.pluginTabs/settingTabs): the tab would show the old list`);
 }
 
 /**
  * Starts the check with list `spec` holding `entries`: closes open settings (an
- * open tab would keep showing the old list), writes the list and waits until it
- * is saved. The list read now is written back once the check finished — that
+ * open tab would keep showing the old list), writes the list, waits until it
+ * is saved and has Hashi's tab re-read its definitions. The list read now is written back once the check finished — that
  * restore is registered first, so a failed set is undone as well. The check
  * opens the settings itself afterwards. `onFinished` is injectable for unit tests.
  */

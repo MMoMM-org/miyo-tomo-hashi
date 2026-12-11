@@ -425,6 +425,26 @@ export function setPluginSettingSnippet<K extends keyof PluginSettings>(key: K, 
 	})()`;
 }
 
+/**
+ * Re-runs Hashi's settings tab definitions (`SettingTab.update()`), so a value
+ * written into `plugin.settings` from outside the tab shows when the tab is
+ * (re)displayed: Obsidian renders a declarative tab from the stored
+ * `settingItems`, which only `update()` refreshes (second host run: seeded
+ * lists never showed). Returns the registry the tab was found in, null when
+ * Hashi has no settings tab there.
+ */
+export function updateSettingTabSnippet(): string {
+	return `(() => {
+		const s = typeof app !== "undefined" && app ? app.setting : null;
+		if (!s) return null;
+		for (const via of ["pluginTabs", "settingTabs"]) {
+			const tab = (Array.isArray(s[via]) ? s[via] : []).find((t) => t && t.id === ${lit(PLUGIN_ID)} && typeof t.update === "function");
+			if (tab) { tab.update(); return via; }
+		}
+		return null;
+	})()`;
+}
+
 /** Opens the vault file at `path` in the workspace (making it the active file); false when there is no such file. */
 export function openFileSnippet(path: string): string {
 	return `(async () => {

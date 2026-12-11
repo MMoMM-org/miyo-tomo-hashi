@@ -72,6 +72,10 @@ function fakeDriver(hashi: FakeHashi, opts: { settingsWindow?: FakeCdp } = {}) {
 	const main = fakeCdp("main", {
 		evaluate: (expr) => {
 			for (const [needle, answer] of hashi.answers) if (expr.includes(needle)) return answer(expr);
+			if (expr.includes(".update()")) {
+				hashi.log.push("update tab");
+				return "pluginTabs";
+			}
 			if (expr.includes("p.settings[")) {
 				const key = /p\.settings\["([^"]+)"\] = (.*);\n/.exec(expr);
 				if (key?.[1] === undefined || key[2] === undefined) return false;
@@ -132,7 +136,7 @@ describe("useList", () => {
 		const { d } = fakeDriver(hashi);
 		const f = finished();
 		await useList(session(d), TAGS, ["x/", "y/"], f.onFinished);
-		expect(hashi.log).toEqual(["close settings", 'set suggestionsTagFilters ["x/","y/"]']);
+		expect(hashi.log).toEqual(["close settings", 'set suggestionsTagFilters ["x/","y/"]', "update tab"]);
 		expect(hashi.disk[TAGS.key]).toEqual(["x/", "y/"]);
 		expect(f.handlers).toHaveLength(1);
 		await f.run();
@@ -147,6 +151,23 @@ describe("useList", () => {
 		const f = finished();
 		await expect(useList(session(d), TAGS, ["x/"], f.onFinished)).rejects.toThrow(/Hashi is not loaded/);
 		expect(f.handlers).toHaveLength(1);
+	});
+
+	it("fails, naming the cause, when Hashi's settings tab cannot be found to show the seeded list", async () => {
+		const hashi = hashiWith({ memory: { [TAGS.key]: [] }, disk: { [TAGS.key]: [] } });
+		hashi.answers.push([".update()", () => null]);
+		const { d } = fakeDriver(hashi);
+		await expect(useList(session(d), TAGS, ["x/"], finished().onFinished)).rejects.toThrow(/Cannot find Hashi's settings tab to re-render "Tag filters"/);
+	});
+
+	it("re-renders the tab when the restore writes the previous list back", async () => {
+		const hashi = hashiWith({ memory: { [TAGS.key]: ["a/"] }, disk: { [TAGS.key]: ["a/"] } });
+		const { d } = fakeDriver(hashi);
+		const f = finished();
+		await useList(session(d), TAGS, ["x/"], f.onFinished);
+		hashi.log.length = 0;
+		await f.run();
+		expect(hashi.log).toEqual(['set suggestionsTagFilters ["a/"]', "update tab"]);
 	});
 
 	it("skips the restore when the list is already back to the start value", async () => {
