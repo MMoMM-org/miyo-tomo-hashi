@@ -21,7 +21,7 @@ phase: 2
 
 **Key Decisions**:
 - ADR-3: each render row subscribes/sets timers inside its callback and returns a cleanup function — block-bodied arrows only; IDE Status subscribes to `ideBridgeStore` (live).
-- ADR-6: list entries are `searchable: false`; add/delete/reorder save and call `refresh()` (`tab.update()`); click-time indices, bounds-checked.
+- ADR-6: list entries are `searchable: false`; add/delete/reorder save and call `refresh()` (`tab.update()`); click-time indices, bounds-checked (T4.2 close-out: delete resolves the index to the rendered value, see SDD Complex Logic).
 
 **Dependencies**:
 - Phase 1 (mock surface T1.1; `SettingsPersistence` from T1.2; `TextPromptModal` from T1.4).

@@ -647,7 +647,7 @@ sequenceDiagram
 | Unknown key / wrong type / enum outside allow-list | `applySettingValue` | `ok:false`, no save, settings untouched; no log (the control's `validate` already shows the reason inline) |
 | `saveSettings()` throws | `setControlValue` | Propagates (Obsidian awaits the promise); value stays in memory as before the migration — unchanged behaviour |
 | `saveSettings()` throws | lists (`lists.ts` persist) | Logged with `console.error` (settings key only); the in-memory change is kept; `refresh()` (`update()`) still runs so entry indices match the screen; no unhandled rejection |
-| IDE bridge `start()` / `stop()` fails | after-write hook | Rejection propagates out of `setControlValue` (as the legacy handler did); `update()` still runs in a `finally` so the Port lock and token rows match the real bridge state; the toggle stays saved; the Status row shows the error live via `ideBridgeStore` |
+| IDE bridge `start()` / `stop()` fails | after-write hook | Rejection propagates out of `setControlValue` (as the legacy handler did); `update()` still runs in a `finally` so the Port lock and token rows match the real bridge state; the toggle stays saved; the Status row shows the error live via `ideBridgeStore`; a failed listen is logged once per start attempt (`[hashi/ide] IDE bridge could not start: <reason>`); Enable off from the error state sets Status back to Stopped |
 | Clipboard write fails | auth-token row | Notice "Failed to copy to clipboard" (unchanged) |
 | Regenerate fails | auth-token row | Caught in the ConfirmModal callback (which runs `void onConfirm()`, so propagating would be an unhandled rejection) and logged with `console.error` — never the token; no success notice, no `update()` |
 | Picker cancelled (list add) | lists | No change, no save |
@@ -658,10 +658,12 @@ sequenceDiagram
 **List mutation (index safety, PRD F7 edge case "two deletes in quick succession"):**
 
 ```
+rendered = copy of settings[key] when the list definition is built
 onDelete(index):
   arr = settings[key]
-  if index < 0 or index >= arr.length: return          // stale index after a concurrent update
-  arr.splice(index, 1); await saveSettings(); refresh()
+  i = arr.indexOf(rendered[index])                     // value shown at that row (entries are unique)
+  if i < 0: return                                     // out of range, or already deleted
+  arr.splice(i, 1); await saveSettings(); refresh()
 onReorder(from, to):
   if from == to or either index out of range: return
   item = arr.splice(from, 1)[0]; arr.splice(to, 0, item); await saveSettings(); refresh()
@@ -671,7 +673,7 @@ addItem (location):
                   arr.push(path); await saveSettings(); refresh()
 ```
 
-Trace: entries `[A, B, C]`; user deletes B (index 1) → `[A, C]`, `update()` rebuilds items so C now has index 1 → second click on C passes index 1 → `[A]`. Obsidian passes the click-time index, never a captured one.
+Trace: entries `[A, B, C]`; user deletes B (index 1) → `[A, C]`, `update()` rebuilds items so C now has index 1 → second click on C passes index 1 → `[A]`. The redraw only follows `await saveSettings()`, so a second click before it still carries an index into the old rendering: a double click on B passes index 1 twice — the first removes B, the second resolves to B again and is ignored (it used to remove C, QA row 9.9).
 
 `onDelete`/`onReorder` are typed `=> void`; the async body is wrapped `(i) => { void remove(i); }` to satisfy `no-misused-promises` without a disable comment.
 
@@ -844,7 +846,7 @@ n/a.
 - [ ] THE SYSTEM SHALL precede each list with a searchable name+description row ("Location folders", "Tag filters") and render one entry row per stored item in stored order, with "All folders are offered." / "All tags are offered." when empty (F7 AC1, AC2, AC6; F6 AC1)
 - [ ] WHEN a location folder is chosen in the picker, THE SYSTEM SHALL append it unless it is the root or already present, save and `update()` (F7 AC3)
 - [ ] WHEN a tag prefix is submitted, THE SYSTEM SHALL trim it and append it unless empty or duplicate, save and `update()` (F7 AC4)
-- [ ] WHEN an entry is deleted, THE SYSTEM SHALL remove exactly the entry at the click-time index (ignoring out-of-range indices), save and `update()` (F7 AC5)
+- [ ] WHEN an entry is deleted, THE SYSTEM SHALL remove exactly the entry rendered at that index (ignoring out-of-range indices and entries already removed), save and `update()` (F7 AC5)
 - [ ] WHEN an entry is dragged, THE SYSTEM SHALL move it to the new index and save (F10 AC1); a one-entry list is unchanged (F10 AC2)
 
 **Version and docs (PRD F8, F9)**
