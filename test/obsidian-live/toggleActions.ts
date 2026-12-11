@@ -13,8 +13,10 @@
  * error names every click's point and hit test. Before that retry the row is
  * read again, before aiming and once more right before the click: a first
  * click that took effect late (after its wait, or while the retry was aiming)
- * already shows the value, and a second click would flip it back. Kept out of driver.ts (over
- * the size guideline); unit-tested in test/unit/obsidian-live/toggleActions.test.ts.
+ * already shows the value, and a second click would flip it back. Only a wait
+ * that timed out counts as "no effect"; any other error (CDP, row()) is rethrown.
+ * Kept out of driver.ts (over the size guideline); unit-tested in
+ * test/unit/obsidian-live/toggleActions.test.ts.
  */
 import { clientOf } from "./capture";
 import type { Driver } from "./driver";
@@ -92,8 +94,9 @@ export async function setToggle(d: ToggleDriver, name: string, on: boolean, { se
 		tries.push(`click ${click} at ${Math.round(point.x)},${Math.round(point.y)}: ${describeHit(point.hit)}`);
 		try {
 			return (await d.until(() => d.row(name), shows, `the "${name}" toggle to be ${on ? "on" : "off"}`, EFFECT_MS)) as SettingRow;
-		} catch {
-			// No effect within EFFECT_MS: re-read the row, measure again and click once more.
+		} catch (err) {
+			// Only a timeout means "no effect within EFFECT_MS" (re-read, measure again, click once more); anything else is a real failure.
+			if (!(err instanceof Error) || !err.message.startsWith("Timed out after")) throw err;
 		}
 	}
 	throw new Error(`The "${name}" toggle is still ${on ? "off" : "on"} after ${TOGGLE_CLICKS} clicks: ${tries.join("; ")}`);

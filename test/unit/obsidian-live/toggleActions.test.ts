@@ -79,7 +79,7 @@ function driverOn(page: Page): { d: ToggleDriver; settings: FakeCdp; main: FakeC
 				lateDue = true;
 				if (page.late === "timeout") flipLate();
 			}
-			throw new Error(`Timed out waiting for ${what}`);
+			throw new Error(`Timed out after 5000 ms waiting for ${what}`);
 		},
 	};
 	return { d, settings, main };
@@ -134,6 +134,16 @@ describe("setToggle", () => {
 		await expect(failure).rejects.toThrow(/The "Enable" toggle is still on after 2 clicks/);
 		await expect(failure).rejects.toThrow(/click 1 at 800,350: hits=false at=div\.modal-bg inViewport=true viewport=900x700 visibility=visible focused=true/);
 		expect(presses(settings)).toHaveLength(TOGGLE_CLICKS);
+	});
+
+	it("rethrows a wait error that is not a timeout instead of reporting a lost click", async () => {
+		const page: Page = { reads: new Map([[SCROLL, [at(350)]], [MEASURE, [at(350)]]]), value: true, clickWorks: () => false };
+		const { d, settings } = driverOn(page);
+		d.until = async () => {
+			throw new Error("CDP connection closed");
+		};
+		await expect(setToggle(d, "Enable", false, { settleMs: 0 })).rejects.toThrow(/CDP connection closed/);
+		expect(presses(settings)).toHaveLength(1);
 	});
 
 	it("names the row when it has no toggle", async () => {
