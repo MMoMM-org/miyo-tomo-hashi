@@ -17,10 +17,7 @@ Three entry points; the right one depends on what's active in Obsidian:
 | **Command palette → "Execute instructions document"** with no relevant file active (or a suggestions doc / plain note active) | Opens a **picker** over your inbox's `*_instructions.json` — a "run the whole inbox (batch)" entry (runs every doc in lexicographic order) plus one entry per doc. Empty inbox shows a Notice |
 | **Right-click a `.md` peer → "Execute instructions…"** | Same as palette + active peer |
 
-> Screenshot — file-menu open on a peer `.md` file, "Execute instructions…" entry highlighted.
-<p align="center">
-  <img src="../assets/file-menu-execute.png" alt="Right-click file menu showing Execute instructions… entry" width="560" />
-</p>
+> Image to add: the right-click file menu on a peer `.md` file with the "Execute instructions…" entry. The item is not shown on Obsidian 1.15 (issue #195), so `npm run docs:screenshots` cannot take this shot yet.
 
 The `_instructions.json` files themselves never get the file-menu entry — by design, you should interact with the human-readable `.md` peer.
 

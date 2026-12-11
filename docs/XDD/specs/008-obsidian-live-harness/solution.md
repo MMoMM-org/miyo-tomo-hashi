@@ -264,13 +264,15 @@ graph LR
 | Component | Responsibility (single) | Origin |
 |---|---|---|
 | `config` / `version` | Resolve env (`OBSIDIAN_BIN`, `OBSIDIAN_ASAR`, `OBSIDIAN_EXPECT_VERSION`, `HASHI_OBSIDIAN_*`), availability, version gate vs `minAppVersion` | adapt / keep |
-| `vault` | Create temp vault from a file map (`createTempVault`: plugin build copied, `community-plugins.json`, seeded `data.json`), temp profile (`writeProfile`: `obsidian.json` with `updateDisabled`, optional asar copy), between-launch file edits | adapt |
+| `vault` | Create temp vault from a file map (`createTempVault`: plugin build copied, `community-plugins.json`, seeded `data.json`, and `.obsidian/app.json` with `{"nativeMenus": false}` merged with any seed, seed keys win), temp profile (`writeProfile`: `obsidian.json` with `updateDisabled`, optional asar copy), between-launch file edits | adapt |
 | `harness` | Thin glue: launch Obsidian (temp profile, `--remote-debugging-port/-address`), version gate, enable plugin without prompt, readiness, console tap on main + settings windows, `restart(mutate)`, close + cleanup; Obsidian output per launch in the run folder. Decisions in `launchArgs`/`lifecycle`/`checkHooks`/`output` | adapt |
 | `cdp` | CDP transport: send/evaluate, input, screenshot, target discovery, **event bus** | adapt (+event bus) |
 | `emergency` / `cleanups` | Kill + delete on SIGINT/crash; per-scenario cleanup stack | keep |
 | `page` | In-page JS snippets (all documents incl. settings window, settings rows, search hits, nav icon, status bar, modals, theme, clean-state) | adapt |
 | `driver` | High-level UI actions and waits (open/close settings, click, type, drag, clipboard, commands, disk reads) | adapt |
 | `capture` / `theme` / `png` / `window` | Window/region screenshots incl. second window, theme switch + verification, window sizing | keep / adapt |
+| `sidebar` | Settings sidebar entry point (open the Hashi page) and clearing a leftover search before navigating | new |
+| `toggleActions` | Settled, hit-tested toggle clicks; state read from `.checkbox-container.is-enabled`; one retry that re-reads first | new |
 | `pageActions` / `input` | Click-point locators, settings-window mark, clipboard/reset snippets / CDP `Input.*` click, keys, text, mouse drag, `boundedDrag` 3 attempts over mouse, mouse-slow, html5-events | new |
 | `launchArgs` / `lifecycle` / `checkHooks` / `output` | Pure launch decisions / quit ladder, restart order, version gate, readiness + diagnose / per-check mark → evidence → resetUi → re-collect → fail / Obsidian stdout capture | new |
 | `discovery` / `discoveryProbes` | ADR-11 discovery block / in-page probes: no-Docker precondition, executor clock | new |
@@ -313,7 +315,7 @@ Responsibility matrix (PRD → component): F1 isolation → `harness`+`vault`+`i
 │   │   ├── consoleTap.ts evidence.ts rows.ts runLog.ts isolation.ts standins.ts
 │   │   ├── isolationGate.ts lifecycle.ts checkHooks.ts output.ts discovery.ts discoveryProbes.ts
 │   │   ├── fixtures.ts docsVault.ts docShots.ts docShotsPlan.ts docScenes.ts openSession.ts openArgs.ts globalSetup.ts bannerReporter.ts
-│   │   ├── checks.ts coverage.ts bridgeActions.ts cycles.ts searchActions.ts listActions.ts
+│   │   ├── checks.ts coverage.ts bridgeActions.ts cycles.ts searchActions.ts listActions.ts sidebar.ts toggleActions.ts
 │   │   │   # checks = pure suite helpers + UI copy guarded against src/; coverage = static row-coverage gate; *Actions/cycles = suite-level driver helpers (driver.ts not grown)
 │   │   │   # launchArgs / lifecycle / checkHooks / output / docShotsPlan / openArgs = pure parts, unit-testable without importing harness.ts
 │   │   ├── selftest.test.ts                  # F1 ACs + discovery probe
@@ -386,7 +388,7 @@ type VaultFiles = Record<string /*vault-relative path*/, string | Uint8Array>;
 function buildVault(preset: SeedPreset, ports: { bridge: number }, extra?: VaultFiles, overrides?: Partial<PluginSettings>): VaultFiles;   // pure file map: invented notes + data.json + extra
 
 // vault.ts
-function createTempVault(files: VaultFiles, opts: { pluginDir: string; tmpRoot?: string }): Promise<string>;  // copies build/{main.js,manifest.json,styles.css}, community-plugins.json; aborts "run npm run build first"
+function createTempVault(files: VaultFiles, opts: { pluginDir: string; tmpRoot?: string }): Promise<string>;  // copies build/{main.js,manifest.json,styles.css}, community-plugins.json, .obsidian/app.json {"nativeMenus": false} merged under the seed (seed keys win); aborts "run npm run build first"
 function writeProfile(profileDir: string, opts: { vaultPath: string; vaultId: string; now?: number; asarPath?: string | null }): Promise<void>;  // obsidian.json updateDisabled + vault open:true; copies OBSIDIAN_ASAR
 
 // wait.ts
@@ -570,6 +572,7 @@ sequenceDiagram
 | Default port 23027 in use (7.1/7.2) | `ctx.skip("port 23027 in use")` (F7 AC2) |
 | Clipboard unavailable | `ctx.skip(reason)`; host clipboard restored in `finally` |
 | Drag flake | 3 bounded attempts over 3 ways (mouse, slow mouse, HTML5 events), each verified within `DRAG_SETTLE_MS`; the helper returns `{ok, via, attempts, tried}` — the check logs `via`/`tried` and fails when `ok` is false. For "no effect" rows (9.11) `listActions.dragInPlace` reports `ok` only when at least one real mouse drag ran and the list never changed; synthetic HTML5 events alone give `ok: false` |
+| Toggle click without effect | One retry after re-reading the state (`.checkbox-container.is-enabled`); the click is settled and hit-tested first, so a second click never flips the toggle back |
 | Search settles on the pre-query screen | `driver.search` requires the input to show the query and the hits to differ from the pre-typing read; an expected absence uses the `searchAbsent` anchor pattern |
 | Theme capture wrong (brightness) | up to 3 retakes, then reported (F5 AC2) |
 | Docs shot fails | old image kept; window + state to `output/docs-shots/failed/`; exit 1 (F6 AC4) |
@@ -578,7 +581,7 @@ sequenceDiagram
 
 ### Complex Logic (if applicable)
 
-**Free-port policy (F7):** `freePort` listens on port 0 on 127.0.0.1, reads the assigned port, closes, rejects 23026/23027/<1024, retries up to 5 times. Seeds use it for `ideBridgePort`. Only 7.1/7.2 (default port) use 23027 and first probe it with `holdPort`-style listen; busy → skip.
+**Free-port policy (F7):** `freePort` listens on port 0 on 127.0.0.1, reads the assigned port, closes, rejects 23026/23027/<1024, retries up to 5 times. Seeds use it for `ideBridgePort`; the exception is the docs vault, which uses the fixed port `DOCS_BRIDGE_PORT` = 23030 (`docsVault.ts`), because a random port would change the settings screenshot on every run (no docs scene starts the bridge, so the port is never bound; `obsidian:open --docs` uses it too). Only 7.1/7.2 (default port) use 23027 and first probe it with `holdPort`-style listen; busy → skip.
 
 **Console attribution:** `mark()` before each check; after it `await collect()` (merges in-page-only entries, de-duplicated against the CDP stream), then `since(mark)`; entries from any attached window count; `detach` only closed windows. New page targets (settings window) are discovered by polling `/json/list` after each settings open and attached once. `afterEach` order: syncWindows → collect → since(mark) → evidence → resetUi → collect again (entries raised by the reset are attributed to the same check) → fail.
 
@@ -672,7 +675,7 @@ n/a.
   - User confirmed: 2026-12-09
 
 - [x] **ADR-8 Coexistence and host side effects**
-  - Choice: free-port policy for the bridge (never 23026/23027 except the default-port rows, which skip when 23027 is busy); stand-ins started/stopped per check (WS client answers PING; port holder); clipboard saved/restored around 7.6 with focus emulation; 6.2 asserts only that the picker opens (read-only Docker list); the run-log reporter fingerprints the owner's real `obsidian.json` and real Hashi `data.json` in `onInit` and compares in `onTestRunEnd` (`isolationGate.ts`), failing the run via `process.exitCode` (a globalSetup teardown cannot fail a vitest 4 run); the self-test additionally scans the repo tree for files written since its launch (excluding output, `.obsidian-cache`, `test/Hashi/.obsidian`).
+  - Choice: free-port policy for the bridge (never 23026/23027 except the default-port rows, which skip when 23027 is busy; the docs vault uses the fixed `DOCS_BRIDGE_PORT` 23030, never bound because no docs scene starts the bridge); stand-ins started/stopped per check (WS client answers PING; port holder); clipboard saved/restored around 7.6 with focus emulation; 6.2 asserts only that the picker opens (read-only Docker list); the run-log reporter fingerprints the owner's real `obsidian.json` and real Hashi `data.json` in `onInit` and compares in `onTestRunEnd` (`isolationGate.ts`), failing the run via `process.exitCode` (a globalSetup teardown cannot fail a vitest 4 run); the self-test additionally scans the repo tree for files written since its launch (excluding output, `.obsidian-cache`, `test/Hashi/.obsidian`).
   - Rationale: F7, F1 AC1, CON-6.
   - User confirmed: 2026-12-09
 
@@ -750,7 +753,7 @@ n/a.
 ### Technical Debt
 - ~3k LOC harness duplicated across MiYo plugins (shared package deferred).
 - 友 status-bar strip partly staged (ADR-9).
-- File size (Constitution L2 ~300–500 LOC): `page.ts` ~700 and `driver.ts` ~577 lines. Follow-up: split `page.ts` into settings/search/list/modal snippet modules and move `driver.ts` search/list/clipboard/disk-read methods into `searchActions`/`listActions`/own modules. `driver.ts` imports `searchSettler` from `checks.ts` (pure, type-only reverse imports, no cycle) — move it next to the driver in that split.
+- File size (Constitution L2 ~300–500 LOC): `page.ts` ~700, `driver.ts` ~577 and `pageActions.ts` 589 lines. Follow-up: split `page.ts` into settings/search/list/modal snippet modules and move `driver.ts` search/list/clipboard/disk-read methods into `searchActions`/`listActions`/own modules. `driver.ts` imports `searchSettler` from `checks.ts` (pure, type-only reverse imports, no cycle) — move it next to the driver in that split.
 - `coverage.ts` tells a regex literal from division by a preceding-token heuristic, not a full JS lexer; a misread fails closed (the dropped check's row shows as uncovered).
 
 ### Implementation Gotchas
@@ -764,6 +767,7 @@ n/a.
 - Unit tests must not import `harness.ts` (module scope reads env/FS) — nor `docShots.ts`/`openSession.ts`, which import it; their pure parts live in `docShotsPlan.ts`/`openArgs.ts`/`launchArgs.ts`.
 - `WsServer` uses `window.setTimeout/setInterval` — node-env unit tests need a `window`→`globalThis` shim; use its `pingIntervalMs` option instead of fake timers. `IdeBridge.ts` imports `obsidian` (via the editor adapter) — stand-in tests use `WsServer` directly.
 - The DOM `WebSocket` type cannot send headers — the bridge stand-in uses a raw `node:net` upgrade with `frame`/`handshake` (as `test/integration/ide-bridge.e2e.test.ts`); only the CDP client uses the global `WebSocket`.
+- Temp vaults get `.obsidian/app.json` `{"nativeMenus": false}` (merged with any seed, seed keys win): on macOS a null `nativeMenus` means native Electron menus, which never reach the DOM, so menu checks and the file-menu docs shot cannot see them.
 - `settingsPersistence` migrates `settings_version` 2 → 3 on load — carry-over checks assert values, not the on-disk version.
 - Hashi dials Docker via Node `http` on a socket path (invisible to CDP) — "no Docker contact" is asserted via its precondition (`chosenInstanceName` null, connection state idle).
 - `npm run lint` covers `src/` only — `tsc` (`npm run build`) is the static gate for harness code.
