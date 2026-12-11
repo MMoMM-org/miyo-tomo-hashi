@@ -367,8 +367,12 @@ export function seededTags(files: Readonly<Record<string, unknown>>): string[] {
 	return [...tags].sort();
 }
 
-/** The Suggestions editor's view type (src/ui/suggestions-view/index.ts) and Hashi's "Open Tomo editor" command (checks.test.ts guards both). */
+/**
+ * The Suggestions editor's view type (src/ui/suggestions-view/index.ts), Hashi's "Open Tomo editor"
+ * command and the sub-tab that renders suggestion cards (SuggestionsTab.ts label; checks.test.ts guards all three).
+ */
 export const SUGGESTIONS_EDITOR = {
 	viewType: "miyo-suggestions-editor",
 	command: "miyo-tomo-hashi:open-suggestions-editor",
+	subtab: "Suggestions",
 } as const;

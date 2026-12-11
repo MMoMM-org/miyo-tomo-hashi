@@ -33,6 +33,7 @@ import {
 	selectorPointSnippet,
 	setPluginSettingSnippet,
 	suggestionCardButtonPointSnippet,
+	suggestionsSubtabPointSnippet,
 	TARGET_MARK,
 	writeClipboardSnippet,
 	type ActionPoint,
@@ -340,6 +341,18 @@ describe("Suggestions editor card buttons (007 9.20)", () => {
 		expect(run(suggestionCardButtonPointSnippet("S99", "Location"))).toBeNull();
 		expect(run(suggestionCardButtonPointSnippet("S07", "Missing"))).toBeNull();
 	});
+
+	/** SuggestionsEditorView.renderSubtabs: one button per tab, "<label> · <count>", the shown one `is-active`. */
+	const subtabs = (active: string) =>
+		`<div class="hashi-se-subtabs">${["Daily · 2", "Suggestions · 7", "Proposed MOCs · 0"].map((t) => `<button class="hashi-se-subtab${t.startsWith(active) ? " is-active" : ""}" type="button">${t}</button>`).join("")}</div>`;
+
+	it("locates an editor sub-tab by its label, says whether it is shown, null when absent (007 9.20)", () => {
+		document.body.innerHTML = subtabs("Daily");
+		expect(run<ActionPoint>(suggestionsSubtabPointSnippet("Suggestions"))).toMatchObject({ via: "subtab", mainDocument: true });
+		expect(run<ActionPoint>(suggestionsSubtabPointSnippet("Daily"))).toMatchObject({ via: "subtab:active" });
+		expect(run(suggestionsSubtabPointSnippet("Sugg"))).toBeNull();
+		expect(run(suggestionsSubtabPointSnippet("Tag-Handler"))).toBeNull();
+	});
 });
 
 describe("plugin settings and workspace setup snippets", () => {
@@ -410,6 +423,7 @@ describe("hostile arguments are data, never code", () => {
 			pickerItemPointSnippet(HOSTILE),
 			navItemPointSnippet(HOSTILE),
 			navItemProbeSnippet(HOSTILE),
+			suggestionsSubtabPointSnippet(HOSTILE),
 			groupPointSnippet(HOSTILE),
 			searchHitPointSnippet(HOSTILE),
 			rowInViewSnippet(HOSTILE),

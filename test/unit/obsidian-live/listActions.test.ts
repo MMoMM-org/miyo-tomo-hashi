@@ -298,19 +298,34 @@ describe("dragInPlace (007 9.11: a lone entry cannot move)", () => {
 });
 
 describe("Suggestions editor (007 9.20)", () => {
-	it("opens the doc's .md, runs Open Tomo editor, waits for the card and closes the editor after the check", async () => {
+	it("opens the doc's .md, runs Open Tomo editor, shows the Suggestions sub-tab, waits for the card and closes the editor after the check", async () => {
 		const hashi = hashiWith();
 		let cardReads = 0;
+		let subtabReads = 0;
 		hashi.answers.push(["getAbstractFileByPath", () => true]);
+		// The editor opens on its first sub-tab (Daily); the card renders once "Suggestions" is clicked (host run 1: never shown).
+		hashi.answers.push(["hashi-se-subtab", (expr) => (expr.includes(JSON.stringify(SUGGESTIONS_EDITOR.subtab)) ? (++subtabReads < 2 ? null : point(80, true, "subtab")) : null)]);
 		hashi.answers.push(["hashi-se-card", () => (++cardReads < 2 ? null : point(200, true, "field:Location"))]);
 		hashi.answers.push(["getLeavesOfType", (expr) => (hashi.log.push(expr.includes(SUGGESTIONS_EDITOR.viewType) ? "detach editor" : "detach other"), 1)]);
-		const { d } = fakeDriver(hashi);
+		const { d, main } = fakeDriver(hashi);
 		const f = finished();
 		await openSuggestionsEditor(session(d), "Inbox/run_suggestions.md", "S07", f.onFinished);
 		expect(hashi.log).toEqual([`command ${SUGGESTIONS_EDITOR.command}`]);
+		expect(subtabReads).toBe(2);
+		expect(main.commands("Input.dispatchMouseEvent"), "one click on the sub-tab").toHaveLength(3);
 		expect(cardReads).toBe(2);
 		await f.run();
 		expect(hashi.log).toEqual([`command ${SUGGESTIONS_EDITOR.command}`, "detach editor"]);
+	});
+
+	it("does not click the Suggestions sub-tab when it is already shown", async () => {
+		const hashi = hashiWith();
+		hashi.answers.push(["getAbstractFileByPath", () => true]);
+		hashi.answers.push(["hashi-se-subtab", () => point(80, true, "subtab:active")]);
+		hashi.answers.push(["hashi-se-card", () => point(200, true, "field:Location")]);
+		const { d, main } = fakeDriver(hashi);
+		await openSuggestionsEditor(session(d), "Inbox/run_suggestions.md", "S07", finished().onFinished);
+		expect(main.commands("Input.dispatchMouseEvent")).toEqual([]);
 	});
 
 	it("throws when the doc is not in the vault", async () => {

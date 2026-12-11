@@ -402,6 +402,7 @@ describe("settings lists (007 9.1–9.18, 9.20)", () => {
 		const [plugin, id] = SUGGESTIONS_EDITOR.command.split(":");
 		expect(plugin).toBe("miyo-tomo-hashi");
 		expect(src("commands/registerCommands.ts")).toContain(`OPEN_SUGGESTIONS_EDITOR_ID = ${JSON.stringify(id)}`);
+		expect(src("ui/suggestions-view/tabs/SuggestionsTab.ts")).toContain(`readonly label = ${JSON.stringify(SUGGESTIONS_EDITOR.subtab)}`);
 	});
 
 	it("PICKER_PLACEHOLDERS match the Location and Tag pickers", () => {

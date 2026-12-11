@@ -395,6 +395,17 @@ export function suggestionCardButtonPointSnippet(suggestionId: string, label: st
 	return __point(__button(card, ${lit(label)}), "button");`);
 }
 
+/**
+ * The Suggestions editor's sub-tab `label` ("Suggestions" of "Suggestions · 7"; SuggestionsEditorView
+ * renderSubtabs), via "subtab:active" when it is the one shown, else "subtab"; null when absent. The
+ * editor opens on its first sub-tab (Daily), so a card of another sub-tab is not rendered until it is
+ * clicked (007 9.20, first host run).
+ */
+export function suggestionsSubtabPointSnippet(label: string): string {
+	return action(`const tab = __all(".hashi-se-subtab").find((b) => { const t = __text(b); return t === ${lit(label)} || t.indexOf(${lit(label + " · ")}) === 0; });
+	return tab ? __point(tab, tab.classList.contains("is-active") ? "subtab:active" : "subtab") : null;`);
+}
+
 // ── Check setup: Hashi settings and workspace leaves ──────────────────
 
 /**

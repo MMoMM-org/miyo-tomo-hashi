@@ -25,6 +25,7 @@ import {
 	openFileSnippet,
 	setPluginSettingSnippet,
 	suggestionCardButtonPointSnippet,
+	suggestionsSubtabPointSnippet,
 	type ActionPoint,
 } from "./pageActions";
 import { sleep } from "./wait";
@@ -183,15 +184,23 @@ export async function clickCardButton(d: Pick<ListDriver, "main" | "lookup" | "e
 
 /**
  * Opens the Suggestions editor as a user does (007 9.20): the doc's `.md` made
- * the active file, then Hashi's "Open Tomo editor" command; waits until card
- * `suggestionId` shows its Location button. The editor leaf is closed once the
- * check finished (registered first). `onFinished` is injectable for unit tests.
+ * the active file, then Hashi's "Open Tomo editor" command, then a click on its
+ * "Suggestions" sub-tab (the editor opens on Daily; cards of other sub-tabs are
+ * not rendered — first host run); waits until card `suggestionId` shows its
+ * Location button. The editor leaf is closed once the check finished
+ * (registered first). `onFinished` is injectable for unit tests.
  */
 export async function openSuggestionsEditor(s: ListSession, mdPath: string, suggestionId: string, onFinished: OnTestFinished = VITEST_ON_TEST_FINISHED): Promise<void> {
 	undoAfter(s, "closing the Suggestions editor", async () => void (await s.driver.eval<number>(detachLeavesSnippet(SUGGESTIONS_EDITOR.viewType))), onFinished);
 	const d = s.driver;
 	if (!(await d.eval<boolean>(openFileSnippet(mdPath)))) throw new Error(`Cannot open ${mdPath}: not in the vault`);
 	await d.command(SUGGESTIONS_EDITOR.command);
+	const subtab = await d.until(
+		() => d.eval<ActionPoint | null>(suggestionsSubtabPointSnippet(SUGGESTIONS_EDITOR.subtab)),
+		(p) => p !== null,
+		`the Suggestions editor's "${SUGGESTIONS_EDITOR.subtab}" sub-tab`,
+	);
+	if (subtab !== null && subtab.via !== "subtab:active") await clickAt(await clientOf(d.main, d.lookup, subtab.mainDocument), subtab);
 	await d.until(
 		() => d.eval<ActionPoint | null>(suggestionCardButtonPointSnippet(suggestionId, "Location")),
 		(p) => p !== null,
