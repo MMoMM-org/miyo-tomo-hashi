@@ -17,7 +17,6 @@
 import type { Menu, Plugin, TAbstractFile } from "obsidian";
 
 import type { InstructionExecutor } from "../executor/InstructionExecutor";
-import type { VaultFS } from "../vault/VaultFS";
 import type { PluginSettings } from "../types/index";
 
 export interface FileMenuDeps {
@@ -88,11 +87,12 @@ export function registerFileMenu(plugin: Plugin, deps: FileMenuDeps): void {
 //
 // Decisions:
 //
-// 1. The file-menu handler is async-aware: deciding whether the file is a
-//    peer requires `vault.exists` on the sibling `.json`. We register the
-//    entry inside an `addItem` callback only after the existence check
-//    resolves; menus in Obsidian render synchronously, so we run the check
-//    BEFORE addItem. Tests await one or two microtasks before asserting.
+// 1. The decision is SYNCHRONOUS. Obsidian fires `file-menu` and shows the
+//    menu right after the handlers return; from then on `Menu.addItem`
+//    ignores new items (1.15.0: `addItem(e){if(this._loaded)return this; …}`).
+//    An `await` before `addItem` therefore drops the entry silently (#195).
+//    The sibling check uses the vault index via `fileExists`, which answers
+//    without I/O.
 //
 // 2. Click handler uses the SAME `resolveActiveInvocation` rules — by the
 //    time the user clicks the menu item, the file path is known and we
@@ -107,8 +107,12 @@ const EXECUTE_INSTRUCTIONS_MENU_ICON = "play-circle";
 export interface ExecutorFileMenuDeps {
 	/** Narrow surface of `InstructionExecutor` — only `execute()` is needed. */
 	readonly executor: Pick<InstructionExecutor, "execute">;
-	/** Vault adapter for sibling-file existence check. */
-	readonly vault: Pick<VaultFS, "exists">;
+	/**
+	 * Synchronous sibling check against the vault index (e.g.
+	 * `app.vault.getAbstractFileByPath(path) instanceof TFile`). Must not
+	 * await: the menu is shown as soon as the `file-menu` handlers return.
+	 */
+	readonly fileExists: (path: string) => boolean;
 	/** Plugin settings — carried for parity with the palette command. */
 	readonly settings: PluginSettings;
 }
@@ -121,18 +125,18 @@ export function registerExecutorFileMenu(
 		plugin.app.workspace.on(
 			"file-menu",
 			(menu: Menu, file: TAbstractFile) => {
-				void maybeAddExecutorEntry(menu, file, deps);
+				maybeAddExecutorEntry(menu, file, deps);
 			},
 		),
 	);
 }
 
-async function maybeAddExecutorEntry(
+function maybeAddExecutorEntry(
 	menu: Menu,
 	file: TAbstractFile,
 	deps: ExecutorFileMenuDeps,
-): Promise<void> {
-	const sourcePath = await peerSourcePath(deps.vault, file.path);
+): void {
+	const sourcePath = peerSourcePath(deps.fileExists, file.path);
 	if (sourcePath === null) return;
 
 	menu.addItem((item) => {
@@ -157,12 +161,12 @@ async function maybeAddExecutorEntry(
  *   - `.md` files surface the entry iff sibling `<stem>.json` exists.
  *   - All other extensions return null.
  */
-async function peerSourcePath(
-	vault: Pick<VaultFS, "exists">,
+function peerSourcePath(
+	fileExists: (path: string) => boolean,
 	path: string,
-): Promise<string | null> {
+): string | null {
 	if (path.endsWith(".json")) return null;
 	if (!path.endsWith(".md")) return null;
 	const sibling = path.slice(0, -3) + ".json";
-	return (await vault.exists(sibling)) ? sibling : null;
+	return fileExists(sibling) ? sibling : null;
 }
