@@ -1,3 +1,9 @@
+## [0.34.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.0...0.34.1) (2026-12-12)
+
+### Bug Fixes
+
+* **file-menu:** add "Execute instructions…" before the menu is shown ([#198](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/198)) ([30457a9](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/30457a9d7936e525e8ba6386bb5dde0e0260cba0))
+
 ## [0.34.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.33.4...0.34.0) (2026-12-12)
 
 ### Features
