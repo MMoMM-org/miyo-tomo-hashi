@@ -242,7 +242,7 @@ describe("registerFileMenu", () => {
 //
 // Pre-fix: this entry was the only untested vault-mutation trigger in the
 // codebase. Existing main.test.ts only asserted that registerEvent was
-// called twice — never exercised the async sibling-lookup gating, the
+// called twice — never exercised the sibling-lookup gating, the
 // menu-item shape, or the executor.execute dispatch.
 //
 // Covers PRD F1 ACs:
@@ -280,36 +280,38 @@ async function driveExecutorMenu(
 	const handler = recoverExecutorHandler(plugin);
 	const menu = new Menu() as MenuWithItems;
 	handler(menu, file, source);
-	// The executor handler does an async vault.exists check before
-	// addItem — flush the microtask queue so the addItem call (if any)
-	// has completed by the time the test asserts.
+	// Obsidian shows the menu as soon as the file-menu handlers return and
+	// then ignores addItem (#195). Whatever is not added synchronously never
+	// appears — so an item arriving after a microtask flush is a failure.
+	const shownWith = menu.items.length;
 	await Promise.resolve();
 	await Promise.resolve();
+	expect(menu.items.length, "items added after the menu was shown").toBe(shownWith);
 	return menu;
 }
 
-interface FakeExistsVault {
-	exists: ReturnType<typeof vi.fn<(path: string) => Promise<boolean>>>;
+interface FakeIndex {
+	fileExists: ReturnType<typeof vi.fn<(path: string) => boolean>>;
 }
 
-function makeVault(present: ReadonlySet<string> = new Set()): FakeExistsVault {
+function makeIndex(present: ReadonlySet<string> = new Set()): FakeIndex {
 	return {
-		exists: vi.fn(async (path: string) => present.has(path)),
+		fileExists: vi.fn((path: string) => present.has(path)),
 	};
 }
 
 function makeExecutorDeps(
 	executeImpl: (inv: Invocation) => Promise<unknown> = async () => undefined,
 	vaultPresent: ReadonlySet<string> = new Set(),
-): { deps: ExecutorFileMenuDeps; execute: ReturnType<typeof vi.fn>; vault: FakeExistsVault } {
+): { deps: ExecutorFileMenuDeps; execute: ReturnType<typeof vi.fn>; index: FakeIndex } {
 	const execute = vi.fn(executeImpl);
-	const vault = makeVault(vaultPresent);
+	const index = makeIndex(vaultPresent);
 	return {
 		execute,
-		vault,
+		index,
 		deps: {
 			executor: { execute } as ExecutorFileMenuDeps["executor"],
-			vault: vault as ExecutorFileMenuDeps["vault"],
+			fileExists: index.fileExists,
 			settings: DEFAULT_SETTINGS,
 		},
 	};

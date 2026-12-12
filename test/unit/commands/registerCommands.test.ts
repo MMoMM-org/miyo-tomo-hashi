@@ -618,7 +618,7 @@ describe("registerExecutorFileMenu (002)", () => {
 	let pluginMock: PluginMock;
 	let plugin: Plugin;
 	let executor: ExecutorOnly;
-	let vault: ExistsVault;
+	let fileExists: ReturnType<typeof vi.fn<(path: string) => boolean>>;
 	let settings: PluginSettings;
 	let deps: ExecutorFileMenuDeps;
 
@@ -627,11 +627,11 @@ describe("registerExecutorFileMenu (002)", () => {
 		pluginMock = new PluginMock();
 		plugin = asPlugin(pluginMock);
 		executor = { execute: vi.fn(async () => ({})) };
-		vault = { exists: vi.fn(async () => false) };
+		fileExists = vi.fn(() => false);
 		settings = { ...DEFAULT_SETTINGS, tomoInboxFolder: "inbox" };
 		deps = {
 			executor: executor as unknown as ExecutorFileMenuDeps["executor"],
-			vault: vault as unknown as ExecutorFileMenuDeps["vault"],
+			fileExists: (path) => fileExists(path),
 			settings,
 		};
 	});
@@ -645,18 +645,14 @@ describe("registerExecutorFileMenu (002)", () => {
 	});
 
 	it("injects 'Execute instructions…' on .md peer files (sibling .json exists)", async () => {
-		vault.exists = vi.fn(async (path: string) =>
-			path === "inbox/foo_instructions.json",
-		);
+		fileExists.mockImplementation((path: string) => path === "inbox/foo_instructions.json");
 
 		registerExecutorFileMenu(plugin, deps);
 		const handler = recoverExecutorFileMenuHandler(pluginMock);
 		const menu = new Menu() as MenuWithItems;
 		handler(menu, fakeAbstract("inbox/foo_instructions.md"), "src");
-		// addItem may register its callback async if the handler awaits a
-		// vault.exists check — wait microtasks before asserting.
-		await Promise.resolve();
-		await Promise.resolve();
+		// No microtask flush: Obsidian shows the menu as soon as the handler
+		// returns and ignores later addItem calls (#195).
 
 		expect(menu.items.length).toBeGreaterThanOrEqual(1);
 		const titles = menu.items.map(
@@ -666,7 +662,7 @@ describe("registerExecutorFileMenu (002)", () => {
 	});
 
 	it("does NOT inject the entry on .md files whose sibling .json does NOT exist", async () => {
-		vault.exists = vi.fn(async () => false);
+		fileExists.mockReturnValue(false);
 
 		registerExecutorFileMenu(plugin, deps);
 		const handler = recoverExecutorFileMenuHandler(pluginMock);
@@ -685,7 +681,7 @@ describe("registerExecutorFileMenu (002)", () => {
 		// Even when the .json exists, right-clicking the JSON itself must NOT
 		// surface the executor entry — the user does not normally interact
 		// with the JSON directly.
-		vault.exists = vi.fn(async () => true);
+		fileExists.mockReturnValue(true);
 
 		registerExecutorFileMenu(plugin, deps);
 		const handler = recoverExecutorFileMenuHandler(pluginMock);
@@ -701,9 +697,7 @@ describe("registerExecutorFileMenu (002)", () => {
 	});
 
 	it("clicking the entry dispatches single-file invocation to executor.execute", async () => {
-		vault.exists = vi.fn(async (path: string) =>
-			path === "inbox/foo_instructions.json",
-		);
+		fileExists.mockImplementation((path: string) => path === "inbox/foo_instructions.json");
 
 		registerExecutorFileMenu(plugin, deps);
 		const handler = recoverExecutorFileMenuHandler(pluginMock);
