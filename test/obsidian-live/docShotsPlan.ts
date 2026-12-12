@@ -17,6 +17,7 @@ import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { PluginSettings } from "../../src/types/index";
 import { runScenario, type CleanupStack } from "./cleanups";
+import { lit } from "./page";
 import { decodePng } from "./png";
 import { verifiedShot } from "./theme";
 import type { Rect } from "./types";
@@ -385,7 +386,7 @@ export function freezeClockSnippet(iso: string): string {
 	if (!Number.isFinite(ms)) throw new Error(`frozen clock must be an ISO instant, got ${JSON.stringify(iso)}`);
 	return `(() => {
 		const g = globalThis;
-		if (g[${JSON.stringify(CLOCK_GLOBAL)}]) g[${JSON.stringify(CLOCK_GLOBAL)}].restore();
+		if (g[${lit(CLOCK_GLOBAL)}]) g[${lit(CLOCK_GLOBAL)}].restore();
 		const RealDate = g.Date;
 		const perf = g.performance;
 		const ownNow = Object.prototype.hasOwnProperty.call(perf, "now");
@@ -402,11 +403,11 @@ export function freezeClockSnippet(iso: string): string {
 		FrozenDate.UTC = RealDate.UTC;
 		g.Date = FrozenDate;
 		perf.now = () => perfAt;
-		g[${JSON.stringify(CLOCK_GLOBAL)}] = {
+		g[${lit(CLOCK_GLOBAL)}] = {
 			restore: () => {
 				g.Date = RealDate;
 				if (ownNow) perf.now = realNow; else delete perf.now;
-				delete g[${JSON.stringify(CLOCK_GLOBAL)}];
+				delete g[${lit(CLOCK_GLOBAL)}];
 			},
 		};
 		return true;
@@ -416,7 +417,7 @@ export function freezeClockSnippet(iso: string): string {
 /** Puts the real clock back; false when none was frozen. */
 export function restoreClockSnippet(): string {
 	return `(() => {
-		const state = globalThis[${JSON.stringify(CLOCK_GLOBAL)}];
+		const state = globalThis[${lit(CLOCK_GLOBAL)}];
 		if (!state) return false;
 		state.restore();
 		return true;

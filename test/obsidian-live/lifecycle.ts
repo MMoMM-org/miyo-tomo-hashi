@@ -10,6 +10,7 @@
  * gate reads the running version, what "plugin ready" means and what a readiness
  * timeout reports — live here, unit-tested with a fake child process.
  */
+import { lit } from "./page";
 import { PLUGIN_ID } from "./vault";
 import { versionProblem } from "./version";
 
@@ -136,12 +137,12 @@ export function gateVersion(facts: GateFacts): string {
 export const LAYOUT_READY = `typeof app !== "undefined" && app.workspace?.layoutReady === true`;
 export const PLUGINS_ON = `(${LAYOUT_READY}) && app.plugins.isEnabled() === true`;
 /** Hashi's plugin instance exists and finished `onload` (Component `_loaded`). */
-export const PLUGIN_READY = `(${PLUGINS_ON}) && app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}] !== undefined && app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]._loaded !== false`;
+export const PLUGIN_READY = `(${PLUGINS_ON}) && app.plugins.plugins[${lit(PLUGIN_ID)}] !== undefined && app.plugins.plugins[${lit(PLUGIN_ID)}]._loaded !== false`;
 
 /** Restricted mode off for this vault (per-profile flag), then a reload — no trust prompt (manabi). */
 export const ENABLE_BY_FLAG = `localStorage.setItem("enable-plugin-" + app.appId, "true"); setTimeout(() => location.reload(), 50); true`;
 /** Fallback when the flag name differs in this version: the plugin API. */
-export const ENABLE_BY_API = `app.plugins.setEnable(true).then(() => app.plugins.enablePlugin(${JSON.stringify(PLUGIN_ID)})).then(() => true)`;
+export const ENABLE_BY_API = `app.plugins.setEnable(true).then(() => app.plugins.enablePlugin(${lit(PLUGIN_ID)})).then(() => true)`;
 
 /** What a readiness timeout reports: where the launch got stuck. */
 export const READINESS_STATE = `(() => {
@@ -152,7 +153,7 @@ export const READINESS_STATE = `(() => {
 		hasApp: a !== null,
 		layoutReady: a && a.workspace ? a.workspace.layoutReady === true : false,
 		pluginsEnabled: p && typeof p.isEnabled === "function" ? p.isEnabled() : null,
-		manifest: p && p.manifests ? Object.prototype.hasOwnProperty.call(p.manifests, ${JSON.stringify(PLUGIN_ID)}) : null,
+		manifest: p && p.manifests ? Object.prototype.hasOwnProperty.call(p.manifests, ${lit(PLUGIN_ID)}) : null,
 		enabled: p && p.enabledPlugins ? Array.from(p.enabledPlugins) : null,
 		loaded: p && p.plugins ? Object.keys(p.plugins) : null,
 		vault: a && a.vault && a.vault.adapter ? a.vault.adapter.basePath : null,
