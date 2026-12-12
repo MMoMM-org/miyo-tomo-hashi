@@ -195,7 +195,7 @@ version: "1.0"
   - `HeaderSection` output and `HeaderSection.test.ts`.
   - The status-bar popover's "Go to settings" (`openTabById(manifest.id)`).
 - **Can Modify:** `SettingsTab.ts` (rewritten), the tab's tests, the `PluginSettingTab` mock, header CSS, `eslint.config.mts` override, `manifest.json` minAppVersion, `package.json` `obsidian` range, `docs/configuration.md`, `docs/suggestions-editor.md`, README/installation minimum version.
-- **Must Not Touch:** IDE bridge token storage (`ideBridgeAuthToken` stays in data.json), `IdeBridge` server code, connection layer, executor, suggestions-editor pickers' behaviour, settings keys without a control (`chosenInstanceName`, `zoomLevel`, `permanentDeleteWarningShown`).
+- **Must Not Touch:** IDE bridge token storage (`ideBridgeAuthToken` stays in data.json), `IdeBridge` server code (exception: the T4.2 close-out error-handling fix, see Error Handling and the Decisions Log 2026-12-11), connection layer, executor, suggestions-editor pickers' behaviour, settings keys without a control (`chosenInstanceName`, `zoomLevel`, `permanentDeleteWarningShown`).
 
 ### External Interfaces
 
@@ -306,6 +306,7 @@ Responsibility matrix (PRD feature → owning component): F1 header → `rows.ts
 ├── styles.css                             # MODIFY: header styles scoped to the header render row; remove hashi-settings-connection padding rule
 ├── src/
 │   ├── main.ts                            # MODIFY: registerHashiIcon() before addSettingTab
+│   ├── ide-bridge/IdeBridge.ts            # MODIFY (T4.2 close-out): log a failed listen once per start; stop() from error → stopped
 │   └── settings/
 │       ├── SettingsTab.ts                 # REWRITE: thin declarative adapter (~120 LOC)
 │       ├── definitions.ts                 # NEW: buildSettingDefinitions (pure layout)
@@ -320,6 +321,8 @@ Responsibility matrix (PRD feature → owning component): F1 header → `rows.ts
 ├── test/
 │   ├── __mocks__/obsidian.ts              # MODIFY: declarative PluginSettingTab surface, addIcon spy
 │   └── unit/
+│       ├── mocks/obsidian-settings-tab.mock.test.ts  # NEW (T2.2): guard on the declarative mock surface (ADR-9)
+│       ├── ide-bridge/IdeBridge.test.ts           # MODIFY (T4.2 close-out): failed-start logging and stop() regression tests
 │       ├── settings/settingValues.test.ts         # NEW
 │       ├── settings/definitions.test.ts           # NEW (layout, aliases, search flags, defaults)
 │       ├── settings/rows.test.ts                  # NEW (render rows incl. cleanup)
