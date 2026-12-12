@@ -1,3 +1,9 @@
+## [0.34.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.33.4...0.34.0) (2026-12-12)
+
+### Features
+
+* **settings:** declarative settings tab (spec 007, Kokoro ADR-032) ([#197](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/197)) ([1a0e03b](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/1a0e03bb0b16ff167d144005d4637f16429143e5)), closes [#196](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/196)
+
 ## [0.33.4](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.33.3...0.33.4) (2026-12-09)
 
 ### Bug Fixes
