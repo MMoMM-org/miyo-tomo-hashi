@@ -81,7 +81,7 @@
 import { createRequire } from "node:module";
 
 import { EditorView } from "@codemirror/view";
-import { Notice, Plugin, type WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, TFile, type WorkspaceLeaf } from "obsidian";
 
 import {
 	listGardenAuditDocs,
@@ -616,7 +616,15 @@ export default class TomoHashiPlugin extends Plugin {
 			},
 		} as const;
 		registerExecutorCommands(this, executorCmdDeps);
-		registerExecutorFileMenu(this, executorCmdDeps);
+		registerExecutorFileMenu(this, {
+			executor: this.executor,
+			get settings(): PluginSettings {
+				return getSettings();
+			},
+			// Synchronous vault-index lookup: the menu is shown as soon as the
+			// file-menu handlers return, so the decision cannot await (#195).
+			fileExists: (path: string): boolean => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
+		});
 
 		// =========================================================================
 		// 004 wiring (T4.1) — Suggestions Editor
