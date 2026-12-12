@@ -5,10 +5,10 @@
 | Field | Value |
 |-------|-------|
 | **Created** | 2026-12-09 |
-| **Current Phase** | PLAN |
+| **Current Phase** | Implemented |
 | **Decomposition tier** | Incremental |
 | **Model tier** | hard |
-| **Last Updated** | 2026-12-09 |
+| **Last Updated** | 2026-12-12 |
 
 ## Documents
 
@@ -59,6 +59,9 @@
 | 2026-12-11 | T4.2 check: `validatePort` range message kept | Not dead code: `validatePort` is also the write-path guard in `applySettingValue` (`SettingsTab.setControlValue`), which must reject an out-of-range port whatever the UI shows, and its Kado branch (23026, row 5.6) is Hashi-only. The range message stays as the inline fallback for input Obsidian's min/max check may not cover — the candidate is `12.5` (the number control declares `step: 1`; whether Obsidian enforces step is not documented). The 008 run logs the message shown per input (row 5.5/5.7 `console.log`); if 12.5 shows Obsidian's message, the range text is display-unreachable but stays as the guard |
 | 2026-12-11 | Row 5.7 wording from the host log | The 008 host run logged the inline message per input: `80` and `12.5` show Obsidian's built-in "Value must be at least 1024", `abc` shows Hashi's "Port must be a whole number from 1024 to 65535." — so Hashi's range message is reachable (confirms the `validatePort` check). Checklist row 5.7 now names both messages |
 | 2026-12-11 | T4.2 check: no out-of-tab write to a tab-rendered setting | Writes outside the tab touch only keys the tab does not render as controls (`chosenInstanceName` — TomoConnection.ts:228, `zoomLevel` — main.ts onZoomChange, `permanentDeleteWarningShown` — main.ts:494) or values read at render time / live (`ideBridgeAuthToken` minted by `IdeBridge.ensurePersistedToken` → the token row reads `getToken()` at render; the Toggle IDE bridge command changes running state only — Status is live via `ideBridgeStore`, the Port lock is a function Obsidian evaluates per render). Hashi does not implement `onExternalSettingsChange` (no hits in src/), so a Sync/data.json change is not loaded into `plugin.settings` at all and the tab matches the plugin's in-memory state. No `update()` call added; reloading external changes would be a separate feature |
+| 2026-12-12 | T4.2 release validation done | Host run on Obsidian 1.15.0 (`npm run test:obsidian`): 89 automatable rows pass (7.1/7.2 after freeing port 23027, held by a Kado instance); 10.2 N/A. Rows 6.3–6.5 recorded N/A as an accepted gap (owner): they need a real Tomo container and spec 007 did not change the connection layer. Checklist `status: done`. |
+| 2026-12-12 | T4.3 drift check | `/validate` drift for 007: no FAIL; SDD Must-Not-Touch and Directory Map aligned with the IdeBridge close-out fix (adc87b5); manual QA closed by T4.2. |
+| 2026-12-12 | Implementation complete | Branch `feat/declarative-settings` (phases 1–4, spec 008 harness merged in via #196, 4 close-out fixes with regression tests); PR to main pending; Kokoro ADR-032 handoff with the release version after merge. |
 
 ## Context
 

@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Documentation and release validation"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 4
 ---
@@ -43,7 +43,7 @@ Brings the user docs in line with the new tab and proves the release in real Obs
   4. Validate: links resolve; sentence case in headings
   5. Success: docs match the tab `[ref: PRD/F9 AC1, AC2]`
 
-- [ ] **T4.2 Release validation (automated + QA vault)** `[activity: validate]`
+- [x] **T4.2 Release validation (automated + QA vault)** `[activity: validate]`
 
   > 2026-12-09 owner decision: the manual walk is replaced by the spec 008 Obsidian live harness (temporary instance, seeded vault, automated checks + screenshots, macOS host). `manual-qa-checklist.md` is the row inventory 008 must cover; rows the harness cannot automate stay manual.
 
@@ -65,6 +65,6 @@ Brings the user docs in line with the new tab and proves the release in real Obs
   4. Implement: fix any failures (each with a regression test); update spec README, close the Kokoro ADR-032 handoff with the release version after merge
   5. Success: all PRD KPIs met `[ref: PRD/Success Metrics]`
 
-- [ ] **T4.3 Phase validation** `[activity: validate]`
+- [x] **T4.3 Phase validation** `[activity: validate]`
 
   - Manual-QA checklist walked and set `status: done` by the owner; spec drift check (`/validate` for spec 007) shows no PRD ↔ SDD ↔ code gaps; PR opened referencing spec 007 and Kokoro ADR-032.

@@ -1,6 +1,6 @@
 ---
 title: "Spec 007 manual QA checklist: declarative settings tab"
-status: pending
+status: done
 version: "1.0"
 generated: 2026-12-09
 target_vault: test/Hashi
@@ -88,9 +88,9 @@ Refs: F = PRD feature, AC = acceptance criterion; ADR-3 and Error Handling are i
 |---|------|----------|-----|--------------|--------|
 | 6.1 | With no Tomo container attached, look at the Connection row. | Description "Disconnected"; button reads "Connect". | F5 AC1 | `settings-connection.test.ts` › `[007 6.1] with no Tomo container attached the Connection row reads "Disconnected" and its button "Connect"` | PASS (live run 2026-12-12) |
 | 6.2 | Press Connect. | The Tomo instance picker opens. | F5 AC2 | `settings-connection.test.ts` › `[007 6.2] pressing Connect opens the Tomo instance picker (closed with Escape, nothing picked)` | PASS (live run 2026-12-12) |
-| 6.3 | Pick an instance. | With the tab still open the row shows "Attaching to <name>…" then "Connected to <name>"; button becomes "Disconnect" with no reopen. | F5 AC1 | manual | |
-| 6.4 | Press Disconnect. | Session disconnects; row returns to "Disconnected" and button to "Connect". | F5 AC2 | manual | |
-| 6.5 | Stop the container while connected (tab open). | Row updates live to "Reconnecting to <name> (attempt N)…" or "Connection error" without reopening. | F5 AC1 | manual | |
+| 6.3 | Pick an instance. | With the tab still open the row shows "Attaching to <name>…" then "Connected to <name>"; button becomes "Disconnect" with no reopen. | F5 AC1 | manual | N/A (accepted gap, owner 2026-12-12: needs a real Tomo container; connection layer unchanged by spec 007) |
+| 6.4 | Press Disconnect. | Session disconnects; row returns to "Disconnected" and button to "Connect". | F5 AC2 | manual | N/A (accepted gap, owner 2026-12-12: needs a real Tomo container; connection layer unchanged by spec 007) |
+| 6.5 | Stop the container while connected (tab open). | Row updates live to "Reconnecting to <name> (attempt N)…" or "Connection error" without reopening. | F5 AC1 | manual | N/A (accepted gap, owner 2026-12-12: needs a real Tomo container; connection layer unchanged by spec 007) |
 
 ## 7. Tomo context: IDE bridge (F5)
 
