@@ -14,11 +14,11 @@ npm install
 ## Build
 
 ```bash
-npm run build        # tsc check + esbuild production bundle (main.js + styles.css at repo root)
+npm run build        # tsc check + esbuild production bundle (main.js + styles.css + manifest.json in build/)
 npm run dev          # esbuild watch mode for development
 ```
 
-Obsidian expects `main.js` at the plugin root — NOT `dist/`. The esbuild config handles this.
+`npm run build` writes the plugin files to `build/` (the folder the live harness copies from); `npm run dev` emits `main.js` at the repo root. Obsidian needs `main.js` at the plugin folder's root — not in `dist/`.
 
 ## Test
 
@@ -30,6 +30,16 @@ npm run test:live    # live integration tests (requires Docker + a Tomo containe
 ```
 
 The default `vitest run` covers ~800 unit tests across 56 files. Live tests are excluded from the default config and run only via `test:live`.
+
+### Live Obsidian checks
+
+```bash
+npm run build && npm run test:obsidian   # spec 007 settings checks in a temporary, real Obsidian (macOS host only)
+npm run docs:screenshots                 # regenerate the generated docs images in assets/
+npm run obsidian:open                    # open a temporary seeded Obsidian for manual inspection
+```
+
+These run on a macOS host with Obsidian installed; in the container and CI they skip and exit 0, and they are never part of `npm test`. Use plain `npm run build` before them, not `HASHI_DEPLOY_VAULT=1`. See [Live testing](live-testing.md) for prerequisites, options, the output folder and how to add a check.
 
 ## Lint
 

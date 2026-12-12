@@ -106,6 +106,7 @@ import { HookRunner } from "./hooks/HookRunner";
 import type { HookLogger } from "./hooks/HookContext";
 import { validate } from "./schema/validator";
 import { ObsidianGardenAuditDoc } from "./garden-audit/ObsidianGardenAuditDoc";
+import { registerHashiIcon } from "./settings/hashiIcon";
 import { SettingsTab } from "./settings/SettingsTab";
 import { ObsidianSuggestionsDoc } from "./suggestions/ObsidianSuggestionsDoc";
 import {
@@ -270,6 +271,8 @@ export default class TomoHashiPlugin extends Plugin {
 			// PRD F15: the one notice when crash recovery gives up.
 			notify: (message) => new Notice(message),
 		});
+		// The declarative tab references the icon by id (spec 007 ADR-7).
+		registerHashiIcon();
 		this.addSettingTab(new SettingsTab(this.app, this, conn, this.ideBridge));
 
 		// 2b. IDE Bridge lifecycle (T4.5) — editor-activity wiring, start-if-

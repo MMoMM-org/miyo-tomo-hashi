@@ -6,15 +6,15 @@ Hooks let you extend each action with custom Node code — pre-flight checks, po
 
 ## Policy
 
-Settings → **Hooks** controls when hooks run:
+Settings → MiYo Tomo Hashi → Instruction executor → **Hooks** controls when hooks run:
 
 | Policy | Behaviour |
 |---|---|
-| **Disabled** *(safe default — kill switch)* | Hooks never run, regardless of what's in the directory. |
-| **Ask on first use** | The first time a hook file is encountered in a session, a disclosure modal appears. You choose Enable / Enable once / Disable. The decision is remembered for the rest of the Obsidian session. |
+| **Disabled** *(kill switch)* | Hooks never run, regardless of what's in the directory. |
+| **Ask** *(default)* | The first time a hook file is encountered in a session, a disclosure modal appears. You choose Enable / Enable once / Disable. The decision is remembered for the rest of the Obsidian session. |
 | **Enabled** | Hooks run without per-invocation prompts. |
 
-`Disabled` is the recommended starting point; flip to `Ask` once you have hooks you actually want to run.
+The default is `Ask`: no hook runs until you approve it in the disclosure modal. Choose `Disabled` to turn hooks off completely.
 
 > Screenshot — hook disclosure modal: hook filename, vault-relative path, file size, full-privilege warning, three buttons (Disable / Enable once / Enable).
 <p align="center">
@@ -121,7 +121,7 @@ If a helper *must* hold state (e.g., a DB connection), document it clearly and r
 
 ## Disclosure modal lifecycle
 
-When **Hooks policy = Ask** and a hook is encountered for the first time:
+When **Hooks = Ask** and a hook is encountered for the first time:
 
 1. The modal opens with the hook's vault-relative path + file size in bytes.
 2. The user sees a one-paragraph capability disclosure (vault, FS, network, shell, env).
@@ -250,4 +250,4 @@ module.exports = async (ctx) => {
 
 - [Action reference](action-reference.md) — what each `ctx.action.action` value carries
 - [Run log](run-log.md) — where hook output ends up
-- [Configuration / Hooks policy](configuration.md#b--instruction-executor) — settings reference
+- [Configuration / Instruction executor](configuration.md#instruction-executor) — settings reference

@@ -22,7 +22,7 @@
  */
 
 import "obsidian";
-import { App, type PluginManifest } from "obsidian";
+import { addIcon, App, type PluginManifest } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 // Dockerode mock (shared with main.integration.test.ts) — main.ts pulls in
@@ -134,6 +134,7 @@ import { FsHookLoader } from "../../src/hooks/FsHookLoader";
 import { IdeBridge } from "../../src/ide-bridge/IdeBridge";
 import { ideBridgeStore } from "../../src/ide-bridge/ideBridgeStore";
 import TomoHashiPlugin, { openFixerThenIdle } from "../../src/main";
+import { HASHI_ICON_ID } from "../../src/settings/hashiIcon";
 import { SettingsTab } from "../../src/settings/SettingsTab";
 import {
 	EditorView,
@@ -257,6 +258,16 @@ describe("TomoHashiPlugin — 002 wiring (T6.2)", () => {
 			expect(plugin.addSettingTab).toHaveBeenCalledTimes(1);
 			const arg = vi.mocked(plugin.addSettingTab).mock.calls[0]?.[0];
 			expect(arg).toBeInstanceOf(SettingsTab);
+		});
+
+		it("registerHashiIcon runs before addSettingTab", async () => {
+			vi.mocked(addIcon).mockClear();
+			await plugin.onload();
+			const iconCall = vi.mocked(addIcon).mock.calls.findIndex(([id]) => id === HASHI_ICON_ID);
+			expect(iconCall).toBeGreaterThanOrEqual(0);
+			const iconOrder = vi.mocked(addIcon).mock.invocationCallOrder[iconCall] ?? Infinity;
+			const tabOrder = vi.mocked(plugin.addSettingTab).mock.invocationCallOrder[0] ?? -Infinity;
+			expect(iconOrder).toBeLessThan(tabOrder);
 		});
 
 		it("registers the executor command (id: execute-instructions-document)", async () => {

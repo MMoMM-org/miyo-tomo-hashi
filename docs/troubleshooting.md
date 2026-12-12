@@ -8,14 +8,14 @@ entry below is written from the symptom you see — find yours, then follow the 
 ### The plugin doesn't appear, or won't enable
 
 **Cause.** Hashi is **desktop-only** (`isDesktopOnly: true`) and requires
-**Obsidian ≥ 1.7.2**. On Obsidian Mobile it never appears; on an older desktop
+**Obsidian ≥ 1.14.4**. On Obsidian Mobile it never appears; on an older desktop
 build it shows but refuses to enable.
 
 **Fix.**
 
 - Use desktop Obsidian — Hashi relies on Node APIs (Docker socket, filesystem)
   that don't exist on mobile.
-- Update Obsidian to **1.7.2 or newer** (Settings → General → check for updates).
+- Update Obsidian to **1.14.4 or newer** (Settings → General → check for updates).
 - For a manual install, confirm all three files — `main.js`, `manifest.json`,
   `styles.css` — sit inside `<your-vault>/.obsidian/plugins/miyo-tomo-hashi/`,
   then reload Obsidian. See [Installation](installation.md).
@@ -43,15 +43,16 @@ retrying, since neither resolves by waiting.
 
 **Cause.** In order of likelihood:
 
-1. **Hooks policy is `Disabled`** — the safe default kill switch. Hooks never run
-   regardless of what's in the directory.
+1. **The Hooks setting is `Disabled`** — the kill switch. Hooks never run
+   regardless of what's in the directory. (The default is `Ask`; a hook you
+   chose *Disable* for in the disclosure modal also stays off for the session.)
 2. **The file is `.js`, not `.cjs`** — Electron treats `.js` as ESM, so
    `module.exports` yields an empty object and the hook silently does nothing.
 3. **The filename or location is wrong** — it must be `before-<action>.cjs` /
    `after-<action>.cjs`, sit in the configured hooks directory (default
    `.tomo-hashi/hooks/`), and use one of the seventeen [action kinds](action-reference.md).
 
-**Fix.** Settings → **Hooks** → switch to *Ask on first use* or *Enabled*; rename
+**Fix.** Settings → **Hooks** → switch to *Ask* or *Enabled*; rename
 the file to `.cjs`; match the exact `before-`/`after-<action>` naming. See
 [Hooks](hooks.md).
 
@@ -202,13 +203,13 @@ want the move, delete the empty folder by hand.
 
 Run through this checklist before escalating:
 
-1. Confirm **desktop** Obsidian **≥ 1.7.2**, with Hashi enabled under
+1. Confirm **desktop** Obsidian **≥ 1.14.4**, with Hashi enabled under
    Settings → Community plugins.
 2. **Session View not connecting?** Confirm Docker is running and a Tomo container
    exists, then click **Force reconnect**.
 3. **Executor problem?** Open the run log in your inbox folder and read the
    *Counts* and *Validation failures* tables.
-4. **Hook not firing?** Confirm Hooks policy isn't *Disabled*, the file is `.cjs`,
+4. **Hook not firing?** Confirm the Hooks setting isn't *Disabled*, the file is `.cjs`,
    and the filename matches `before-`/`after-<action>`.
 5. Open the **developer console** and look for errors at plugin load or during the run.
 6. Reload Obsidian (`Ctrl/Cmd+R`) to rule out stale plugin state.

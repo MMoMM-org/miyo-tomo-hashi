@@ -1,83 +1,133 @@
 # Configuration
 
-All settings live under **Settings → MiYo Tomo Hashi**. The tab is split by component — the chat settings drive the [Session View](session-view.md), the **Tomo context** settings drive the loopback [context bridge](context.md), and the executor settings drive the [Instruction Executor](instruction-executor.md).
+All settings live under **Settings → MiYo Tomo Hashi**, listed in the settings sidebar with the **橋** icon. The settings tab needs **Obsidian 1.14.4 or newer** (see [Installation](installation.md#requirements)).
 
-> Screenshot — full settings tab with both sections collapsed for overview.
+The tab opens with a header row — plugin name, version, author, a **Documentation** link, the tagline and the Hashi hanko — followed by four groups, in this order:
+
+1. [Tomo chat](#tomo-chat) — drives the [Session View](session-view.md)
+2. [Tomo context](#tomo-context) — drives the loopback [context bridge](context.md)
+3. [Instruction executor](#instruction-executor) — drives the [Instruction Executor](instruction-executor.md)
+4. [Suggestions editor](#suggestions-editor) — scopes the pickers of the [Suggestions Editor](suggestions-editor.md), followed by the **Location folders** and **Tag filters** lists
+
+Every change is saved as soon as you make it; there is no Save button.
+
+> Screenshot — settings tab overview. *Note: this image shows the layout before Obsidian 1.14.4 and will be re-shot.*
 <p align="center">
-  <img src="../assets/settings-tab-chat-context.png" alt="MiYo Tomo Hashi settings tab — Tomo chat, Tomo context, and Instruction executor sections" width="720" />
+  <img src="../assets/settings-tab-chat-context.png" alt="MiYo Tomo Hashi settings tab — Tomo chat and Tomo context groups" width="720" />
 </p>
+
+## Find a setting with settings search
+
+Every setting in this tab shows up in Obsidian's settings search, so you can type a setting name instead of opening the tab. Search also matches related terms. For example:
+
+| Search for | Finds |
+|---|---|
+| `docker`, `label`, `instance` | **Container component**, **Connection** |
+| `IDE`, `websocket`, `bridge` | Every row in **Tomo context** |
+| `preview`, `silent` | **Execution mode** |
+| `trash`, `delete` | **Clean up after full apply** |
+| `scripts`, `policy` | **Hooks directory**, **Hooks** |
+| `picker`, `prefix`, `subfolders` | **Template folder**, **Location folders**, **Tag filters** |
+
+The header row and the individual list entries are not searchable.
 
 ---
 
-## A — Tomo chat
+## Tomo chat
 
-> Screenshot — connection section, Disconnected state showing the **Connect** button.
+> Screenshot — connection row, Disconnected state showing the **Connect** button. *Note: this image shows the layout before Obsidian 1.14.4 and will be re-shot.*
 <p align="center">
-  <img src="../assets/settings-connection.png" alt="Tomo chat section in Settings — Connect button + last-used label" width="720" />
+  <img src="../assets/settings-connection.png" alt="Tomo chat group in Settings — Connect button and connection status" width="720" />
 </p>
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Status row** | Live state from `connectionStore` — Disconnected / Attaching / Reconnecting (attempt N) / Connected to *label* | n/a |
-| **Container component** (`containerComponent`) | Docker label value matched as `miyo.component=<value>`. Only containers carrying this label appear in the [instance picker](chat.md#picking-a-tomo-instance). Change it to point Hashi chat at a different container fleet (e.g. `stories`) instead of Tomo. Leave blank to fall back to the default. | `tomo` |
-| **Connect / Disconnect button** | Opens the [instance picker](chat.md#picking-a-tomo-instance) when disconnected; gracefully tears down when connected | n/a |
-| (persisted) **`chosenInstanceName`** | Last instance label the user selected. Used for [auto-reconnect](chat.md#auto-reconnect-on-load) on plugin load. Survives Obsidian Sync — see warning in [Chat](chat.md#sync-warning). | `null` |
-| (persisted) **`zoomLevel`** | Terminal zoom (0.5× / 1× / 1.5×). Set in the chat-view header, not in this tab. | `1` |
+| **Container component** | Docker label value matched as `miyo.component=<value>`. Only containers carrying this label appear in the [instance picker](chat.md#picking-a-tomo-instance). Change it to point Hashi chat at a different container fleet (e.g. `stories`) instead of Tomo. Leave blank for the default. | `tomo` |
+| **Connection** | Shows the live connection state — *Disconnected*, *Attaching to …*, *Reconnecting to … (attempt N)…*, *Connected to …* — and one button: **Connect** opens the [instance picker](chat.md#picking-a-tomo-instance) when disconnected, **Disconnect** tears the session down when connected. | n/a |
 
-Connection state itself is **not** persisted — only the chosen-instance name. A plugin reload always re-attaches via the [auto-reconnect](chat.md#auto-reconnect-on-load) path.
+Two more values are persisted but not shown in this tab:
+
+- **`chosenInstanceName`** — the last instance you picked. Used for [auto-reconnect](chat.md#auto-reconnect-on-load) when the plugin loads. Survives Obsidian Sync — see the [Sync warning](chat.md#sync-warning). Default `null`.
+- **`zoomLevel`** — terminal zoom (0.5× / 1× / 1.5×), set in the chat-view header. Default `1`.
+
+The connection state itself is **not** persisted. A plugin reload always re-attaches via the [auto-reconnect](chat.md#auto-reconnect-on-load) path.
 
 ---
 
-## B — Tomo context
+## Tomo context
 
-Tomo context is **off by default**. When enabled it runs a loopback-only WebSocket bridge that hands Tomo (Claude Code) your live editor context — active file, cursor, and selection. The full enable + Tomo-wiring walkthrough lives in [Context](context.md).
+Tomo context is **off by default**. When enabled it runs a loopback-only WebSocket bridge that hands Tomo (Claude Code) your live editor context — active file, cursor, and selection. The full enable and Tomo-wiring walkthrough lives in [Context](context.md).
 
+| Setting | What it does | Default |
+|---|---|---|
+| **Status** | Live bridge state — *Stopped*, *Running on 127.0.0.1:{port} — N client(s)*, or *Error: …*. | n/a |
+| **Enable** | Run the bridge server. Off means no socket is opened at all. | **Off** |
+| **Port** | Loopback port for the bridge: 1024–65535, not `23026` (reserved for [Kado](https://github.com/MMoMM-org/miyo-kado)). Locked while the bridge is running — turn **Enable** off to change it. An invalid value shows a message under the field and is not saved. | `23027` |
+| **Auth token** | Bearer token (`hashi_<UUID>`) checked in the `x-claude-code-ide-authorization` header before the WebSocket handshake; a wrong or missing token gets HTTP 401. **Copy** puts it on the clipboard; **Regenerate** asks for confirmation, then issues a new token and disconnects connected clients. | Generated the first time the bridge starts |
+
+The bridge binds `127.0.0.1` only, never `0.0.0.0`; it is not reachable from any other host. The token is stored in cleartext in `data.json` (see [Where it's stored](#where-its-stored)) by design — loopback-only, single user. Copying the token and port into Tomo and troubleshooting the connection are covered in [Context](context.md); the inbound-surface trust statement is in [PRIVACY.md](../PRIVACY.md).
+
+---
+
+## Instruction executor
+
+> Screenshot — Instruction executor group. *Note: this image shows the layout before Obsidian 1.14.4 and will be re-shot.*
 <p align="center">
-  <img src="../assets/settings-tab-chat-context.png" alt="Tomo context section in Settings — Status row, Enable toggle, Port, and Auth token with Copy and Regenerate buttons" width="720" />
+  <img src="../assets/settings-tab-instruction-executor.png" alt="Instruction executor group in Settings — Tomo inbox folder, Execution mode, Run log retention, Clean up after full apply, Hooks directory, Hooks, Debug logging" width="720" />
 </p>
 
 | Setting | What it does | Default |
 |---|---|---|
-| **Status row** | Live state from `ideBridgeStore` — Stopped / Running on `127.0.0.1:{port}` — N client(s) / Error. | n/a |
-| **Enable** (`ideBridgeEnabled`) | Starts/stops the loopback WebSocket server. Off = no socket is opened at all. | **Off** |
-| **Port** (`ideBridgePort`) | Loopback port for the bridge (1024–65535). `23026` is rejected — reserved for [Kado](https://github.com/MMoMM-org/miyo-kado). Editable only while the bridge is stopped. | `23027` |
-| **Auth token** (`ideBridgeAuthToken`) | Bearer token (`hashi_<UUID>`) checked in the `x-claude-code-ide-authorization` header before the WebSocket handshake; a wrong or missing token gets HTTP 401. **Copy** and **Regenerate** buttons. Stored cleartext by design — loopback-only + single-user, no named threat actor. | *generated* |
+| **Tomo inbox folder** | Vault-relative path to the folder Hashi watches for `*_instructions.json` files. Checked by the [path safety guard](#path-safety-guard). | *empty* — set this before the first run |
+| **Execution mode** | How the executor presents a run before executing: **Confirm before run**, **Auto-run with preview**, or **Silent**. See [execution modes](instruction-executor.md#execution-modes). | **Confirm before run** |
+| **Run log retention** | **Always keep** writes a log every run; **Only after failed runs** deletes the log when no action failed. | **Always keep** |
+| **Clean up after full apply** | When on, an instruction set whose actions *all* applied is removed afterwards: its source docs (`tomo.sources`, e.g. the suggestions doc) and the instructions doc (`.md` + `.json`) go to the trash, per Obsidian's *Deleted files* setting. One failed, dependency-skipped or cancelled action keeps the whole set (actions that were already correct count as applied). See [cleanup](instruction-executor.md#cleanup-after-full-apply). | **Off** |
+| **Hooks directory** | Vault-relative path scanned for `before-*.cjs` / `after-*.cjs` hook scripts. Checked by the [path safety guard](#path-safety-guard). | `.tomo-hashi/hooks` |
+| **Hooks** | Policy for executing user-authored hook scripts: **Enabled**, **Disabled** (the kill switch), or **Ask** (a disclosure modal the first time each hook is encountered in a session). See [hooks policy](hooks.md#policy). | **Ask** |
+| **Debug logging** | Write verbose executor output to the developer console (`Cmd/Ctrl+Shift+I`). | **Off** |
 
-The bridge binds `127.0.0.1` only and never `0.0.0.0`; it is not reachable from any other host. Copying the token/port into Tomo and troubleshooting the connection are covered in [Context](context.md); the inbound-surface trust statement is in [PRIVACY.md](../PRIVACY.md).
+### Folder fields
 
----
-
-## C — Instruction executor
-
-> Screenshot — executor section showing all 7 controls.
-<p align="center">
-  <img src="../assets/settings-tab-instruction-executor.png" alt="Instruction executor section in Settings — 7 controls: inbox folder, execution mode, run log retention, clean up after full apply, hooks dir, hooks policy, debug logging" width="720" />
-</p>
-
-| Setting | What it does | Default |
-|---|---|---|
-| **Tomo inbox folder** | Vault-relative path to the folder Hashi watches for `*_instructions.json` files. Path is validated against traversal (`..`), absolute paths, and Windows drive letters. Invalid input is rejected with a Notice and the previous safe value is kept. | *empty* — set this before first run |
-| **Execution mode** | How the executor presents a run before applying it. See [modes](instruction-executor.md#execution-modes). | **Confirm before run** |
-| **Run log retention** | `Always keep` writes a log every run; `Only after failed runs` deletes the log when zero actions failed. | **Always keep** |
-| **Clean up after full apply** | When on, an instruction set whose actions *all* applied is removed after the run: its source docs (`tomo.sources`, e.g. the suggestions doc) and the instructions doc (`.md` + `.json`) go to the trash. Any failed or skipped action keeps the whole set. See [cleanup](instruction-executor.md#cleanup-after-full-apply). | **Off** |
-| **Hooks directory** | Vault-relative path scanned for `before-*.cjs` / `after-*.cjs` hook scripts. Same path safety as inbox. | `.tomo-hashi/hooks` |
-| **Hooks policy** | Master switch for hook execution. See [hooks](hooks.md#policy). | **Disabled** *(safe default — kill switch)* |
-| **Debug logging** | Verbose executor + hook output to the developer console (`Cmd/Ctrl+Shift+I`). Off in production. | **Off** |
+**Tomo inbox folder**, **Hooks directory** and **Template folder** (below) are folder fields: start typing and pick a folder from the suggestions, or type the path in full. Hidden folders — those starting with a dot, like the default `.tomo-hashi/hooks` — are not offered as suggestions; type them.
 
 ### Path safety guard
 
-Both **Tomo inbox folder** and **Hooks directory** reject:
+**Tomo inbox folder** and **Hooks directory** reject:
 
 - Absolute paths (`/foo`, `\foo`)
 - Windows drive letters (`C:`)
 - `..` segments anywhere in the path
 - Empty segments (`a//b`)
 
-Rejected input shows a Notice (`Invalid path (<reason>): "<value>"`) and the field reverts to the prior safe value.
+A rejected path shows a message under the field (for example `Invalid path (absolute path)`) and is not saved; the previous value stays in effect.
 
-### Where it's stored
+---
 
-All settings live in `<vault>/.obsidian/plugins/miyo-tomo-hashi/data.json`. Obsidian Sync replicates this file across devices — the executor settings are device-agnostic, but the persisted `chosenInstanceName` may not match a container that exists on every device. See [Chat / Sync warning](chat.md#sync-warning) for the implication.
+## Suggestions editor
+
+Three settings scope the fuzzy pickers of the [Suggestions Editor](suggestions-editor.md#settings) so they only offer what's relevant to your vault. **Template folder** sits in the **Suggestions editor** group; **Location folders** and **Tag filters** are lists directly below it.
+
+| Setting | What it does | Default |
+|---|---|---|
+| **Template folder** | Limit the template picker to this one folder. Empty = default template search. This field has no path check. | *empty* |
+| **Location folders** | Limit the location picker to these folders (subfolders included). Empty = all folders. | *empty list* — "All folders are offered." |
+| **Tag filters** | Limit the tag picker to these tag prefixes (e.g. `topic/`). Empty = all tags. | *empty list* — "All tags are offered." |
+
+### Edit the lists
+
+**Location folders** and **Tag filters** are lists — one entry per row:
+
+- **Add folder** opens a folder picker. Choosing the vault root or a folder already in the list adds nothing.
+- **Add tag filter** opens a prompt (placeholder `topic/`); enter a tag prefix and click **Add**. Surrounding spaces are trimmed, and a prefix already in the list is not added again.
+- Remove an entry with its delete control, or reorder entries in place.
+
+Each change is saved immediately. A folder that no longer exists in the vault stays in the list, so you can still delete it.
+
+---
+
+## Where it's stored
+
+All settings live in `<vault>/.obsidian/plugins/miyo-tomo-hashi/data.json`, including the Tomo context **Auth token**. Obsidian Sync replicates this file across devices — the executor settings are device-agnostic, but the persisted `chosenInstanceName` may not match a container that exists on every device. See [Chat / Sync warning](chat.md#sync-warning) for the implication.
 
 ## Feature compatibility
 
@@ -95,6 +145,7 @@ The executor side has zero Docker dependency — you can use Hashi for instructi
 
 ## Next
 
-- [Session View](session-view.md) and [Chat](chat.md) — branch A
-- [Context](context.md) — branch B
-- [Instruction Executor](instruction-executor.md), [Actions](action-reference.md), [Hooks](hooks.md), [Run Log](run-log.md) — branch C
+- [Session View](session-view.md) and [Chat](chat.md) — Tomo chat
+- [Context](context.md) — Tomo context
+- [Instruction Executor](instruction-executor.md), [Actions](action-reference.md), [Hooks](hooks.md), [Run Log](run-log.md) — Instruction executor
+- [Suggestions Editor](suggestions-editor.md) — Suggestions editor

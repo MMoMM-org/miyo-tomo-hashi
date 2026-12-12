@@ -567,3 +567,78 @@ describe("IdeBridge — auto-restart after a crash", () => {
 		expect(h.servers).toHaveLength(1);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// Spec 007 T4.2 — failed-start diagnostics and recovery (QA rows 7.5, 7.x)
+// ---------------------------------------------------------------------------
+
+describe("IdeBridge — failed start (spec 007 T4.2)", () => {
+	beforeEach(() => {
+		ideBridgeStore.set({ kind: "stopped" });
+	});
+
+	afterEach(() => {
+		ideBridgeStore.set({ kind: "stopped" });
+	});
+
+	function loggedHarness(): Harness & { logError: ReturnType<typeof vi.fn> } {
+		const logError = vi.fn();
+		const h = makeHarness({ log: { debug: vi.fn(), warn: vi.fn(), error: logError } });
+		return { ...h, logError };
+	}
+
+	it("logs a busy-port listen error exactly once per failed start", async () => {
+		const h = loggedHarness();
+		h.failNextListen("port 23027 in use");
+
+		await h.bridge.start();
+
+		expect(h.logError).toHaveBeenCalledTimes(1);
+		expect(String(h.logError.mock.calls[0]?.join(" "))).toContain("port 23027 in use");
+	});
+
+	it("logs once more for each further failed start attempt", async () => {
+		const h = loggedHarness();
+		h.failNextListen("port 23027 in use");
+		await h.bridge.start();
+		h.failNextListen("port 23027 in use");
+
+		await h.bridge.start();
+
+		expect(h.logError).toHaveBeenCalledTimes(2);
+	});
+
+	it("logs nothing when the listen succeeds", async () => {
+		const h = loggedHarness();
+
+		await h.bridge.start();
+
+		expect(h.logError).not.toHaveBeenCalled();
+	});
+
+	it("stop() after a failed start returns the status to stopped and notifies listeners", async () => {
+		const h = makeHarness();
+		h.failNextListen("port 23027 in use");
+		await h.bridge.start();
+		const seen: IdeBridgeState[] = [];
+		const unsubscribe = ideBridgeStore.subscribe((s) => seen.push(s));
+
+		await h.bridge.stop();
+		unsubscribe();
+
+		expect(currentState()).toEqual({ kind: "stopped" });
+		expect(seen.at(-1)).toEqual({ kind: "stopped" });
+		expect(seen).toHaveLength(2); // initial replay + the stop transition
+	});
+
+	it("stop() while already stopped stays a no-op without notifying listeners", async () => {
+		const h = makeHarness();
+		const seen: IdeBridgeState[] = [];
+		const unsubscribe = ideBridgeStore.subscribe((s) => seen.push(s));
+
+		await h.bridge.stop();
+		unsubscribe();
+
+		expect(seen).toHaveLength(1); // only the subscribe replay
+	});
+});

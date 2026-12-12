@@ -4,22 +4,19 @@ How Hashi finds, attaches to, and reconnects to a Tomo Docker container.
 
 ## Picking a Tomo instance
 
-> Screenshot — instance picker modal listing running Tomo containers with `<name> — started <uptime>` rows.
-<p align="center">
-  <img src="../assets/instance-picker.png" alt="Instance picker modal — list of running Tomo Docker containers, one row each" width="600" />
-</p>
+> Image to add: the instance picker listing running Tomo containers (`<name> — started <uptime>` rows). It needs a real Tomo container, so `npm run docs:screenshots` does not generate it.
 
 The picker (`InstancePickerModal`) opens on demand:
 
 - From **Settings → Tomo chat → Connect** (when disconnected)
-- From the [status-bar 友 popover](#status-bar-) → "Open chat" if no instance has ever been chosen
+- From the [status-bar 友 popover](#status-bar-友) → "Open chat" if no instance has ever been chosen
 
 Hashi calls Docker's `GET /containers/json?filters={"label":["miyo.tomo.role=session"]}` to enumerate. Each row shows:
 
 - **Label** — the value of the `miyo.tomo.instance-name` label, or the container's short ID as a fallback.
 - **Uptime** — derived from `Container.State.StartedAt`.
 
-Clicking a row triggers `connection.connect(instance)` — the modal closes immediately and the [status bar](#status-bar-) and [chat-view header](session-view.md#header) reflect the attach progression.
+Clicking a row triggers `connection.connect(instance)` — the modal closes immediately and the [status bar](#status-bar-友) and [chat-view header](session-view.md#header) reflect the attach progression.
 
 ### Empty state
 
@@ -89,10 +86,11 @@ Behaviour: cancel any in-flight reconnect loop, drop the current attach, start a
 
 ## Status bar 友
 
-> Screenshot — status-bar 友 icon in three states (connected / reconnecting / disconnected). Composite or individual screenshots both fine.
 <p align="center">
-  <img src="../assets/status-bar-tomo.png" alt="Status bar 友 icon in three states — green dot (connected), yellow pulse (reconnecting), gray (disconnected)" width="480" />
+  <img src="../assets/status-bar-tomo.png" alt="Status bar 友 icon in three states — green dot (connected), yellow pulse (reconnecting), gray (disconnected); connected and reconnecting are staged" width="480" />
 </p>
+
+*The 友 icon in its three states. Disconnected is the real state; connected and reconnecting are staged by setting the status bar's CSS classes, because the screenshot run has no Tomo container attached (`npm run docs:screenshots`, see [Live testing](live-testing.md)).*
 
 The 友 (Tomo) glyph in the Obsidian status bar communicates connection state via three CSS classes:
 
@@ -141,6 +139,6 @@ The **Force reconnect** entry is disabled when no `chosenInstanceName` has been 
 ## See also
 
 - [Session View](session-view.md) — chat tab, terminal, input row
-- [Configuration / Tomo chat](configuration.md#a--tomo-chat) — settings reference
+- [Configuration / Tomo chat](configuration.md#tomo-chat) — settings reference
 - [Tomo context](context.md) — give Tomo your active file + selection (opt-in, off by default)
 - [Privacy](../PRIVACY.md) — what leaves the local machine and what doesn't (spoiler: nothing)

@@ -78,9 +78,10 @@ export class HeaderSection {
 	/**
 	 * Populates a container with the plugin header.
 	 *
-	 * @param containerEl — target element to render into; SettingsTab supplies
-	 *   the `.hashi-settings-header` wrapper so the header lands in the
-	 *   correct layout slot.
+	 * @param containerEl — target element to render into; the header render
+	 *   row in rows.ts passes its setting row element, already classed
+	 *   `.hashi-settings-header`, so the header lands in the correct layout
+	 *   slot.
 	 */
 	render(containerEl: HTMLElement): void {
 		const { manifest } = this.plugin;

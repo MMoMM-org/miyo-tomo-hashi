@@ -21,10 +21,7 @@ If no Tomo instance has been chosen yet, the picker modal opens first; once you 
 
 ### Header
 
-> Screenshot — header bar with state indicator on the left and zoom + Force reconnect on the right.
-<p align="center">
-  <img src="../assets/session-view-zoom.png" alt="Chat view header — state indicator (Connected — friendly name), zoom buttons 0.5× / 1× / 1.5×, Force reconnect button" width="720" />
-</p>
+> Image to add: the header bar with the state indicator on the left and the zoom buttons and Force reconnect on the right. It needs a real Tomo container, so `npm run docs:screenshots` does not generate it.
 
 - **Indicator** — text + state class (`is-connected` / `is-reconnecting` / `is-attaching` / `is-disconnected`). The text reads `Connected — <name>`, `Connecting to <name>…`, `Reconnecting (attempt N)…`, or `Disconnected — <reason>`.
 - **Zoom group** — three buttons (0.5× / 1× / 1.5×) that scale xterm's font size relative to a 14 px base. Persisted across reloads. Active zoom is communicated via `aria-pressed=true` for screen readers.
@@ -89,5 +86,5 @@ A separate `disconnected → connected` edge in the indicator's render loop fire
 ## See also
 
 - [Chat](chat.md) — picker, reconnect schedule, force-reconnect semantics
-- [Status bar 友](chat.md#status-bar-) — three-state icon + popover
+- [Status bar 友](chat.md#status-bar-友) — three-state icon + popover
 - [Tomo context](context.md) — feed your editor context to Tomo (opt-in, off by default)

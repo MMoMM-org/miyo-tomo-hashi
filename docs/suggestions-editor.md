@@ -174,16 +174,18 @@ discards in-memory edits. After saving, run `/inbox` in Tomo for Pass 2 to apply
 
 ## Settings
 
-**Settings → Suggestions editor** scopes the fuzzy pickers so they only offer what's relevant
+**Settings → MiYo Tomo Hashi → Suggestions editor** scopes the fuzzy pickers so they only offer what's relevant
 to your vault:
 
 | Setting | Effect |
 |---|---|
 | **Template folder** | Limits the template picker to one folder. Empty = default template search. |
-| **Location folders** | Limits the location picker to these folders (one per line; subfolders included). Empty = all folders. |
-| **Tag filters** | Limits the tag picker to these tag prefixes (one per line, e.g. `topic/`). Empty = all tags. |
+| **Location folders** | A list of folders. Limits the location picker to these folders (subfolders included). Empty = all folders. Add entries with **Add folder**. |
+| **Tag filters** | A list of tag prefixes. Limits the tag picker to these prefixes (e.g. `topic/`). Empty = all tags. Add entries with **Add tag filter**. |
 
-> Screenshot — Settings → Suggestions editor section with the three picker-scope controls.
+Location folders and Tag filters sit directly below the Suggestions editor group; each entry is its own row that you can delete or reorder. See [Configuration](configuration.md#suggestions-editor) for details.
+
+> Screenshot — Settings → Suggestions editor section with the three picker-scope controls. *Note: this image shows the layout before Obsidian 1.14.4 (lists were text boxes then) and will be re-shot.*
 <p align="center">
   <img src="../assets/settings-suggestion-editor.png" alt="Settings — Suggestions editor section. Three controls: Template folder (empty), Location folders (set to 'Atlas'), and Tag filters (set to 'topic/'), each with a one-line description of how it scopes the corresponding picker." width="720" />
 </p>

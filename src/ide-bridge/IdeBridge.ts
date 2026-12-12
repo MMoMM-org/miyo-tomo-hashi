@@ -179,9 +179,11 @@ export class IdeBridge {
 				this.server = null;
 				this.tracker = null;
 				tracker.dispose();
-				if (ideBridgeStore.get().kind !== "error") {
-					this.transitionError(err instanceof Error ? err.message : String(err));
-				}
+				const reason = err instanceof Error ? err.message : String(err);
+				// One console line per failed attempt (spec 007 QA row 7.5) — the
+				// status surfaces only re-read the store, so they never re-log.
+				this.deps.log.error(`[hashi/ide] IDE bridge could not start: ${reason}`);
+				if (ideBridgeStore.get().kind !== "error") this.transitionError(reason);
 			}
 		} finally {
 			this.starting = false;
@@ -191,13 +193,16 @@ export class IdeBridge {
 	/**
 	 * Stop the bridge. Idempotent: a no-op when already stopped. Closes all
 	 * clients then the server (via WsServer.stop), disposes the tracker timer,
-	 * and sets the store to `stopped`.
+	 * and sets the store to `stopped` — also from `error` when no server exists.
 	 */
 	async stop(): Promise<void> {
 		const restartWasPending = this.cancelRestart();
 		const server = this.server;
 		if (server === null) {
-			if (restartWasPending) ideBridgeStore.set({ kind: "stopped" });
+			// No server, but a failed start or crash left the status in `error`:
+			// disabling must still read "Stopped" (spec 007 T4.2).
+			const inError = ideBridgeStore.get().kind === "error";
+			if (restartWasPending || inError) ideBridgeStore.set({ kind: "stopped" });
 			return;
 		}
 		this.server = null;
@@ -237,7 +242,7 @@ export class IdeBridge {
 	 * WHY the fallback: a fresh IdeBridge (after a plugin reload or a
 	 * disable→reload) starts with `this.token === ""`. `ensurePersistedToken()`
 	 * only runs inside `start()`, which is skipped when the bridge is disabled
-	 * and is fire-and-forget when enabled — so a `display()` that reads the
+	 * and is fire-and-forget when enabled — so a settings render that reads the
 	 * token before `start()` resolves would otherwise show an EMPTY token and
 	 * the user perceives the token as lost/regenerated. Reading the persisted
 	 * source of truth here makes a reload never surface an empty/changed token.

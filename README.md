@@ -92,7 +92,7 @@ Cut down on the busywork — with the peace of mind that Hashi does only what yo
 | Document | Audience | Content |
 |---|---|---|
 | [Installation](docs/installation.md) | Everyone | Community Plugins, BRAT, manual install |
-| [Configuration](docs/configuration.md) | Vault owners | Settings reference, all three components |
+| [Configuration](docs/configuration.md) | Vault owners | Settings reference — header, four groups, searchable settings |
 | [How It Works](docs/how-it-works.md) | Vault owners | Three-component architecture, layer boundaries |
 | [Session View](docs/session-view.md) | Tomo users | Chat tab, terminal, zoom, file-prefill — branch A |
 | [Chat](docs/chat.md) | Tomo users | Picker, reconnect schedule, status bar 友 — branch A |
@@ -105,9 +105,12 @@ Cut down on the busywork — with the peace of mind that Hashi does only what yo
 | [Hooks](docs/hooks.md) | Power users | `.cjs` hook authoring, policy, disclosure modal — branch C |
 | [Run Log](docs/run-log.md) | Vault owners | Log format, retention, hook output — branch C |
 | [Development](docs/development.md) | Contributors | Build, test, lint, architecture, test vault |
+| [Live testing](docs/live-testing.md) | Contributors | Live Obsidian checks, docs screenshots, temporary instances (macOS host) |
 | [Dependency Security](docs/dependency-security.md) | Contributors / reviewers | Supply-chain advisories, bundle-level reachability, `overrides` rationale |
 
 ## Quick Start
+
+Requires Obsidian 1.14.4 or newer (desktop only).
 
 1. Install [Tomo](https://github.com/MMoMM-org/miyo-tomo) and [Kado](https://github.com/MMoMM-org/miyo-kado)
 2. Configure both
@@ -167,12 +170,13 @@ Cut down on the busywork — with the peace of mind that Hashi does only what yo
 
 ### Settings
 
+> *Note: these settings screenshots show the layout before Obsidian 1.14.4 and will be re-shot.*
 <p align="center">
-  <img src="assets/settings-tab-chat-context.png" alt="MiYo Tomo Hashi settings tab — Tomo chat, Tomo context, and Instruction executor sections" width="720" />
+  <img src="assets/settings-tab-chat-context.png" alt="MiYo Tomo Hashi settings tab — Tomo chat and Tomo context groups" width="720" />
 </p>
 
 <p align="center">
-  <img src="assets/settings-tab-instruction-executor.png" alt="MiYo Tomo Hashi settings tab — Tomo chat, Tomo context, and Instruction executor sections" width="720" />
+  <img src="assets/settings-tab-instruction-executor.png" alt="MiYo Tomo Hashi settings tab — Instruction executor group" width="720" />
 </p>
 
 
@@ -246,3 +250,5 @@ For security issues, please **do not** open a public issue — email marcus@mmom
 ## License
 
 [MIT](LICENSE)
+
+The 橋 settings icon is a glyph outline from Noto Sans JP (SIL Open Font License 1.1). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

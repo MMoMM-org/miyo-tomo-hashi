@@ -192,7 +192,7 @@ export class App {
 			async () => {},
 		),
 		createFolder: vi.fn<(path: string) => Promise<void>>(async () => {}),
-		// FolderSuggest enumerates folders for the path-setting autocomplete.
+		// LocationPicker enumerates folders through this.
 		getAllFolders: vi.fn<(includeRoot?: boolean) => TFolder[]>(() => []),
 	};
 	workspace = {
@@ -320,29 +320,34 @@ export const Notice = vi.fn(function Notice(
 };
 
 export class Setting {
+	// Mirrors real Obsidian's row structure: settingEl > infoEl (nameEl,
+	// descEl) + controlEl. The declarative render callbacks (spec 007) write
+	// into these elements directly.
 	settingEl = document.createElement("div");
+	infoEl = document.createElement("div");
+	nameEl = document.createElement("div");
+	descEl = document.createElement("div");
+	controlEl = document.createElement("div");
 
 	constructor(containerEl: HTMLElement) {
+		this.infoEl.classList.add("setting-item-info");
+		this.nameEl.classList.add("setting-item-name");
+		this.descEl.classList.add("setting-item-description");
+		this.controlEl.classList.add("setting-item-control");
+		this.infoEl.append(this.nameEl, this.descEl);
+		this.settingEl.append(this.infoEl, this.controlEl);
 		containerEl.appendChild(this.settingEl);
 	}
 
-	// NOTE: setName/setDesc here APPEND a child each call. Real Obsidian
-	// REPLACES the existing name/desc element. Safe in current usage because
-	// `display()` calls `containerEl.empty()` and constructs fresh `Setting`
-	// instances, so each name/desc is appended exactly once. Do not reuse a
-	// `Setting` instance across `display()` calls — the labels would stack.
+	// setName/setDesc REPLACE the text like real Obsidian, so a live row
+	// that updates its description (spec 007 render callbacks) does not
+	// stack labels.
 	setName = vi.fn((name: string) => {
-		const nameEl = document.createElement("div");
-		nameEl.classList.add("setting-item-name");
-		nameEl.textContent = name;
-		this.settingEl.appendChild(nameEl);
+		this.nameEl.textContent = name;
 		return this;
 	});
 	setDesc = vi.fn((desc: string) => {
-		const descEl = document.createElement("div");
-		descEl.classList.add("setting-item-description");
-		descEl.textContent = desc;
-		this.settingEl.appendChild(descEl);
+		this.descEl.textContent = desc;
 		return this;
 	});
 	setHeading = vi.fn(() => this);
@@ -357,8 +362,7 @@ export class Setting {
 			// component returns itself from setValue/setPlaceholder/onChange so
 			// both fluent chaining and separate-call patterns work in tests.
 			const component = {
-				// Real Obsidian exposes the underlying <input> as `inputEl`;
-				// FolderSuggest attaches its type-ahead to it.
+				// Real Obsidian exposes the underlying <input> as `inputEl`.
 				inputEl: document.createElement("input"),
 				setValue: vi.fn(() => component),
 				setPlaceholder: vi.fn(() => component),
@@ -418,6 +422,8 @@ export class Setting {
 				onClick: vi.fn((fn: () => void) => { buttonEl.addEventListener("click", fn); return component; }),
 				buttonEl,
 			};
+			// Real Obsidian places the button in the row's control area.
+			this.controlEl.appendChild(buttonEl);
 			cb(component);
 			return this;
 		},
@@ -445,12 +451,31 @@ export class PluginSettingTab {
 	app: App;
 	plugin: Plugin;
 	containerEl = document.createElement("div");
+	// Declarative settings surface (Obsidian 1.13+, spec 007 ADR-9): tests
+	// assert on getSettingDefinitions() data instead of rendered pages.
+	icon = "";
+	update = vi.fn<() => void>();
+	refreshDomState = vi.fn<() => void>();
 	constructor(app: App, plugin: Plugin) {
 		this.app = app;
 		this.plugin = plugin;
 	}
-	display() {}
-	hide() {}
+	getSettingDefinitions(): unknown[] {
+		return [];
+	}
+	// Real PluginSettingTab reads/writes the plugin's conventional
+	// `settings` object; subclasses with custom storage override these.
+	getControlValue(key: string): unknown {
+		return this.pluginSettings()[key];
+	}
+	setControlValue(key: string, value: unknown): void | Promise<void> {
+		this.pluginSettings()[key] = value;
+	}
+	private pluginSettings(): Record<string, unknown> {
+		const holder = this.plugin as Plugin & { settings?: Record<string, unknown> };
+		holder.settings ??= {};
+		return holder.settings;
+	}
 }
 
 // --- File System ---
@@ -592,38 +617,10 @@ export class Modal {
 	}
 }
 
-// --- Input suggest (folder autocomplete base) ---
-//
-// Mirrors the surface FolderSuggest relies on: constructor (app, inputEl),
-// app field, setValue/getValue on the input, and no-op popover lifecycle.
-// `getSuggestions` / `renderSuggestion` / `selectSuggestion` are provided by
-// the subclass under test; tests can call `getSuggestions` directly to assert
-// the vault-backed filtering without driving the real popover.
-export abstract class AbstractInputSuggest<T> {
-	app: App;
-	limit = 100;
-
-	constructor(app: App, protected inputEl: HTMLInputElement) {
-		this.app = app;
-	}
-
-	setValue = vi.fn((value: string) => {
-		this.inputEl.value = value;
-	});
-	getValue = vi.fn(() => this.inputEl.value);
-	close = vi.fn();
-	open = vi.fn();
-	onSelect = vi.fn(() => this);
-
-	protected abstract getSuggestions(query: string): T[] | Promise<T[]>;
-	abstract renderSuggestion(value: T, el: HTMLElement): void;
-	abstract selectSuggestion(value: T, evt?: MouseEvent | KeyboardEvent): void;
-}
-
 // --- Suggest modals (command-palette-style pickers) ---
 //
 // Mirrors the surface SpotPicker (SuggestModal) and the fuzzy field pickers
-// (FuzzySuggestModal) rely on. As with AbstractInputSuggest, tests drive the
+// (FuzzySuggestModal) rely on. Tests drive the
 // logic directly (call getSuggestions / getItems / getItemText / onChooseItem)
 // rather than the real popover. open()/close() invoke onOpen/onClose so
 // lifecycle spies work.
@@ -694,6 +691,7 @@ export class EventRef {}
 // --- Icons ---
 
 export const setIcon = vi.fn();
+export const addIcon = vi.fn<(iconId: string, svgContent: string) => void>();
 
 // --- Utilities ---
 
