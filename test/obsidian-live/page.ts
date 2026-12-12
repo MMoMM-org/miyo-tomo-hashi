@@ -45,9 +45,23 @@
  * actions live in pageActions.ts, which reuses `sync`, `SEARCH_HITS` and the prelude.
  */
 
-/** Embeds a value as a JS literal. */
+const UNSAFE_IN_CODE: Record<string, string> = {
+	"<": "\\u003C",
+	">": "\\u003E",
+	"/": "\\u002F",
+	"\u2028": "\\u2028",
+	"\u2029": "\\u2029",
+};
+
+/**
+ * Embeds a value as a JS literal. Beyond JSON.stringify it escapes `<`, `>`, `/` and
+ * the line separators U+2028/U+2029, so the literal stays inert wherever the snippet
+ * lands (CodeQL js/bad-code-sanitization); the value it evaluates to is unchanged.
+ */
 export function lit(value: unknown): string {
-	return JSON.stringify(value) ?? "undefined";
+	const json = JSON.stringify(value);
+	if (json === undefined) return "undefined";
+	return json.replace(/[<>/\u2028\u2029]/g, (ch) => UNSAFE_IN_CODE[ch] ?? ch);
 }
 
 /** Hashi's settings tab id (= manifest id) and its nav label (= manifest name). */

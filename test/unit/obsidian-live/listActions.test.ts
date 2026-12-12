@@ -81,7 +81,7 @@ function fakeDriver(hashi: FakeHashi, opts: { settingsWindow?: FakeCdp } = {}) {
 				if (key?.[1] === undefined || key[2] === undefined) return false;
 				hashi.memory[key[1]] = JSON.parse(key[2]);
 				hashi.disk[key[1]] = JSON.parse(key[2]);
-				hashi.log.push(`set ${key[1]} ${key[2]}`);
+				hashi.log.push(`set ${key[1]} ${JSON.stringify(JSON.parse(key[2]))}`);
 				return true;
 			}
 			return undefined;

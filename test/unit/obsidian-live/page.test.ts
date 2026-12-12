@@ -226,6 +226,15 @@ describe("lit and constants", () => {
 		expect(run<string>(lit("x`${y}`"))).toBe("x`${y}`");
 	});
 
+	it("escapes <, >, / and line separators yet evaluates to the same value", () => {
+		const tricky = "</script><!-- a/b \u2028\u2029";
+		const literal = lit(tricky);
+		expect(literal).not.toMatch(/[<>/\u2028\u2029]/);
+		expect(run<string>(literal)).toBe(tricky);
+		expect(run<{ p: string }>(`(${lit({ p: "x/y" })})`)).toEqual({ p: "x/y" });
+		expect(lit(undefined)).toBe("undefined");
+	});
+
 	it("names Hashi's tab after the manifest and recognises the 橋 icon path", () => {
 		const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../manifest.json"), "utf8")) as { id: string; name: string };
 		expect(HASHI_TAB_ID).toBe(manifest.id);

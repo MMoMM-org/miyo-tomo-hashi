@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReviewShots, type TargetLookup } from "../../obsidian-live/capture";
 import { DRAG_SETTLE_MS, Driver } from "../../obsidian-live/driver";
 import { DRAG_ATTEMPTS } from "../../obsidian-live/input";
-import { closeSettingsSnippet, listSnippet, settingRowSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, suggestionsSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
+import { closeSettingsSnippet, lit, listSnippet, settingRowSnippet, searchHitsSnippet, setSearchQuerySnippet, settingsStateSnippet, suggestionsSnippet, themeProbeSnippet, type SearchHits } from "../../obsidian-live/page";
 import { dragSettleSnippet, focusRowInputSnippet, html5DragSnippet, listEntryPointSnippet, readClipboardSnippet, rowPartPointSnippet, writeClipboardSnippet } from "../../obsidian-live/pageActions";
 import type { ActionPoint } from "../../obsidian-live/pageActions";
 import type { CdpClient } from "../../obsidian-live/types";
@@ -172,7 +172,7 @@ describe("savedSetting (007 4.4, 5.x: on disk and in memory)", () => {
 		const main = fakeCdp("main", { evaluate: () => null });
 		const { driver } = driverWith(main, null, { vaultDir: "/nonexistent-hashi-vault" });
 		await driver.savedSetting('x"]; alert(1); //').catch(() => undefined);
-		expect(main.evaluated.join("\n")).toContain(JSON.stringify('x"]; alert(1); //'));
+		expect(main.evaluated.join("\n")).toContain(lit('x"]; alert(1); //'));
 	});
 });
 
