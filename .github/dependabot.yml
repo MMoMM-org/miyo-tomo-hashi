@@ -20,6 +20,12 @@ updates:
           # own release cadence, not Dependabot's. The pin lives in
           # package.json too — this rule only stops the doomed PRs.
           - dependency-name: "@codemirror/*"
+          # @types/node tracks the oldest Node the code runs on (Node 22:
+          # live-test CI, local dev), not the newest release. A major bump
+          # also drops lib defaults our ES6-lib tsconfig relies on (#177:
+          # Array.prototype.at). Raise it on purpose with the runtime floor.
+          - dependency-name: "@types/node"
+            update-types: ["version-update:semver-major"]
       groups:
           # One PR per lane keeps the release noise down; majors stay separate
           # so a breaking bump is never buried in a batch.
