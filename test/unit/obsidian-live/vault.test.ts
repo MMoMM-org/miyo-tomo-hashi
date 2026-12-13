@@ -5,7 +5,7 @@
  * fresh build with Hashi enabled; the profile lists only that vault and
  * disables app updates.
  */
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -15,7 +15,8 @@ let scratch: string;
 let pluginDir: string;
 
 beforeEach(async () => {
-	scratch = await mkdtemp(path.join(tmpdir(), "hashi-live-unit-"));
+	// realpath: createTempVault returns a resolved path, and macOS tmpdir() is a symlink (/var -> /private/var).
+	scratch = await realpath(await mkdtemp(path.join(tmpdir(), "hashi-live-unit-")));
 	pluginDir = path.join(scratch, "build");
 	await mkdir(pluginDir);
 	await writeFile(path.join(pluginDir, "main.js"), "module.exports = {};");
