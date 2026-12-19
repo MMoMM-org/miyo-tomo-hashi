@@ -139,6 +139,8 @@ A set qualifies only at **literal 100% success**: every action is `applied: true
 
 The order is deliberate: the instructions doc is Tomo's record that the work is done, so it goes **last**. If any trash fails, Hashi stops for that set and keeps the instructions doc — otherwise Tomo would rebuild the set from the still-approved suggestions doc. A source that is already gone is a warning, not a stop. Paths outside the vault, in `.obsidian/`, `.git/`, `.trash/` or the hooks dir are never trashed. Every trashed path and warning is recorded in the run log's [Cleanup section](run-log.md#cleanup).
 
+If the instructions `.md` has no `tomo.sources` list, Hashi cannot tell whether an approved suggestions doc still exists, so it cleans up nothing for that set. An empty list (`sources: []`) is fine. Whenever a set's cleanup stops early, the run-end notice says `cleanup skipped for N set(s)`, and the developer console names the reason for each set ([#212](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/212)).
+
 Trashing follows Obsidian's **Files & Links → Deleted files** preference, exactly like `delete_source`. If that is set to *Permanently delete*, Hashi shows its one-time warning before the first run with cleanup enabled.
 
 Batch runs are judged per set: in a batch, the fully applied sets are cleaned up and the others stay. Turning the setting on also cleans up sets that were fully applied in earlier runs, the next time a run includes them.
