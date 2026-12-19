@@ -1,3 +1,9 @@
+## [0.34.2](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.1...0.34.2) (2026-12-19)
+
+### Bug Fixes
+
+* **executor:** name a skipped full-apply cleanup in the run-end notice ([#213](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/213)) ([0ad387d](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/0ad387d0dc3e447102d8bb88242010a08e166e90)), closes [#212](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/212) [#212](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/212)
+
 ## [0.34.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.0...0.34.1) (2026-12-12)
 
 ### Bug Fixes
