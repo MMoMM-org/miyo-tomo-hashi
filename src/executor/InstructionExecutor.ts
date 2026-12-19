@@ -370,6 +370,7 @@ export class InstructionExecutor {
 		// be filtered out of future runs. (Pre-fix only `applied` graduated, so
 		// already-correct notes returned skipped-already every run forever.)
 		const completedByFile = new Map<string, string[]>();
+		let cleanupIncomplete = 0;
 
 		// The action loop and post-loop flush perform vault mutations and hook
 		// callbacks that can throw (an unguarded vault op on partial state, a
@@ -614,6 +615,9 @@ export class InstructionExecutor {
 					for (const warning of report.warnings) {
 						console.warn(`[hashi:exec] cleanup ${source.sourcePath}: ${warning}`);
 					}
+					// #212: a cleanup that stopped short is otherwise only visible
+					// in the console — the run-end Notice names it.
+					if (report.warnings.length > 0) cleanupIncomplete++;
 					logWriter.appendCleanup(report);
 				}
 			}
@@ -663,7 +667,11 @@ export class InstructionExecutor {
 		}
 
 		// Step 11: fire run-end Notice
-		this.notify(`Hashi run complete — ${counts.applied} applied, ${counts.failed} failed`);
+		const cleanupNote =
+			cleanupIncomplete > 0
+				? ` · cleanup skipped for ${cleanupIncomplete} set(s), see the developer console`
+				: "";
+		this.notify(`Hashi run complete — ${counts.applied} applied, ${counts.failed} failed${cleanupNote}`);
 
 		// Steps 12 & 13 handled by execute() finally block
 		return counts;

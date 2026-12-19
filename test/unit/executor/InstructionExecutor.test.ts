@@ -1565,6 +1565,7 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		vault: FakeVaultFS,
 		settings: Partial<PluginSettings>,
 		permanentDeleteWarning?: PermanentDeleteWarningDeps,
+		notify?: (msg: string) => void,
 	): InstructionExecutor {
 		return new InstructionExecutor({
 			vault,
@@ -1573,6 +1574,7 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 			settings: makeSettings({ executionMode: "silent", ...settings }),
 			clock: fixedClock,
 			store: new Store<RunState>({ kind: "idle" }),
+			...(notify !== undefined ? { notify } : {}),
 			...(permanentDeleteWarning !== undefined ? { permanentDeleteWarning } : {}),
 		});
 	}
@@ -1616,6 +1618,43 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		const log = await vault.read(logs[0] as string);
 		expect(log).toContain("## Cleanup");
 		expect(log).toContain(`- trashed: ${set.suggestions}`);
+	});
+
+	it("names a skipped cleanup in the run-end Notice when the .md has no tomo.sources (#212)", async () => {
+		// The /note flow's instructions .md carries a tomo block without
+		// `sources`; cleanup must keep the set AND say so outside the console.
+		const vault = await freshVault();
+		await vault.create("inbox/a.md", "a");
+		const set = await seedSet(vault, "2026-12-19_a", [makeMoveNote("I01", "inbox/a.md", "notes/a.md")]);
+		vault.seedFrontMatter(set.md, { tomo: { doc_type: "instructions", state: "pending-apply" } });
+		const notify = vi.fn();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		await makeExecutor(vault, { cleanupAfterFullApply: true }, undefined, notify).execute({
+			kind: "single-file",
+			sourcePath: set.json,
+		});
+		warn.mockRestore();
+
+		for (const p of [set.json, set.md]) expect(await vault.exists(p)).toBe(true);
+		expect(notify).toHaveBeenCalledWith(
+			"Hashi run complete — 1 applied, 0 failed · cleanup skipped for 1 set(s), see the developer console",
+		);
+	});
+
+	it("keeps the run-end Notice plain when cleanup succeeded", async () => {
+		const vault = await freshVault();
+		await vault.create("inbox/a.md", "a");
+		const set = await seedSet(vault, "2026-12-19_a", [makeMoveNote("I01", "inbox/a.md", "notes/a.md")]);
+		const notify = vi.fn();
+
+		await makeExecutor(vault, { cleanupAfterFullApply: true }, undefined, notify).execute({
+			kind: "single-file",
+			sourcePath: set.json,
+		});
+
+		expect(await vault.exists(set.json)).toBe(false);
+		expect(notify).toHaveBeenCalledWith("Hashi run complete — 1 applied, 0 failed");
 	});
 
 	it("does not clean up a set with a failed or skipped-dependency action", async () => {
