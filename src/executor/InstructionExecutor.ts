@@ -608,6 +608,7 @@ export class InstructionExecutor {
 						source.sourcePath,
 						this.clock,
 						this.settings.hooksDir,
+						this.settings.tomoInboxFolder,
 					);
 					this.debug(
 						`cleanup ${source.sourcePath} — trashed=${report.trashed.length}, warnings=${report.warnings.length}`,

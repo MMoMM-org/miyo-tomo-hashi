@@ -12,6 +12,11 @@
  *      by frontmatter MERGE;
  *   3. trash every `sources[].path`, then the `.md` peer, then the `.json`.
  *
+ * Only sources inside the Tomo inbox folder are trashed. `sources[]` names the
+ * upstream inbox docs a set came from; a path outside the inbox (a filed note,
+ * e.g. the target of an amend set) is never an upstream doc, so it is skipped
+ * with a warning rather than trusted (Tomo handoff 2026-12-21, Ask 2.1).
+ *
  * The order is load-bearing: the instructions doc's `sources[]` is Tomo's only
  * record that the work is done. If the doc disappears while an approved
  * suggestions doc remains, Tomo synthesises the set again. So any trash
@@ -44,6 +49,7 @@ export async function cleanupFullyAppliedSet(
 	jsonPath: string,
 	clock: Clock,
 	hooksDir: string,
+	inboxFolder: string,
 ): Promise<CleanupReport> {
 	const mdPath = derivePeerPath(jsonPath);
 	const trashed: string[] = [];
@@ -85,6 +91,10 @@ export async function cleanupFullyAppliedSet(
 				continue;
 			}
 			const path = safe.vaultRelativePath;
+			if (!isInsideFolder(path, inboxFolder)) {
+				warnings.push(`source outside the inbox skipped: ${path}`);
+				continue;
+			}
 			if (seen.has(path)) continue;
 			seen.add(path);
 
@@ -130,6 +140,12 @@ function readSourcePaths(fm: Record<string, unknown> | undefined): string[] | nu
 		if (isRecord(entry) && typeof entry["path"] === "string") paths.push(entry["path"]);
 	}
 	return paths;
+}
+
+/** True when `path` lies inside `folder`; the vault root ("") contains every path. */
+function isInsideFolder(path: string, folder: string): boolean {
+	const root = folder.replace(/^\/+|\/+$/g, "");
+	return root === "" || path.startsWith(`${root}/`);
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {

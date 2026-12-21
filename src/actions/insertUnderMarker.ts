@@ -21,6 +21,10 @@
  *     (header+separator rows) + `after` lands the new row as the first table
  *     data row — the newest-first table-insert case (Tomo handoff 2026-06-25).
  *
+ * Heading anchors must be unambiguous: when the heading text occurs more than
+ * once (outside code fences and frontmatter) the action fails without a write
+ * rather than editing the first match (Tomo handoff 2026-12-21, Ask 2.4).
+ *
  * Behaviour guarantees (per Tomo contract):
  *   - Modify-only, never create — a missing `target_path` fails (Tomo guarantees
  *     existence before emitting; we still fail gracefully if it's gone).
@@ -42,7 +46,8 @@ import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 import { resolveAnchor } from "./anchorResolver.js";
 import { locateSection } from "./sectionLocator.js";
-import { blockAlreadyPresent, spliceLines } from "./blockInsert.js";
+import { blockAlreadyPresent, matchLineEndings, spliceLines } from "./blockInsert.js";
+import { parseHeadings } from "./markdownStructure.js";
 
 type InsertOutcome = EditOutcome;
 
@@ -81,11 +86,24 @@ function insertBlock(
 	action: InsertUnderMarkerAction,
 	value: string,
 ): ResolvedEdit {
-	const rawLines = action.content.split("\n");
+	const rawLines = matchLineEndings(content, action.content.split("\n"));
+	const headings = parseHeadings(content.split("\n"));
 
-	// Resolve (insertIndex, blockLines) per the placement × marker-type matrix.
+	if (action.anchor.type === "heading") {
+		const occurrences = headings.filter((h) => h.heading === value).length;
+		if (occurrences > 1) {
+			return {
+				kind: "failed",
+				reason: `ambiguous anchor: heading '${value}' occurs ${occurrences} times`,
+			};
+		}
+	}
+
+	// Resolve (insertIndex, blockLines, scopeStart) per the placement × marker-type
+	// matrix. scopeStart opens the region the duplicate check searches.
 	let insertIndex: number;
 	let blockLines: readonly string[];
+	let scopeStart: number | null = null;
 
 	if (action.placement === "inside" && action.anchor.type === "heading") {
 		// Heading-inside: append at the end of the heading's section. locateSection
@@ -97,6 +115,7 @@ function insertBlock(
 		const lineCount = content.split("\n").length;
 		insertIndex = section.endLine === -1 ? lineCount : section.endLine + 1;
 		blockLines = rawLines;
+		scopeStart = section.startLine;
 	} else {
 		const match = resolveAnchor(content, action.anchor);
 		if (match === null) {
@@ -114,10 +133,34 @@ function insertBlock(
 
 	// Exact-duplicate guard: Tomo does not require idempotency (each dated block
 	// differs and the user reviews it), but skipping a byte-identical block is
-	// harmless and consistent with link_to_moc.
-	if (blockAlreadyPresent(content, blockLines)) {
+	// harmless. Scoped to the section the block lands in (Tomo handoff
+	// 2026-12-21, Ask 2.3): inside + heading searches the whole heading section,
+	// every other case the span between the headings around the insert point. A
+	// match elsewhere in the note would otherwise report skipped-already, and the
+	// action would be marked applied without ever being inserted.
+	const scope = scopeStart === null ? spanBetweenHeadings(headings, insertIndex) : null;
+	const from = scopeStart ?? scope!.from;
+	const to = scopeStart === null ? scope!.to : insertIndex;
+	if (blockAlreadyPresent(content, blockLines, from, to)) {
 		return { kind: "skipped-already" };
 	}
 
 	return spliceLines(content, insertIndex, blockLines);
+}
+
+/** Lines between the nearest heading above `index` and the next one at or below it. */
+function spanBetweenHeadings(
+	headings: readonly { readonly line: number }[],
+	index: number,
+): { from: number; to: number } {
+	let from = 0;
+	let to = Number.POSITIVE_INFINITY;
+	for (const h of headings) {
+		if (h.line < index) from = h.line + 1;
+		else {
+			to = h.line;
+			break;
+		}
+	}
+	return { from, to };
 }

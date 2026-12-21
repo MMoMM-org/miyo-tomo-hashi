@@ -155,6 +155,56 @@ describe("replaceSection — failure paths", () => {
 // idempotency
 // ---------------------------------------------------------------------------
 
+// Tomo handoff 2026-12-21 (Ask 2.4).
+describe("replaceSection — ambiguous and frontmatter anchors", () => {
+	it("fails without a write when the heading occurs twice", async () => {
+		const dupDoc = ["# A", "## Status", "a", "# B", "## Status", "b"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, dupDoc);
+
+		const outcome = await replaceSection(makeAction(), makeCtx(vault));
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: "ambiguous anchor: heading 'Status' occurs 2 times",
+		});
+		expect(await vault.read(PATH)).toBe(dupDoc);
+	});
+
+	it("ignores a YAML `# comment` with the same text and replaces the real section", async () => {
+		const fmDoc = ["---", "# Status", "---", "## Status", "old"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, fmDoc);
+
+		const outcome = await replaceSection(makeAction(), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.read(PATH)).toBe(["---", "# Status", "---", "## Status", "new body"].join("\n"));
+	});
+
+	it("replaces a section in a CRLF note, keeping CRLF endings", async () => {
+		const crlf = "## Status\r\nold\r\n## Other\r\nkeep\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, crlf);
+
+		const outcome = await replaceSection(makeAction({ content: "a\nb" }), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.read(PATH)).toBe("## Status\r\na\r\nb\r\n## Other\r\nkeep\r\n");
+	});
+
+	it("never falls back to a callout with the same title", async () => {
+		const calloutOnly = ["> [!note] Status", "> old"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, calloutOnly);
+
+		const outcome = await replaceSection(makeAction(), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "failed", reason: "anchor not found: Status" });
+		expect(await vault.read(PATH)).toBe(calloutOnly);
+	});
+});
+
 describe("replaceSection — idempotency", () => {
 	it("body already equals content → skipped-already (no rewrite)", async () => {
 		const vault = new FakeVaultFS();

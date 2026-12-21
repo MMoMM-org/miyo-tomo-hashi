@@ -17,6 +17,7 @@ const PROPOSAL = "inbox/2026-10-23_moc-proposal.md";
 const NOW = new Date("2026-10-23T12:00:00.000Z");
 const clock = { now: () => NOW };
 const HOOKS_DIR = ".tomo-hashi/hooks";
+const INBOX = "inbox";
 
 async function seedSet(
 	vault: FakeVaultFS,
@@ -55,7 +56,7 @@ describe("cleanupFullyAppliedSet", () => {
 			await realTrash(path);
 		});
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
 
 		expect(flips).toEqual([
 			{
@@ -82,7 +83,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await vault.create(PROPOSAL, "p");
 		await seedSet(vault, [{ path: SUGGESTIONS }, { path: PROPOSAL }]);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
 
 		expect(report.trashed).toEqual([PROPOSAL, MD_PATH, JSON_PATH]);
 		expect(report.warnings).toEqual([`source already gone: ${SUGGESTIONS}`]);
@@ -102,7 +103,7 @@ describe("cleanupFullyAppliedSet", () => {
 			{ checksum: "no-path" },
 		]);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
 
 		expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
 		expect(report.warnings).toEqual([
@@ -112,12 +113,45 @@ describe("cleanupFullyAppliedSet", () => {
 		expect(await vault.exists(".obsidian/app.json")).toBe(true);
 	});
 
+	// Tomo handoff 2026-12-21 (Ask 2.1): an amend set targets a filed note
+	// outside the inbox. Even if it were listed as a source, it must survive.
+	it("skips a source outside the inbox folder and still cleans up the set", async () => {
+		const vault = new FakeVaultFS();
+		const filed = "Notes/Filed note.md";
+		const lookalike = "inbox-archive/old.md";
+		await vault.create(SUGGESTIONS, "s");
+		await vault.create(filed, "body");
+		await vault.create(lookalike, "old");
+		await seedSet(vault, [{ path: filed }, { path: lookalike }, { path: SUGGESTIONS }]);
+
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+
+		expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
+		expect(report.warnings).toEqual([
+			`source outside the inbox skipped: ${filed}`,
+			`source outside the inbox skipped: ${lookalike}`,
+		]);
+		expect(await vault.exists(filed)).toBe(true);
+		expect(await vault.exists(lookalike)).toBe(true);
+	});
+
+	it("accepts an inbox folder setting with surrounding slashes", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(SUGGESTIONS, "s");
+		await seedSet(vault, [{ path: SUGGESTIONS }]);
+
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, "/inbox/");
+
+		expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
+		expect(report.warnings).toEqual([]);
+	});
+
 	it("trashes nothing when the .md peer is missing", async () => {
 		const vault = new FakeVaultFS();
 		await vault.create(JSON_PATH, "{}");
 		const trash = vi.spyOn(vault, "trash");
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
 
 		expect(trash).not.toHaveBeenCalled();
 		expect(report.trashed).toEqual([]);
@@ -131,7 +165,7 @@ describe("cleanupFullyAppliedSet", () => {
 		vault.seedFrontMatter(MD_PATH, { tomo: { doc_type: "instructions" } });
 		const trash = vi.spyOn(vault, "trash");
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
 
 		expect(trash).not.toHaveBeenCalled();
 		expect(await vault.readFrontMatter(MD_PATH)).toEqual({ tomo: { doc_type: "instructions" } });
@@ -147,7 +181,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await seedSet(vault, [{ path: SUGGESTIONS }]);
 		vi.spyOn(vault, "readFrontMatter").mockResolvedValue(undefined);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
 
 		expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
 		expect(report.warnings).toEqual([]);
@@ -159,7 +193,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await seedSet(vault, [{ path: SUGGESTIONS }]);
 		vi.spyOn(vault, "trash").mockRejectedValueOnce(new Error("EACCES"));
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
 
 		expect(report.trashed).toEqual([]);
 		expect(report.warnings).toEqual([
@@ -174,7 +208,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await seedSet(vault, []);
 		vi.spyOn(vault, "trash").mockRejectedValueOnce(new Error("busy"));
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
 
 		expect(report.trashed).toEqual([]);
 		expect(report.warnings).toEqual([`trash failed: ${MD_PATH}: busy — instructions doc kept`]);
