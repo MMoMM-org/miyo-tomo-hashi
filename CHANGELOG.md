@@ -1,3 +1,9 @@
+## [0.34.4](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.3...0.34.4) (2026-12-21)
+
+### Bug Fixes
+
+* amend-safe anchors and inbox-only cleanup ([#222](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/222)) ([cf2ee3f](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/cf2ee3f8fd8454f671c4553073c1618389c74db5)), closes [MMoMM-org/miyo-tomo#299](https://github.com/MMoMM-org/miyo-tomo/issues/299)
+
 ## [0.34.3](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.2...0.34.3) (2026-12-21)
 
 ### Bug Fixes
