@@ -1,3 +1,9 @@
+## [0.34.3](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.2...0.34.3) (2026-12-21)
+
+### Bug Fixes
+
+* **ide-bridge:** negotiate the MCP protocol version on initialize ([#216](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/216)) ([7d4ecd2](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/7d4ecd2435a46cecce5bbe5ceea942ce7b32a1de))
+
 ## [0.34.2](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.1...0.34.2) (2026-12-19)
 
 ### Bug Fixes
