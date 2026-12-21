@@ -81,6 +81,7 @@ function connectClient(
 	port: number,
 	auth: string | undefined,
 	key = "dGhlIHNhbXBsZSBub25jZQ==",
+	extraHeaders: string[] = [],
 ): RawClient {
 	const socket = createConnection({ host: "127.0.0.1", port });
 	let received = Buffer.alloc(0);
@@ -116,6 +117,7 @@ function connectClient(
 	if (auth !== undefined) {
 		lines.push(`x-claude-code-ide-authorization: ${auth}`);
 	}
+	lines.push(...extraHeaders);
 	socket.on("connect", () => {
 		socket.write(lines.join("\r\n") + "\r\n\r\n");
 	});
@@ -326,6 +328,62 @@ describe("WsServer", () => {
 
 		expect(typeof result.protocolVersion).toBe("string");
 		expect((result.protocolVersion as string).length).toBeGreaterThan(0);
+	});
+
+	// ---------------------------------------------------------------------------
+	// MCP protocol version negotiation (#215, miyo-tomo#306). Claude Code 2.1.316
+	// rejects a server whose initialize answers a version outside its list, so
+	// Hashi echoes a supported requested version and otherwise offers its latest.
+	// ---------------------------------------------------------------------------
+
+	async function initializeWith(params: unknown): Promise<string> {
+		const server = build();
+		const port = await server.listen();
+		const client = track(connectClient(port, TOKEN));
+		await client.waitFor((b) => b.includes("\r\n\r\n"));
+		client.send(maskedText(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params })));
+		await client.waitFor(() => findResponse(client.frames(), 1) !== undefined);
+		const result = findResponse(client.frames(), 1)?.result as Record<string, unknown>;
+		return result.protocolVersion as string;
+	}
+
+	it.each(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"])(
+		"initialize echoes the requested supported protocolVersion %s",
+		async (requested) => {
+			expect(await initializeWith({ protocolVersion: requested, capabilities: {} })).toBe(requested);
+		},
+	);
+
+	it("initialize answers the latest supported version when the requested one is unknown", async () => {
+		expect(await initializeWith({ protocolVersion: "1999-01-01", capabilities: {} })).toBe("2025-11-25");
+	});
+
+	it("initialize answers the latest supported version when no protocolVersion is sent", async () => {
+		expect(await initializeWith(undefined)).toBe("2025-11-25");
+	});
+
+	it("echoes Sec-WebSocket-Protocol: mcp when the client offers it", async () => {
+		const server = build();
+		const port = await server.listen();
+		const client = track(
+			connectClient(port, TOKEN, undefined, ["Sec-WebSocket-Protocol: other, mcp"]),
+		);
+		await client.waitFor((b) => b.includes("\r\n\r\n"));
+		const head = client.raw().toString("utf8");
+		expect(head).toMatch(/^HTTP\/1\.1 101/);
+		expect(head).toMatch(/\r\nSec-WebSocket-Protocol: mcp\r\n/);
+	});
+
+	it("sends no Sec-WebSocket-Protocol header when the client offers none or no mcp", async () => {
+		const server = build();
+		const port = await server.listen();
+		const plain = track(connectClient(port, TOKEN));
+		const other = track(connectClient(port, TOKEN, undefined, ["Sec-WebSocket-Protocol: other"]));
+		await plain.waitFor((b) => b.includes("\r\n\r\n"));
+		await other.waitFor((b) => b.includes("\r\n\r\n"));
+		expect(plain.raw().toString("utf8")).not.toMatch(/Sec-WebSocket-Protocol/i);
+		expect(other.raw().toString("utf8")).toMatch(/^HTTP\/1\.1 101/);
+		expect(other.raw().toString("utf8")).not.toMatch(/Sec-WebSocket-Protocol/i);
 	});
 
 	it("broadcast frames an UNMASKED TEXT JSON-RPC notification to every client", async () => {

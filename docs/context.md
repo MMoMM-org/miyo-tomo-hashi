@@ -87,6 +87,10 @@ If socat connects but Claude Code still can't attach, the token doesn't match. H
 
 > Quick discriminator: **Connection refused** = nothing listening (port/enable problem). **401 / handshake failure** = listening but token rejected.
 
+### `/ide` lists Obsidian but says "Failed to connect to Obsidian"
+
+The WebSocket opens, then Claude Code drops it during the MCP `initialize` step. Hashi's icon can briefly show connected. Claude Code checks the MCP protocol version the server answers, and Hashi 0.34.2 and earlier always answered `2024-11-05`, which Claude Code 2.1.316 and later reject. Update Hashi: it now answers with the version Claude Code asks for (`2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05`), and with `2025-11-25` for any other version. With **Debug logging** on, the console shows `[hashi/ide] initialize: protocolVersion …`.
+
 ### Status shows `Error: server stopped unexpectedly`
 
 The server went down after it had started. Hashi restarts it **once**, two seconds later, so a status that reads `… restarting in 2 s` normally turns back into `Running` by itself. Clients have to reconnect.
