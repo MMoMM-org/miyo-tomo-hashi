@@ -23,7 +23,6 @@
  *                         methods are layered on top here.
  *   - `toolsList?`      : `tools/list` payload entries; defaults to [].
  *   - `serverInfo?`     : MCP serverInfo; defaults to the plugin identity.
- *   - `protocolVersion?`: MCP protocol version string.
  *   - `onClientCountChange(n)` / `onListenError(reason)` / `onServerDown?(reason)`
  *                       : the ONLY state surface. `onServerDown` fires at most
  *                         once per listen, when the server dies after a
@@ -55,8 +54,21 @@ import type { RpcError } from "./protocol";
 /** Loopback-only bind address. Any other value is refused in {@link listen}. */
 const LOOPBACK = "127.0.0.1";
 
-/** Default MCP protocol version negotiated with Claude Code. */
-const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
+/**
+ * MCP protocol versions Hashi speaks, newest first. Hashi is a tools-only
+ * server that never sends batches, so nothing it sends differs across these
+ * revisions. Claude Code 2.1.316 dropped 2024-11-05 and rejects a server that
+ * answers it (#215, miyo-tomo#306); it stays listed for older clients.
+ */
+export const SUPPORTED_PROTOCOL_VERSIONS = [
+	"2025-11-25",
+	"2025-06-18",
+	"2025-03-26",
+	"2024-11-05",
+] as const;
+
+/** The only WebSocket subprotocol Hashi accepts (Claude Code offers `mcp`). */
+const MCP_SUBPROTOCOL = "mcp";
 
 /** Default keepalive ping cadence (PRD F9). */
 const DEFAULT_PING_INTERVAL_MS = 30_000;
@@ -91,7 +103,6 @@ export type WsServerOptions = {
 	/** When supplied, version is REQUIRED so the MCP initialize response always
 	 * carries serverInfo.version — Claude Code's Zod validator requires a string. */
 	serverInfo?: { name: string; version: string };
-	protocolVersion?: string;
 	onClientCountChange: (count: number) => void;
 	onListenError: (reason: string) => void;
 	/** The server went down after a successful listen, not through stop(). */
@@ -109,6 +120,28 @@ type Client = {
 	/** Set true when we send a PING; cleared on PONG. Reaped if still set. */
 	awaitingPong: boolean;
 };
+
+/**
+ * MCP lifecycle version negotiation: answer the client's requested version when
+ * Hashi supports it, otherwise the latest version Hashi supports (the client
+ * then decides whether it can proceed).
+ */
+export function negotiateProtocolVersion(params: unknown): string {
+	const requested =
+		typeof params === "object" && params !== null
+			? (params as { protocolVersion?: unknown }).protocolVersion
+			: undefined;
+	const supported: readonly string[] = SUPPORTED_PROTOCOL_VERSIONS;
+	return typeof requested === "string" && supported.includes(requested)
+		? requested
+		: SUPPORTED_PROTOCOL_VERSIONS[0];
+}
+
+/** True when the upgrade's `Sec-WebSocket-Protocol` list offers `mcp`. */
+function offersMcpSubprotocol(header: string | undefined): boolean {
+	if (header === undefined) return false;
+	return header.split(",").some((p) => p.trim() === MCP_SUBPROTOCOL);
+}
 
 /** Build the MCP `initialize` result. */
 function initializeResult(
@@ -280,12 +313,18 @@ export class WsServer {
 		}
 
 		const accept = secWebSocketAccept(key);
+		// RFC 6455 §4.2.2: echo one subprotocol the client offered, or none.
+		const subprotocolLine = offersMcpSubprotocol(req.headers["sec-websocket-protocol"])
+			? `Sec-WebSocket-Protocol: ${MCP_SUBPROTOCOL}\r\n`
+			: "";
 		this.opts.log.debug("[hashi/ide] auth ok — sending 101 Switching Protocols");
 		socket.write(
 			"HTTP/1.1 101 Switching Protocols\r\n" +
 				"Upgrade: websocket\r\n" +
 				"Connection: Upgrade\r\n" +
-				`Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+				`Sec-WebSocket-Accept: ${accept}\r\n` +
+				subprotocolLine +
+				"\r\n",
 		);
 		this.registerClient(socket);
 	}
@@ -394,7 +433,6 @@ export class WsServer {
 
 	/** Layer the MCP handshake methods on top of the injected tool registry. */
 	private buildRegistry(): HandlerRegistry {
-		const protocolVersion = this.opts.protocolVersion ?? DEFAULT_PROTOCOL_VERSION;
 		/** Fallback version: only used by callers/tests that do not inject serverInfo.
 		 * Production always threads the real manifest version through IdeBridge. */
 		const FALLBACK_SERVER_VERSION = "0.0.0";
@@ -405,7 +443,11 @@ export class WsServer {
 		const toolsList = this.opts.toolsList ?? [];
 
 		const handshake: HandlerRegistry = {
-			initialize: () => initializeResult(protocolVersion, serverInfo),
+			initialize: (params) => {
+				const protocolVersion = negotiateProtocolVersion(params);
+				this.opts.log.debug(`[hashi/ide] initialize: protocolVersion ${protocolVersion}`);
+				return initializeResult(protocolVersion, serverInfo);
+			},
 			// Notification (no id) → dispatch returns null, no response written.
 			"notifications/initialized": () => undefined,
 			"tools/list": () => ({ tools: toolsList }),

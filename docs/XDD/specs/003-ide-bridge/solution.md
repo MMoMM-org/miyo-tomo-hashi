@@ -493,7 +493,7 @@ sequenceDiagram
 1. Claude Code reads the container lock file `~/.claude/ide/23027.lock` (written by Tomo's setup) → gets port + authToken.
 2. Opens WebSocket via socat → host `127.0.0.1:23027`, sends `x-claude-code-ide-authorization`.
 3. `wsServer` upgrade handler validates token → 401+destroy on mismatch, else 101 + register client → store `connected{clientCount}`.
-4. MCP handshake: `initialize` → server returns `{protocolVersion, capabilities:{tools:{}}, serverInfo}`; `notifications/initialized`; `tools/list` → registry minus out-of-scope tools.
+4. MCP handshake: `initialize` → server returns `{protocolVersion, capabilities:{tools:{}}, serverInfo}`, where `protocolVersion` is negotiated: the client's requested version when Hashi supports it (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`), otherwise the latest of those (#215). The 101 upgrade echoes `Sec-WebSocket-Protocol: mcp` when the client offers it; `notifications/initialized`; `tools/list` → registry minus out-of-scope tools.
 5. 友 indicator turns "IDE connected"; ping loop (30s) starts.
 
 ### Secondary Flow: openFile
