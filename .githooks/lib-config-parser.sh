@@ -23,7 +23,7 @@
 
 # Strict allowlist of accepted keys. MUST stay in sync with SDD schema.
 # shellcheck disable=SC2034   # consumed via $TCS_ALLOWED_KEYS expansion below
-TCS_ALLOWED_KEYS="TCS_PROTECTED_BRANCHES TCS_HOOK_EXCLUDE_PATHS_FILE TCS_ALLOWED_COMMIT_TYPES TCS_REQUIRE_SCOPE TCS_MAX_SUBJECT_LENGTH TCS_ENABLE_CONVENTIONAL_CHECK TCS_ENABLE_PR_PUSH_CHECK TCS_ALLOW_AMEND_ON_PROTECTED"
+TCS_ALLOWED_KEYS="TCS_PROTECTED_BRANCHES TCS_HOOK_EXCLUDE_PATHS_FILE TCS_ALLOWED_COMMIT_TYPES TCS_REQUIRE_SCOPE TCS_MAX_SUBJECT_LENGTH TCS_ENABLE_CONVENTIONAL_CHECK TCS_ENABLE_PR_PUSH_CHECK TCS_ALLOW_AMEND_ON_PROTECTED TCS_ENABLE_HARNESS_CHECK"
 
 # Per-key value validator. Returns 0 if value is acceptable for key, 1 otherwise.
 # Echoes a short reason (for stderr context) on failure.
@@ -49,7 +49,8 @@ _tcs_validate_value() {
       [[ "$val" =~ ^[a-z]+([[:space:]]+[a-z]+)*$ ]] && return 0
       return 1
       ;;
-    TCS_REQUIRE_SCOPE|TCS_ENABLE_CONVENTIONAL_CHECK|TCS_ENABLE_PR_PUSH_CHECK|TCS_ALLOW_AMEND_ON_PROTECTED)
+    TCS_REQUIRE_SCOPE|TCS_ENABLE_CONVENTIONAL_CHECK|TCS_ENABLE_PR_PUSH_CHECK|TCS_ALLOW_AMEND_ON_PROTECTED|\
+    TCS_ENABLE_HARNESS_CHECK)
       # Strict boolean: 0 or 1 (NOT true/false).
       [[ "$val" =~ ^[01]$ ]] && return 0
       return 1
