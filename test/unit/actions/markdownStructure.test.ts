@@ -42,6 +42,26 @@ describe("parseHeadings", () => {
 		expect(parseHeadings(lines)).toEqual([{ heading: "Real", level: 1, line: 0 }]);
 	});
 
+	// Tomo handoff 2026-12-21 (Ask 2.4): YAML `# comment` lines are not H1s.
+	it("skips the frontmatter block", () => {
+		const lines = ["---", "# yaml comment", "tags: [a]", "---", "# Real"];
+		expect(parseHeadings(lines)).toEqual([{ heading: "Real", level: 1, line: 4 }]);
+	});
+
+	it("treats an unclosed leading --- as body, not frontmatter", () => {
+		const lines = ["---", "# Real"];
+		expect(parseHeadings(lines)).toEqual([{ heading: "Real", level: 1, line: 1 }]);
+	});
+
+	it("treats a --- that is not on the first line as body", () => {
+		const lines = ["text", "---", "# Real", "---"];
+		expect(parseHeadings(lines)).toEqual([{ heading: "Real", level: 1, line: 2 }]);
+	});
+
+	it("parses headings in a CRLF note", () => {
+		expect(parseHeadings(["## Status\r", "body\r"])).toEqual([{ heading: "Status", level: 2, line: 0 }]);
+	});
+
 	it("ignores `#` without a following space (not an ATX heading)", () => {
 		expect(parseHeadings(["#notaheading", "#tag"])).toEqual([]);
 	});
@@ -51,6 +71,11 @@ describe("findCallout", () => {
 	it("finds a callout by type + title (case-insensitive) and reports its span", () => {
 		const lines = ["> [!Note] Daily Log", "> - a", "> - b", "", "after"];
 		expect(findCallout(lines, "note", "daily log")).toEqual({ openerLine: 0, endLine: 2 });
+	});
+
+	it("skips callout-like lines inside the frontmatter block", () => {
+		const lines = ["---", "> [!note] Log", "---", "> [!note] Log", "> body"];
+		expect(findCallout(lines, "note", "Log")).toEqual({ openerLine: 3, endLine: 4 });
 	});
 
 	it("matches any type when type is null (plain-title lookup)", () => {

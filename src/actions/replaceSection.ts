@@ -12,6 +12,11 @@
  * `inside`-on-heading computes (reuses sectionLocator). The heading line itself
  * is preserved.
  *
+ * The heading must be unambiguous: when its text occurs more than once
+ * (outside code fences and frontmatter) the action fails without a write
+ * (Tomo handoff 2026-12-21, Ask 2.4). Replacement lines take the note's line
+ * endings (CRLF stays CRLF).
+ *
  * Behaviour guarantees:
  *   - Modify-only, never create — missing `target_path` fails gracefully.
  *   - Null value / non-heading anchor / anchor-not-found → fail gracefully,
@@ -33,7 +38,8 @@ import type { ReplaceSectionAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 import { locateSection } from "./sectionLocator.js";
-import { replaceLines } from "./blockInsert.js";
+import { matchLineEndings, replaceLines } from "./blockInsert.js";
+import { parseHeadings } from "./markdownStructure.js";
 
 type ReplaceOutcome = EditOutcome;
 
@@ -66,6 +72,14 @@ function replaceBody(
 	action: ReplaceSectionAction,
 	value: string,
 ): ResolvedEdit {
+	const occurrences = parseHeadings(content.split("\n")).filter((h) => h.heading === value).length;
+	if (occurrences > 1) {
+		return {
+			kind: "failed",
+			reason: `ambiguous anchor: heading '${value}' occurs ${occurrences} times`,
+		};
+	}
+
 	const section = locateSection(content, value);
 	if (section === null || section.kind !== "heading") {
 		return { kind: "failed", reason: `anchor not found: ${value}` };
@@ -76,7 +90,7 @@ function replaceBody(
 	const body = hasTrailingNewline ? lines.slice(0, -1) : lines;
 	const start = section.startLine;
 	const endInclusive = section.endLine === -1 ? body.length - 1 : section.endLine;
-	const newLines = action.content.split("\n");
+	const newLines = matchLineEndings(content, action.content.split("\n"));
 
 	// Byte-identical body → no-op. Consistent with insert_under_marker's
 	// duplicate guard; harmless and avoids a redundant rewrite.

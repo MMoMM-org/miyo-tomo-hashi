@@ -16,11 +16,21 @@
  * True iff `block` already appears in `content` as a consecutive run of lines.
  * Generalises the single-line "is this bullet already here" check to multi-line
  * blocks; reduces to exact-line-anywhere when block.length === 1.
+ *
+ * `from`/`to` (line indexes, `to` exclusive) limit the search to one region;
+ * the default is the whole note. `insert_under_marker` passes the section the
+ * block lands in, so a matching block elsewhere is never a false skip.
  */
-export function blockAlreadyPresent(content: string, block: readonly string[]): boolean {
+export function blockAlreadyPresent(
+	content: string,
+	block: readonly string[],
+	from = 0,
+	to = Number.POSITIVE_INFINITY,
+): boolean {
 	if (block.length === 0) return true;
 	const lines = content.split("\n");
-	for (let i = 0; i + block.length <= lines.length; i++) {
+	const end = Math.min(to, lines.length);
+	for (let i = Math.max(0, from); i + block.length <= end; i++) {
 		let matched = true;
 		for (let j = 0; j < block.length; j++) {
 			if (lines[i + j] !== block[j]) {
@@ -31,6 +41,15 @@ export function blockAlreadyPresent(content: string, block: readonly string[]): 
 		if (matched) return true;
 	}
 	return false;
+}
+
+/**
+ * `lines` with a trailing `\r` added when `content` uses CRLF line endings, so
+ * an insert or replace does not mix line endings in the note. The helpers here
+ * split on `\n` only, which leaves each CRLF line carrying its `\r`.
+ */
+export function matchLineEndings(content: string, lines: readonly string[]): string[] {
+	return content.includes("\r\n") ? lines.map((line) => `${line}\r`) : [...lines];
 }
 
 /** Insert `newLines` as a block at index `at` in `content`. Preserves trailing newline. */

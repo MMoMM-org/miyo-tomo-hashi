@@ -358,6 +358,160 @@ describe("insertUnderMarker — idempotency", () => {
 	});
 });
 
+// Tomo handoff 2026-12-21 (Ask 2.3): the duplicate check is scoped to the
+// section the block lands in. A matching block elsewhere in the note must not
+// report skipped-already (the false skip that marks the action applied).
+describe("insertUnderMarker — duplicate check is section-scoped", () => {
+	it("inserts when the identical block exists only in another section", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, headingDoc);
+
+		const outcome = await insertUnderMarker(makeAction({ content: "- other" }), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect((await vault.read(PATH)).split("\n")).toEqual([
+			"# Dev Log",
+			"## Captures",
+			"- old entry",
+			"",
+			"- other",
+			"## Other",
+			"- other",
+		]);
+	});
+
+	it("after + heading inserts when the block exists only in another section", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, headingDoc);
+
+		const outcome = await insertUnderMarker(
+			makeAction({ placement: "after", content: "- other" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect((await vault.read(PATH)).split("\n")[2]).toBe("- other");
+	});
+
+	it("before + heading skips when the block already sits in the preceding section", async () => {
+		const doc = ["# Dev Log", "new", "## Captures", "- old entry"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+
+		const outcome = await insertUnderMarker(
+			makeAction({ placement: "before", content: "new" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "skipped-already" });
+		expect(await vault.read(PATH)).toBe(doc);
+	});
+
+	it("inside + callout skips when the prefixed block is already in the callout", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, calloutDoc);
+
+		const outcome = await insertUnderMarker(
+			makeAction({ anchor: { type: "callout", value: "[!note] Captures" }, content: "- old" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "skipped-already" });
+		expect(await vault.read(PATH)).toBe(calloutDoc);
+	});
+});
+
+// Tomo handoff 2026-12-21 (Ask 2.4): a heading anchor that occurs twice is
+// ambiguous. First-match-wins would edit a section Tomo may not have meant.
+describe("insertUnderMarker — ambiguous and frontmatter anchors", () => {
+	const dupDoc = ["# A", "## Captures", "- a", "# B", "## Captures", "- b"].join("\n");
+
+	it.each(["inside", "before", "after"] as const)(
+		"%s + heading fails without a write when the heading occurs twice",
+		async (placement) => {
+			const vault = new FakeVaultFS();
+			await vault.create(PATH, dupDoc);
+
+			const outcome = await insertUnderMarker(makeAction({ placement }), makeCtx(vault));
+
+			expect(outcome).toEqual({
+				kind: "failed",
+				reason: "ambiguous anchor: heading 'Captures' occurs 2 times",
+			});
+			expect(await vault.read(PATH)).toBe(dupDoc);
+		},
+	);
+
+	it("a duplicate inside a code fence does not make the anchor ambiguous", async () => {
+		const doc = ["## Captures", "- a", "```", "## Captures", "```"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+
+		const outcome = await insertUnderMarker(makeAction({ content: "- new" }), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+	});
+
+	it("a YAML `# comment` in frontmatter is not a heading anchor", async () => {
+		const doc = ["---", "# Captures", "---", "body"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+
+		const outcome = await insertUnderMarker(
+			makeAction({ placement: "after", content: "x" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "failed", reason: "anchor not found: Captures" });
+		expect(await vault.read(PATH)).toBe(doc);
+	});
+
+	it("a heading inside a callout is not a heading anchor", async () => {
+		const doc = ["> [!note] Box", "> ## Captures", "> body"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+
+		const outcome = await insertUnderMarker(makeAction(), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "failed", reason: "anchor not found: Captures" });
+	});
+
+	// Pins current behaviour: closing `#`s stay part of the heading text, so
+	// Tomo must send the anchor value as it appears in the note.
+	it("closing `#`s are part of the heading text", async () => {
+		const doc = ["## Captures ##", "- a"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+
+		expect(await insertUnderMarker(makeAction(), makeCtx(vault))).toEqual({
+			kind: "failed",
+			reason: "anchor not found: Captures",
+		});
+		expect(
+			await insertUnderMarker(
+				makeAction({ anchor: { type: "heading", value: "Captures ##" }, content: "- b" }),
+				makeCtx(vault),
+			),
+		).toEqual({ kind: "applied" });
+	});
+
+	// A CRLF note resolves its heading anchor, and the inserted lines take the
+	// note's CRLF endings.
+	it("resolves a heading anchor in a CRLF note", async () => {
+		const doc = "## Captures\r\n- a\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+
+		const outcome = await insertUnderMarker(
+			makeAction({ placement: "after", content: "- b" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.read(PATH)).toBe("## Captures\r\n- b\r\n- a\r\n");
+	});
+});
+
 // ---------------------------------------------------------------------------
 // race discipline — resolve on the content process() hands over (#180)
 // ---------------------------------------------------------------------------

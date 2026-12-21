@@ -9,8 +9,10 @@
  * — spuriously missing a structure that is present in the file. Parsing from
  * the current content is the only race-free source of truth. [miyo-tomo-hashi#68]
  *
- * Callout/heading scans skip lines inside fenced code blocks (``` / ~~~), which
- * is what the metadataCache did implicitly.
+ * Callout/heading scans skip lines inside fenced code blocks (``` / ~~~) and
+ * the leading YAML frontmatter block, which is what the metadataCache did
+ * implicitly. Without the frontmatter skip a YAML `# comment` line parses as an
+ * H1 anchor (Tomo handoff 2026-12-21, Ask 2.4).
  */
 
 export interface CalloutSpan {
@@ -35,6 +37,7 @@ const CODE_FENCE_RE = /^\s*(?:```|~~~)/;
 const CALLOUT_FIRST_LINE_RE = /^>\s*\[!(\w+)\]\s*(.*)$/;
 const CALLOUT_CONTINUATION_RE = /^>/;
 const HEADING_RE = /^(#{1,6})\s+(.*)$/;
+const FRONTMATTER_DELIMITER = "---";
 
 /**
  * Mark each line that sits inside a fenced code block. Fence delimiter lines
@@ -54,13 +57,28 @@ export function fencedLineMask(lines: readonly string[]): boolean[] {
 	return mask;
 }
 
-/** All ATX headings outside fenced code blocks, in document order. */
+/**
+ * Mark each line that is not note body: lines inside fenced code blocks and the
+ * leading frontmatter block (a `---` first line through the next `---` line,
+ * delimiters included). A `---` first line with no closing delimiter is body.
+ */
+export function nonBodyLineMask(lines: readonly string[]): boolean[] {
+	const mask = fencedLineMask(lines);
+	if ((lines[0] ?? "").trimEnd() !== FRONTMATTER_DELIMITER) return mask;
+	const close = lines.findIndex((line, i) => i > 0 && line.trimEnd() === FRONTMATTER_DELIMITER);
+	for (let i = 0; i <= close; i++) mask[i] = true;
+	return mask;
+}
+
+/** All ATX headings outside fenced code blocks and frontmatter, in document order. */
 export function parseHeadings(lines: readonly string[]): HeadingInfo[] {
-	const fenced = fencedLineMask(lines);
+	const fenced = nonBodyLineMask(lines);
 	const headings: HeadingInfo[] = [];
 	for (let i = 0; i < lines.length; i++) {
 		if (fenced[i]) continue;
-		const m = HEADING_RE.exec(lines[i] ?? "");
+		// Strip a CRLF note's trailing `\r`: `.` does not match it, so the
+		// anchored HEADING_RE would otherwise reject every heading line.
+		const m = HEADING_RE.exec((lines[i] ?? "").replace(/\r$/, ""));
 		if (m === null) continue;
 		headings.push({ heading: m[2]!.trim(), level: m[1]!.length, line: i });
 	}
@@ -68,7 +86,7 @@ export function parseHeadings(lines: readonly string[]): HeadingInfo[] {
 }
 
 /**
- * Every callout opener (outside fenced code blocks) in document order.
+ * Every callout opener (outside fenced code blocks and frontmatter) in document order.
  *
  * The counterpart to `findCallout`, which answers "where is THIS callout" for a
  * caller that already knows the `{type, title}` pair it wants. Enumeration is
@@ -80,7 +98,7 @@ export function parseHeadings(lines: readonly string[]): HeadingInfo[] {
  * the heading parse that are subject to the same #68 content-only rule.
  */
 export function enumerateCallouts(lines: readonly string[]): CalloutOpener[] {
-	const fenced = fencedLineMask(lines);
+	const fenced = nonBodyLineMask(lines);
 	const callouts: CalloutOpener[] = [];
 	for (let i = 0; i < lines.length; i++) {
 		if (fenced[i]) continue;
@@ -92,7 +110,7 @@ export function enumerateCallouts(lines: readonly string[]): CalloutOpener[] {
 }
 
 /**
- * First callout (outside code fences) whose type and title match. `type` is
+ * First callout (outside code fences and frontmatter) whose type and title match. `type` is
  * compared case-insensitively when given; null matches any callout type. `title`
  * is always compared case-insensitively. The body extends through consecutive
  * `>`-prefixed lines. Returns the span or null when no callout matches.
@@ -104,7 +122,7 @@ export function findCallout(
 ): CalloutSpan | null {
 	const wantType = type === null ? null : type.toLowerCase();
 	const wantTitle = title.trim().toLowerCase();
-	const fenced = fencedLineMask(lines);
+	const fenced = nonBodyLineMask(lines);
 
 	for (let i = 0; i < lines.length; i++) {
 		if (fenced[i]) continue;

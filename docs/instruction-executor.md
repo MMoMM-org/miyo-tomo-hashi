@@ -134,7 +134,7 @@ Off by default: applied instruction sets stay in your inbox until you delete the
 A set qualifies only at **literal 100% success**: every action is `applied: true` — applied in this run, already correct (`skipped-already`), or applied in an earlier run. One `failed`, `skipped-dependency` or `skipped-cancelled` action keeps the whole set, and so does a cancel at preview or a run that aborts. For each qualifying set, after the `applied` flags are written:
 
 1. `tomo.state` on the instructions `.md` is set to `applied` (frontmatter merge — your other keys are kept).
-2. Every path in its `tomo.sources` (e.g. the suggestions doc) goes to the trash.
+2. Every path in its `tomo.sources` (e.g. the suggestions doc) goes to the trash, if it lies inside the Tomo inbox folder. A source anywhere else, such as a filed note, is never trashed; it is skipped with a warning.
 3. The instructions `.md` goes to the trash, then the `_instructions.json`.
 
 The order is deliberate: the instructions doc is Tomo's record that the work is done, so it goes **last**. If any trash fails, Hashi stops for that set and keeps the instructions doc — otherwise Tomo would rebuild the set from the still-approved suggestions doc. A source that is already gone is a warning, not a stop. Paths outside the vault, in `.obsidian/`, `.git/`, `.trash/` or the hooks dir are never trashed. Every trashed path and warning is recorded in the run log's [Cleanup section](run-log.md#cleanup).

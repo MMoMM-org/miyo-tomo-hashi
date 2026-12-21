@@ -121,8 +121,8 @@ Insert a multi-line markdown block beneath a marker in **any** vault note (the `
 
 **Outcome:**
 - `applied` — block inserted.
-- `skipped-already` — a byte-identical block is already present.
-- `failed` — target missing, anchor value null, marker not resolvable, or `inside` + `line`/`block`. File untouched.
+- `skipped-already` — a byte-identical block is already present **in the section it would land in**: the whole heading section for `inside` + heading, otherwise the lines between the headings around the insert point. The same block elsewhere in the note does not count.
+- `failed` — target missing, anchor value null, marker not resolvable, a heading anchor whose text occurs more than once in the note (`ambiguous anchor`), or `inside` + `line`/`block`. File untouched.
 
 **Race-safe:** the marker is resolved on the note's content at the moment of writing, inside Obsidian's atomic `vault.process`. If the note changed since it was last read (editor open, sync, a plugin stamping it), the block still lands at the marker. If the marker no longer resolves, nothing is written. ([#180](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/180))
 
@@ -139,7 +139,7 @@ Insert a multi-line markdown block beneath a marker in **any** vault note (the `
 **Outcome:**
 - `applied` — section body overwritten.
 - `skipped-already` — the section body already equals `content` byte-for-byte.
-- `failed` — target missing, anchor value null, non-heading anchor, or heading not found. File untouched (never a blind write).
+- `failed` — target missing, anchor value null, non-heading anchor, heading not found, or heading text that occurs more than once in the note (`ambiguous anchor`). File untouched (never a blind write).
 
 **Race-safe:** the section is resolved on the note's content at the moment of writing, inside Obsidian's atomic `vault.process`, so a change made since the last read never shifts which lines get overwritten. If the heading no longer resolves, nothing is written. ([#180](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/180))
 
@@ -466,10 +466,11 @@ An explicit no-op. Used by Tomo when generating an instruction set where some ac
 Several actions (`link_to_moc`, `insert_under_marker`, `replace_section`, `update_log_entry`, `update_log_link`) need to find a section or line *inside* a markdown file. The shared `anchorResolver` does this with conservative parsing. An `anchor` is `{ type, value }`, with four `type`s:
 
 - `callout` — matches the callout opening line by `[!type] Title` (case-insensitive); body extends through consecutive `>`-prefixed lines.
-- `heading` — matches heading text (without leading `#`s), case-sensitive, any level.
+- `heading` — matches heading text (without leading `#`s), case-sensitive, any level. Closing `#`s are part of the text (`## Log ##` matches `Log ##`). For `insert_under_marker` and `replace_section` the text must occur once; a second heading with the same text fails as `ambiguous anchor`. The other actions take the first match.
 - `line` — matches the first body line that **contains** the value (substring).
 - `block` — matches **N consecutive lines** (the value's `\n`-joined lines), each exact after trimming trailing whitespace. For unique multi-row markers a single `line` anchor cannot express — e.g. a table's header row + separator row together, where the separator (`| --- | --- |`) alone is non-unique. `inside` is unsupported for `block`.
 
+- Headings and callouts inside fenced code blocks and inside the YAML frontmatter are ignored, so a YAML `# comment` is never a heading. CRLF notes resolve like LF notes, and inserted lines keep the note's line endings.
 - A failed match is always a `failed` outcome (or `skipped-dependency` for the MOC-creation case) — Hashi never *creates* sections or guesses positions.
 
 This is intentional. The instruction set is a precise contract from Tomo; if the vault has drifted from what Tomo expected, you should see the failure rather than have Hashi paper over it.
