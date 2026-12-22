@@ -26,12 +26,6 @@ updates:
           # Array.prototype.at). Raise it on purpose with the runtime floor.
           - dependency-name: "@types/node"
             update-types: ["version-update:semver-major"]
-          # semantic-release 26 needs Node >= 26.13 and the new
-          # @semantic-release/core (CI and local dev run 22/24), and still
-          # bundles a tar-vulnerable npm (#207). Migrate the release tooling
-          # on purpose, not via a routine bump.
-          - dependency-name: "semantic-release"
-            update-types: ["version-update:semver-major"]
       groups:
           # One PR per lane keeps the release noise down; majors stay separate
           # so a breaking bump is never buried in a batch.

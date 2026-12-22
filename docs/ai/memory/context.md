@@ -127,6 +127,8 @@ Releases are automated by **semantic-release** on every push to `main`. The work
 
 **Pipeline-fix history:** prior to 2026-05-07 the workflow trigger and `.releaserc.json` both pointed at `master` while the actual default branch is `main`, so the pipeline never fired and `0.1.0` was set manually in `package.json`/`manifest.json` only. Both refs were corrected in the same PR that opened semantic-release for `0.2.0`.
 
+**Node floor (#210):** semantic-release 26 and its plugins need Node >= 26.13. Only the release job (`release.yml`, `node-version: 26`) runs them; CI (24), live tests (22.x) and local dev stay on their versions, and `npm ci` there only prints `EBADENGINE` warnings. Local dry run: `npx -y node@26 node_modules/semantic-release/bin/semantic-release.js --dry-run --no-ci`.
+
 **For maintainers:** do not bump `package.json`/`manifest.json`/`versions.json` by hand; let conventional commits and the pipeline do it. The version files are listed as `@semantic-release/git` assets and committed automatically as `chore(release): X.Y.Z [skip ci]`.
 
 ## Deferred Review Items (2026-04-25 multi-batch review)
