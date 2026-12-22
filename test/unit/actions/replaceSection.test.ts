@@ -252,3 +252,103 @@ describe("replaceSection — resolves on the content process() hands over", () =
 		expect(await vault.read(PATH)).toBe(doc);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// v5 section fingerprint (Tomo spec 051; handoff 2026-12-21
+// amend-v5-section-fingerprint-contract). The vectors are Tomo's, shared so
+// both sides hash the same bytes.
+// ---------------------------------------------------------------------------
+
+describe("replaceSection — expected_section_sha256", () => {
+	const VECTOR_NOTE = "# T\n\n## A\nx\n\n### s\ny\n## B\nz\n";
+	const SHA_A = "34facf5e30e84d478fd73330747250878f91fd0b39e1e42c4548870494088249";
+	const SHA_B = "594e519ae499312b29433b7dd8a97ff068defcba9755b6d5d00e84c524d67b06";
+	const SHA_EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+	const withSha = (heading: string, sha: string, content = "new") =>
+		makeAction({ anchor: { type: "heading", value: heading }, content, expected_section_sha256: sha });
+
+	it.each([
+		["A (sub-heading inside the span)", VECTOR_NOTE, "A", SHA_A, "# T\n\n## A\nnew\n## B\nz\n"],
+		["B (section runs to EOF)", VECTOR_NOTE, "B", SHA_B, "# T\n\n## A\nx\n\n### s\ny\n## B\nnew\n"],
+		["E (empty section)", "## E\n## F\n", "E", SHA_EMPTY, "## E\nnew\n## F\n"],
+	])("replaces when the fingerprint matches — vector %s", async (_label, note, heading, sha, after) => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, note);
+
+		const outcome = await replaceSection(withSha(heading, sha), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.read(PATH)).toBe(after);
+	});
+
+	it("fails and writes nothing when the section changed since Tomo read it", async () => {
+		const edited = VECTOR_NOTE.replace("\nx\n", "\nx edited by the user\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, edited);
+
+		const outcome = await replaceSection(withSha("A", SHA_A), makeCtx(vault));
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: `section 'A' in ${PATH} changed since Tomo read it — nothing replaced; ask Tomo to redo the change`,
+		});
+		expect(await vault.read(PATH)).toBe(edited);
+	});
+
+	it("checks the fingerprint inside vault.process, on the content it hands over", async () => {
+		const vault = await changedUnderneath(PATH, VECTOR_NOTE, (c) => c.replace("\ny\n", "\ny2\n"));
+
+		const outcome = await replaceSection(withSha("A", SHA_A), makeCtx(vault));
+
+		expect(outcome.kind).toBe("failed");
+		expect(await vault.read(PATH)).toBe(VECTOR_NOTE);
+	});
+
+	it("checks before the identical-body skip, so a re-apply fails as changed", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, VECTOR_NOTE);
+		const action = withSha("B", SHA_B, "replaced");
+
+		expect(await replaceSection(action, makeCtx(vault))).toEqual({ kind: "applied" });
+		const afterFirst = await vault.read(PATH);
+
+		const second = await replaceSection(action, makeCtx(vault));
+		expect(second.kind).toBe("failed");
+		expect(await vault.read(PATH)).toBe(afterFirst);
+	});
+
+	it("hashes a CRLF note like its LF twin (one trailing \\r stripped per line)", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, VECTOR_NOTE.replace(/\n/g, "\r\n"));
+
+		const outcome = await replaceSection(withSha("A", SHA_A), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+	});
+
+	it("never puts content or the hash in the failure reason", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, "## A\nsecret text\n");
+
+		const outcome = await replaceSection(withSha("A", SHA_A), makeCtx(vault));
+
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind === "failed") {
+			expect(outcome.reason).not.toContain("secret");
+			expect(outcome.reason).not.toMatch(/[0-9a-f]{64}/);
+		}
+	});
+
+	it("without the field (v3/v4 sets) replaces as before", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, VECTOR_NOTE);
+
+		const outcome = await replaceSection(
+			makeAction({ anchor: { type: "heading", value: "B" } }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "applied" });
+	});
+});

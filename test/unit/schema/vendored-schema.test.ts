@@ -20,12 +20,12 @@ function loadSchema(): SchemaRoot {
 }
 
 describe("src/schema/instructions.schema.json — vendored Tomo schema (ADR-2)", () => {
-	it("schema_version accepts exactly '3' and '4' (v4 is additive, #179)", () => {
+	it("schema_version accepts exactly '3', '4' and '5' (v4 additive #179, v5 Tomo spec 051)", () => {
 		const schema = loadSchema();
 		const versionDef = (schema.properties as Record<string, unknown>)["schema_version"] as {
 			enum: string[];
 		};
-		expect(versionDef.enum).toEqual(["3", "4"]);
+		expect(versionDef.enum).toEqual(["3", "4", "5"]);
 	});
 
 	it("$defs/applied_field is present (Tomo v0.7.0+ structural marker)", () => {

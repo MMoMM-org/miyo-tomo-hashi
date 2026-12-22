@@ -135,11 +135,14 @@ Insert a multi-line markdown block beneath a marker in **any** vault note (the `
 | `target_path` | string | Vault-relative path of an existing note. Modify-only. |
 | `anchor` | object | `{ type: "heading", value }`. **Must** be a `heading` anchor in v1; other types fail gracefully. |
 | `content` | string | Multi-line block that replaces the section body (line after the heading down to the next same-or-higher heading, or EOF). The heading line itself is preserved. |
+| `expected_section_sha256` | string | SHA-256 (lowercase hex) of the section body as Tomo read it. **Required** from instructions wire `schema_version` 5; absent in version 3 and 4 sets. |
+
+**Section fingerprint (version 5):** before it writes, Hashi hashes the section body as it is now: each line with one trailing `\r` removed, joined with `\n`, UTF-8. If that differs from `expected_section_sha256`, you edited the section after Tomo read it, so the action fails, nothing is replaced, and the reason says `section '<heading>' in <path> changed since Tomo read it — nothing replaced; ask Tomo to redo the change`. Your text is never overwritten. Applying the same set a second time also fails this way, because the section now holds the new text.
 
 **Outcome:**
 - `applied` — section body overwritten.
 - `skipped-already` — the section body already equals `content` byte-for-byte.
-- `failed` — target missing, anchor value null, non-heading anchor, heading not found, or heading text that occurs more than once in the note (`ambiguous anchor`). File untouched (never a blind write).
+- `failed` — target missing, anchor value null, non-heading anchor, heading not found, heading text that occurs more than once in the note (`ambiguous anchor`), or a section that changed since Tomo read it (fingerprint mismatch). File untouched (never a blind write).
 
 **Race-safe:** the section is resolved on the note's content at the moment of writing, inside Obsidian's atomic `vault.process`, so a change made since the last read never shifts which lines get overwritten. If the heading no longer resolves, nothing is written. ([#180](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/180))
 

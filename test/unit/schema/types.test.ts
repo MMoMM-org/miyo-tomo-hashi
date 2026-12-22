@@ -86,8 +86,8 @@ describe("InstructionSet", () => {
 	});
 
 	it("schema_version is typed as the accepted string literals, not numbers", () => {
-		// Type-level: "3" | "4" (strings) — v4 is additive, so v3 still validates (#179).
-		expectTypeOf<InstructionSet["schema_version"]>().toEqualTypeOf<"3" | "4">();
+		// Type-level: "3" | "4" | "5" (strings) — v4 additive (#179), v5 Tomo spec 051.
+		expectTypeOf<InstructionSet["schema_version"]>().toEqualTypeOf<"3" | "4" | "5">();
 	});
 
 	it("actions field is a readonly array of Action", () => {

@@ -17,6 +17,14 @@
  * (Tomo handoff 2026-12-21, Ask 2.4). Replacement lines take the note's line
  * endings (CRLF stays CRLF).
  *
+ * Section fingerprint (schema_version 5, Tomo spec 051): when the action
+ * carries `expected_section_sha256`, the body span is hashed on the content
+ * `vault.process` hands over and compared BEFORE the identical-body skip. A
+ * mismatch means the user edited the section after Tomo read it, so the action
+ * fails and nothing is written (ADR-029 §4: no component overwrites data). The
+ * handler checks whenever the field is present; the schema makes it required
+ * for v5 sets. `node:crypto` because the process callback is synchronous.
+ *
  * Behaviour guarantees:
  *   - Modify-only, never create — missing `target_path` fails gracefully.
  *   - Null value / non-heading anchor / anchor-not-found → fail gracefully,
@@ -34,6 +42,7 @@
  *  024-tag-handler-framework]
  */
 
+import { createHash } from "node:crypto";
 import type { ReplaceSectionAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
@@ -95,9 +104,28 @@ function replaceBody(
 	// Byte-identical body → no-op. Consistent with insert_under_marker's
 	// duplicate guard; harmless and avoids a redundant rewrite.
 	const existing = body.slice(start, endInclusive + 1);
+
+	const expected = action.expected_section_sha256;
+	if (expected !== undefined && sectionSha256(existing) !== expected) {
+		return {
+			kind: "failed",
+			reason: `section '${value}' in ${action.target_path} changed since Tomo read it — nothing replaced; ask Tomo to redo the change`,
+		};
+	}
+
 	if (existing.length === newLines.length && existing.every((l, i) => l === newLines[i])) {
 		return { kind: "skipped-already" };
 	}
 
 	return replaceLines(content, start, section.endLine, newLines);
+}
+
+/**
+ * The v5 section fingerprint: one trailing `\r` removed per line, joined with
+ * `\n`, UTF-8, SHA-256, lowercase hex. No other normalisation, so it matches
+ * the bytes Tomo hashed on its Kado read. An empty section hashes "".
+ */
+function sectionSha256(lines: readonly string[]): string {
+	const text = lines.map((line) => line.replace(/\r$/, "")).join("\n");
+	return createHash("sha256").update(text, "utf8").digest("hex");
 }
