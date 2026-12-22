@@ -44,7 +44,7 @@ describe("validate", () => {
 		}
 	});
 
-	it("rejects schema_version '0' with PRD F2 'expected 3 or 4, got 0' message (M14)", () => {
+	it("rejects schema_version '0' with PRD F2 'expected 3 or 4 or 5, got 0' message (M14)", () => {
 		const result = validate({ ...VALID_FIXTURE, schema_version: "0" });
 		expect(result.ok).toBe(false);
 		if (!result.ok) {
@@ -52,12 +52,12 @@ describe("validate", () => {
 			// with both expected and actual values, so it can drive the
 			// "upgrade Hashi" prompt without re-parsing AJV's generic msg.
 			expect(result.message).toBe(
-				"Schema version mismatch — expected 3 or 4, got 0",
+				"Schema version mismatch — expected 3 or 4 or 5, got 0",
 			);
 		}
 	});
 
-	it("rejects schema_version '1' with PRD F2 'expected 3 or 4, got 1' message (spec 027 ADR-3 lockstep)", () => {
+	it("rejects schema_version '1' with PRD F2 'expected 3 or 4 or 5, got 1' message (spec 027 ADR-3 lockstep)", () => {
 		// A v1 instruction set hitting v2-only Hashi must fail loud with the
 		// version mismatch — the lockstep fail-loud guarantee — not a confusing
 		// missing-field error from the origin_inbox_item → source_inbox_item rename.
@@ -65,7 +65,7 @@ describe("validate", () => {
 		expect(result.ok).toBe(false);
 		if (!result.ok) {
 			expect(result.message).toBe(
-				"Schema version mismatch — expected 3 or 4, got 1",
+				"Schema version mismatch — expected 3 or 4 or 5, got 1",
 			);
 		}
 	});
@@ -81,11 +81,11 @@ describe("validate", () => {
 		expect(validate({ ...VALID_FIXTURE, schema_version: "3" }).ok).toBe(true);
 	});
 
-	it("rejects a too-new schema_version with the PRD F2 message naming both accepted values", () => {
-		const result = validate({ ...VALID_FIXTURE, schema_version: "5" });
+	it("rejects a too-new schema_version with the PRD F2 message naming every accepted value", () => {
+		const result = validate({ ...VALID_FIXTURE, schema_version: "6" });
 		expect(result.ok).toBe(false);
 		if (!result.ok) {
-			expect(result.message).toBe("Schema version mismatch — expected 3 or 4, got 5");
+			expect(result.message).toBe("Schema version mismatch — expected 3 or 4 or 5, got 6");
 		}
 	});
 
@@ -892,5 +892,63 @@ describe("replace_between_markers (wire shape)", () => {
 	it("rejects a missing end_marker", () => {
 		const { end_marker: _dropped, ...withoutEnd } = base;
 		expect(validate(withActions([withoutEnd])).ok).toBe(false);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// v5 — replace_section section fingerprint (Tomo spec 051, handoff
+// 2026-12-21 amend-v5-section-fingerprint-contract)
+// ---------------------------------------------------------------------------
+
+describe("schema_version 5 — expected_section_sha256 on replace_section", () => {
+	const SHA = "34facf5e30e84d478fd73330747250878f91fd0b39e1e42c4548870494088249";
+	const setOf = (version: string, actions: unknown[]) => ({
+		schema_version: version,
+		type: "tomo-instructions",
+		generated: "2026-12-22T10:00:00Z",
+		profile: null,
+		actions,
+	});
+	const replace = (extra: Record<string, unknown> = {}) => ({
+		id: "I01",
+		action: "replace_section",
+		target_path: "Notes/Filed.md",
+		anchor: { type: "heading", value: "A" },
+		content: "new",
+		...extra,
+	});
+
+	it("accepts a v5 replace_section carrying the fingerprint", () => {
+		expect(validate(setOf("5", [replace({ expected_section_sha256: SHA })])).ok).toBe(true);
+	});
+
+	it("rejects a v5 replace_section without the fingerprint", () => {
+		const result = validate(setOf("5", [replace()]));
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.message).toContain("expected_section_sha256");
+	});
+
+	it.each([
+		["upper-case hex", SHA.toUpperCase()],
+		["63 characters", SHA.slice(1)],
+		["non-hex", "z".repeat(64)],
+	])("rejects a fingerprint that is %s", (_label, value) => {
+		expect(validate(setOf("5", [replace({ expected_section_sha256: value })])).ok).toBe(false);
+	});
+
+	it("accepts a v4 replace_section without the fingerprint (behaves as today)", () => {
+		expect(validate(setOf("4", [replace()])).ok).toBe(true);
+	});
+
+	it("does not require the fingerprint on other v5 kinds", () => {
+		const insert = {
+			id: "I02",
+			action: "insert_under_marker",
+			target_path: "Notes/Filed.md",
+			anchor: { type: "heading", value: "A" },
+			placement: "inside",
+			content: "x",
+		};
+		expect(validate(setOf("5", [insert, makeSkip(2)])).ok).toBe(true);
 	});
 });

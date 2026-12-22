@@ -147,6 +147,12 @@ export interface ReplaceSectionAction extends ActionBase {
 	readonly target_path: string;
 	readonly anchor: Anchor;
 	readonly content: string;
+	/**
+	 * SHA-256 (lowercase hex) of the section body Tomo read. Required from
+	 * schema_version 5 (Tomo spec 051); absent on v3/v4 sets. When present the
+	 * handler refuses to replace a section that changed since.
+	 */
+	readonly expected_section_sha256?: string;
 }
 
 /**
@@ -404,7 +410,7 @@ export interface TomoBlock {
 // ---------------------------------------------------------------------------
 
 export interface InstructionSet {
-	readonly schema_version: "3" | "4";
+	readonly schema_version: "3" | "4" | "5";
 	readonly type: "tomo-instructions";
 	readonly generated: string;
 	readonly profile: string | null;
