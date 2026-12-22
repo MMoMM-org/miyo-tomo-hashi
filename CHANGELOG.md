@@ -1,3 +1,9 @@
+## [0.35.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.4...0.35.0) (2026-12-22)
+
+### Features
+
+* **schema:** accept instructions wire v5 with the replace_section fingerprint ([#223](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/223)) ([246f6c2](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/246f6c274802209a6014e932290d5c71e6e4b785)), closes [MMoMM-org/miyo-tomo#299](https://github.com/MMoMM-org/miyo-tomo/issues/299) [#222](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/222)
+
 ## [0.34.4](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.3...0.34.4) (2026-12-21)
 
 ### Bug Fixes
