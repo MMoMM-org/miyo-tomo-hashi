@@ -98,6 +98,26 @@ interface FakeView {
 }
 
 /** The document of another window (settings, popout); jsdom gives a created document no window. */
+/**
+ * A popout window's own `getComputedStyle`, faked for a document that has no
+ * window. jsdom 31 no longer computes styles for an element of another document
+ * (every property reads ""), so the main window's result is only the fallback
+ * and the element's inline style wins, which is what a real popout reports for
+ * the inline values these tests set.
+ */
+function popoutComputedStyle(el: Element): CSSStyleDeclaration {
+	const computed = window.getComputedStyle(el);
+	const inline = (el as HTMLElement).style;
+	return new Proxy(computed, {
+		get(target, prop) {
+			const own = typeof prop === "string" ? (inline as unknown as Record<string, unknown>)[prop] : undefined;
+			if (typeof own === "string" && own !== "") return own;
+			const value: unknown = Reflect.get(target, prop, target);
+			return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+		},
+	});
+}
+
 function otherDocument(title: string, view: FakeView = { closed: false }): Document {
 	const doc = document.implementation.createHTMLDocument(title);
 	Object.defineProperty(doc, "defaultView", { get: () => view });
@@ -203,7 +223,7 @@ type Mode = "modal" | "window";
 
 /** Mounts the settings in the main document (modal) or in a document of their own (window); returns that document. */
 function mountSettings(mode: Mode, markup: string, appExtra: Record<string, unknown> = {}): Document {
-	const doc = mode === "modal" ? document : otherDocument("Settings", { closed: false, getComputedStyle: (el) => window.getComputedStyle(el) });
+	const doc = mode === "modal" ? document : otherDocument("Settings", { closed: false, getComputedStyle: popoutComputedStyle });
 	const holder = doc.createElement("div");
 	holder.innerHTML = markup;
 	doc.body.append(holder);
