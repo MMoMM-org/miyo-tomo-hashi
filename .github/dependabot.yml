@@ -26,6 +26,11 @@ updates:
           # Array.prototype.at). Raise it on purpose with the runtime floor.
           - dependency-name: "@types/node"
             update-types: ["version-update:semver-major"]
+          # typescript-eslint peers on typescript <6.1, so a major bump fails
+          # npm ci with ERESOLVE (#100). The upgrade to 7 is tracked in #162
+          # and done by hand together with typescript-eslint.
+          - dependency-name: "typescript"
+            update-types: ["version-update:semver-major"]
       groups:
           # One PR per lane keeps the release noise down; majors stay separate
           # so a breaking bump is never buried in a batch.
