@@ -36,9 +36,8 @@ suggest-requested finding still has no target). Parts:
   suggest-pending-gate.md`) with a **push-back**: the field is derivable from `suggest_requested &&
   !suggested` (both shipped) — asked Tomo keep-explicit-field vs derive. **Open: Tomo's answer.**
 
-**Follow-up debt:** `GardenAuditTab.ts` is ~620 LOC, over the 500 L2 soft band — extract
-`renderCandidateChips`/`renderChipRow` (and/or card renderers) into a sibling; banner + suggest +
-target + note-nav already extracted, tab still over budget.
+**Follow-up debt (resolved 2026-12-23, #226):** `GardenAuditTab.ts` had grown to 666 LOC; split
+into `findingDetail.ts`, `CandidateChips.ts` and `AdvisoryDetail.ts` (tab now 504 LOC).
 
 ## Garden-Audit executor actions + QA polish landed (2026-07-23)
 
@@ -74,7 +73,7 @@ stale-render guard (`DeadLinkContextView.ts`), side-split + hover-preview naviga
 `registerHoverLinkSource` wired in onload (boundary-validation catch — the mock can't
 see Page Preview registration). 1850 tests / build / lint green at `052af85`.
 **Phase 7 (final): integration, styles & polish.** Carried-in polish list: extract
-`renderCandidateChips`/`renderChipRow` from `GardenAuditTab.ts` (~535 LOC); code-fence
+`renderCandidateChips`/`renderChipRow` from `GardenAuditTab.ts` (~535 LOC; done in #226); code-fence
 heading edge in deadLinkContext; `deadTarget === undefined` branch test; optional
 hover-preview for the suggestions editor (display name "Tomo editor" already umbrella);
 lock the registerHoverLinkSource display string in the main.integration test.
@@ -89,7 +88,7 @@ re-vendored (ADR-7), T5.4 shipped (`SuggestControl.ts`: toggle + pending /
 (1818 tests, build, lint; drift-checked). Handoff pair closed `done` both ways. Next:
 Phase 6 (dead-link context T6.1, open-beside/hover T6.2), then Phase 7 (integration,
 styles, polish — carry-over item: extract `renderCandidateChips`/`renderChipRow` from
-`GardenAuditTab.ts` (~525 LOC, over the 500 soft band)).
+`GardenAuditTab.ts` (~525 LOC, over the 500 soft band); done in #226).
 
 Wire-gap history (short): T5.4 was blocked half a day because "suggest pending" vs
 "ran-and-empty" were wire-identical and `decision` is `additionalProperties:false` — the

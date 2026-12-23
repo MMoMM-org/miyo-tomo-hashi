@@ -11,6 +11,11 @@ npm install
 
 `npm install` (or `npm ci` for lockfile-pinned installs) gets you a working dev environment.
 
+**Node:** 22 or newer for build, test and lint (CI runs 24, the live tests 22.x).
+The release tooling (semantic-release 26 and its plugins) needs Node >= 26.13, but
+only the release workflow runs it. On an older Node, `npm install`/`npm ci` print
+`EBADENGINE` warnings for those packages; they are harmless for development.
+
 ## Build
 
 ```bash
@@ -29,7 +34,7 @@ npm run test:coverage # vitest with v8 coverage
 npm run test:live    # live integration tests (requires Docker + a Tomo container running)
 ```
 
-The default `vitest run` covers ~800 unit tests across 56 files. Live tests are excluded from the default config and run only via `test:live`.
+The default `vitest run` covers ~3,800 unit tests across ~210 files. Live tests are excluded from the default config and run only via `test:live`.
 
 ### Live Obsidian checks
 

@@ -86,7 +86,7 @@ recorded here for the Dependabot/Obsidian-bot audit trail.
 |---|---|---|---|
 | [GHSA-5xrq-8626-4rwp](https://github.com/advisories/GHSA-5xrq-8626-4rwp) / CVE-2026-47429 — **critical**, Vitest UI server arbitrary file read/execute | `vitest` (`< 4.1.0`) | direct devDependency (test runner) | **Bumped `vitest` → `^4.1.8`** |
 | [GHSA-58qx-3vcg-4xpx](https://github.com/advisories/GHSA-58qx-3vcg-4xpx) — moderate, `ws` uninitialized memory disclosure | `ws` | transitive under the vitest/jsdom test tree | Cleared via `npm audit fix` |
-| [GHSA-jxxr-4gwj-5jf2](https://github.com/advisories/GHSA-jxxr-4gwj-5jf2) — moderate, `brace-expansion` DoS | `brace-expansion@5.0.5` | `@semantic-release/npm` → **vendored `npm` CLI** (`node_modules/npm/node_modules/…`) | **Accepted** — see below |
+| [GHSA-jxxr-4gwj-5jf2](https://github.com/advisories/GHSA-jxxr-4gwj-5jf2) — moderate, `brace-expansion` DoS | `brace-expansion@5.0.5` | `@semantic-release/npm` → **vendored `npm` CLI** (`node_modules/npm/node_modules/…`) | **Accepted**, then cleared by the npm 12 that `@semantic-release/npm` 14 vendors (#210) — see below |
 
 ### `vitest` — critical, but the vulnerable path was never reachable
 
@@ -109,17 +109,23 @@ first-party arguments, and ships nothing. Bumping it would mean replacing the
 `@semantic-release/npm` wrapper, which is out of proportion to a moderate DoS in
 a release-only tool. Accepted and tracked here.
 
+Update (2026-12-23, #210): semantic-release 26 brings `@semantic-release/npm`
+14, which vendors npm 12 with a patched `brace-expansion`; `npm audit` no
+longer reports it. Other advisories inside the vendored npm CLI (for example
+`tar`) remain release-only and are handled the same way.
+
 ## Reproduce (dev advisories)
 
 ```bash
 npm audit --omit=dev   # → 0 vulnerabilities (nothing reaches the bundle)
-npm ls vitest          # → vitest@4.1.8
-npm ls brace-expansion # → only the vendored npm@… copy remains (release-only)
+npm ls vitest          # → vitest@5.x (past the < 4.1.0 advisory range)
+npm audit              # → remaining findings sit in node_modules/npm/… (release-only)
 ```
 
 ---
 
-*Last reviewed: 2026-06-03 — added development-only advisory section: vitest
+*Last reviewed: 2026-12-23 — semantic-release 26 (#210) cleared the
+vendored brace-expansion advisory; reproduce commands refreshed. 2026-06-03 — added development-only advisory section: vitest
 critical (GHSA-5xrq-8626-4rwp) bumped to 4.1.8, ws cleared, brace-expansion in
 the vendored npm CLI accepted. Earlier: fast-uri / protobufjs / uuid runtime
 advisories resolved via pinned `overrides` after bundle-level reachability
