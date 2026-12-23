@@ -1,6 +1,6 @@
 #!/bin/bash
-# tcs-git-helpers: v2.7.2
-# tcs-git-helpers-bundle: h15
+# tcs-git-helpers: v2.7.5
+# tcs-git-helpers-bundle: h16
 # post-merge — tcs-git-helpers repo-side hook: integrity gate, agent harness
 # check, stale-branch surfacing
 #

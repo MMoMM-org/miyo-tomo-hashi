@@ -92,6 +92,15 @@ parse_tcs_config() {
     # 1. Strip trailing CR (CRLF tolerance).
     line="${line%$'\r'}"
 
+    # 1a. Hard line-length cap (key + '=' + value ≤ 320 chars; value ≤ 256),
+    #     on the raw line, before the whitespace trims below: they cost
+    #     O(n²) in the line length, so a long blank-padded line took seconds
+    #     (#346). Padding and comments count towards the cap.
+    if [ "${#line}" -gt 320 ]; then
+      printf 'tcs-git-helpers: ignoring line %d (over 320 chars)\n' "$lineno" >&2
+      continue
+    fi
+
     # 2. Strip leading whitespace (spaces/tabs).
     while [ -n "$line" ] && [ "${line#[[:space:]]}" != "$line" ]; do
       line="${line#[[:space:]]}"
@@ -116,17 +125,11 @@ parse_tcs_config() {
     done
     [ -z "$line" ] && continue
 
-    # 7. Hard line-length cap (key + '=' + value ≤ 320 chars; value ≤ 256).
-    if [ "${#line}" -gt 320 ]; then
-      printf 'tcs-git-helpers: ignoring line %d (over 320 chars)\n' "$lineno" >&2
-      continue
-    fi
-
     # 8. Strict KV grammar.
     #    NOTE: bash 3.2's regex engine has a known quirk where bounded
     #    quantifiers ({m,n}) anchored with `$` fail to match valid input.
     #    We therefore use unbounded quantifiers and rely on the explicit
-    #    line-length cap above (≤320) plus per-key value validators.
+    #    line-length cap in step 1a (≤320) plus per-key value validators.
     if [[ ! "$line" =~ ^[A-Z][A-Z0-9_]*=.*$ ]]; then
       printf 'tcs-git-helpers: ignoring malformed line %d in %s\n' \
         "$lineno" "$config_file" >&2

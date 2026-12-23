@@ -420,8 +420,9 @@ _harness_trim_into() {
 # keys never reach the caller, and the environment never overrides the
 # file. Its per-line warnings are dropped: the hook's own parse of the same
 # file reports them; only a rejected harness value gets one skip line.
-# Lines over _HARNESS_CFG_MAX_LINE characters are dropped first: the parser
-# strips leading blanks one character at a time before its own length cap.
+# Lines over _HARNESS_CFG_MAX_LINE characters are dropped first. Since #346
+# the parser caps raw lines itself before trimming; this filter predates that
+# and stays as a guard for a bundle mixing an older parser.
 _harness_cfg_enabled() {
   local val raw kept="" nl='
 '
