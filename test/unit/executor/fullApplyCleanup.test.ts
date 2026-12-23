@@ -172,6 +172,20 @@ describe("cleanupFullyAppliedSet", () => {
 		expect(report.warnings).toEqual([`no cleanup: no tomo.sources on ${MD_PATH}`]);
 	});
 
+	// #212: a /note set has no upstream docs, so Tomo stamps `sources: []`
+	// (miyo-tomo#302). An empty list is not a missing one: the set itself is
+	// cleaned up. Only the absent key keeps it (test above).
+	it("cleans up the set itself when tomo.sources is an empty list", async () => {
+		const vault = new FakeVaultFS();
+		await seedSet(vault, []);
+
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+
+		expect(report).toEqual({ fileId: JSON_PATH, trashed: [MD_PATH, JSON_PATH], warnings: [] });
+		expect(await vault.exists(MD_PATH)).toBe(false);
+		expect(await vault.exists(JSON_PATH)).toBe(false);
+	});
+
 	// Real-vault regression (#146 QA): the peer-checkbox ticks rewrite the .md
 	// right before cleanup, so Obsidian's metadataCache is mid-rebuild and
 	// readFrontMatter returns undefined. Sources must come from the file itself.
