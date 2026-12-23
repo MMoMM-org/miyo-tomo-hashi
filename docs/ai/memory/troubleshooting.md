@@ -177,3 +177,15 @@ suite covers it.
 `edit_note_text` and `resolve_dead_link` recomputed their edit on `current` but took their
 `skipped-already` / frontmatter-only decision on the earlier `cachedRead`; a match that appeared
 in between graduated to `applied: true` unwritten. They now decide inside the transform too (#185).
+
+## "Clean up after full apply" leaves a fully applied set in the inbox (#212)
+**Symptom:** the setting is on, every action applied, yet the `_instructions.md`/`.json` stay.
+The dev console shows `no cleanup: no tomo.sources on …`; since #213 the run-end Notice adds
+`cleanup skipped for N set(s)`.
+**Cause:** the `.md` peer has no `tomo.sources` key. `fullApplyCleanup` refuses on purpose
+(ADR-018 §4). Tomo's `/note` flow omitted the key until MMoMM-org/miyo-tomo#302 (2026-12-20),
+which stamps `sources: []`. Empty list = clean up the set itself; absent key = keep it (both pinned
+in `fullApplyCleanup.test.ts`, #231). If it recurs: the Tomo instance predates #302, or a new
+Tomo flow forgot `sources`, so fix Tomo, not the guard.
+**Related (Tomo handoff 2026-12-21, Ask 2.1):** cleanup used to trash any listed source, even
+outside the inbox (an amend set targets a filed note). Since #222 only inbox sources are trashed.
