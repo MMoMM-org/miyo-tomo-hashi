@@ -32,9 +32,9 @@
  * An advisory finding (`duplicate_stem`/`stale_moc` — never `fixable`, never
  * carries a `decision`) renders through `renderAdvisoryCard` (T5.5): a
  * strictly read-only card, dimmed via `.hashi-ga-card--advisory`, showing
- * only its per-check detail (colliding paths / last-modified) — no Apply
- * toggle, target field, or candidate chip, only its note-title link is
- * interactive. This is a UI-level guarantee on top of the wire's structural
+ * only its per-check detail (colliding paths / last-modified, rendered by
+ * `AdvisoryDetail.ts`) — no Apply toggle, target field, or candidate chip,
+ * only its note-title link is interactive. This is a UI-level guarantee on top of the wire's structural
  * one (advisory findings have no `decision` block, so the fixable transforms
  * are already no-ops for them).
  *
@@ -45,7 +45,8 @@
  * `count(model) === 0` gate) — there ARE findings here, just none fixable.
  *
  * T5.3: each fixable card also renders its scored candidate chips beneath the
- * target field — `decision.candidates` (LLM, all four checks) and, for
+ * target field (`CandidateChips.renderCandidateChips`, a sibling module like
+ * `TargetControl.ts`) — `decision.candidates` (LLM, all four checks) and, for
  * unparented/orphan, `detail.candidate_mocs` (scan) as a SEPARATE row. Chips
  * are advisory input (SDD "User Interface & UX" / Handoff Q2): a click writes
  * the chip's stem into the SAME per-check target field the TargetControl uses,
@@ -77,8 +78,8 @@
  * `setSelected` on an already-`true` decision is itself a no-op
  * (`transforms.ts`), so an already-Apply finding is unaffected. Applies
  * uniformly to all three target fields (repoint/replace/file_under).
- * `renderTargetField` wires the textbox/picker route; the chip click handlers
- * in `renderCandidateChips`/`renderChipRow`'s callers wire the chip route —
+ * `renderTargetField` wires the textbox/picker route; the `onPick` callbacks
+ * each card passes to `renderCandidateChips` wire the chip route —
  * both call the same helper so there is exactly one definition of "committing
  * a target auto-selects Apply". This retires the original, stricter
  * 2026-07-23 exclusion of candidate chips (PRD F4 / SDD "Q2 precedence" still
@@ -101,7 +102,10 @@ import {
 	setSelected,
 	setSuggestRequested,
 } from "../../../garden-audit/transforms.js";
+import { renderDuplicateStemDetail, renderStaleMocDetail } from "../AdvisoryDetail.js";
+import { renderCandidateChips } from "../CandidateChips.js";
 import { renderDeadLinkContext } from "../DeadLinkContextView.js";
+import { detailNumber, detailString, readScanCandidates } from "../findingDetail.js";
 import { renderGardenAuditBanner } from "../GardenAuditBanner.js";
 import { renderNavigableNoteLink } from "../noteNavigation.js";
 import { renderSuggestControl } from "../SuggestControl.js";
@@ -119,78 +123,9 @@ const TIER_LABELS: Record<FindingTier, string> = {
 	advisory: "Advisory",
 };
 
-// ---------------------------------------------------------------------------
-// `detail` is a generic Record<string, unknown> (per-check, opaque) — these
-// guards read it defensively so a missing/mistyped field degrades the card
-// display rather than crashing it.
-// ---------------------------------------------------------------------------
-
-function detailString(detail: Record<string, unknown>, key: string): string | undefined {
-	const value = detail[key];
-	return typeof value === "string" ? value : undefined;
-}
-
-function detailNumber(detail: Record<string, unknown>, key: string): number | undefined {
-	const value = detail[key];
-	return typeof value === "number" ? value : undefined;
-}
-
-/**
- * Guarded string-array read (for `duplicate_stem`'s `dupes`) — a missing key,
- * a non-array value, or non-string entries within the array all degrade
- * rather than crash: non-array returns `undefined` (caller falls back to an
- * empty list), non-string entries are silently skipped.
- */
-function detailStringArray(detail: Record<string, unknown>, key: string): string[] | undefined {
-	const raw = detail[key];
-	if (!Array.isArray(raw)) return undefined;
-	return raw.filter((entry): entry is string => typeof entry === "string");
-}
-
 /** The target note's display title — falls back to the full path if Tomo left `stem` null. */
 function targetTitle(finding: FindingWire): string {
 	return finding.target.stem ?? finding.target.path;
-}
-
-// ---------------------------------------------------------------------------
-// Candidate chips (T5.3) — one normalized {stem, score} shape for both the
-// LLM row (`decision.candidates`, already this shape) and the scan row
-// (`detail.candidate_mocs`, keyed `target_moc` on the wire — see
-// src/types/garden-audit.ts's file header on why `detail` stays a generic
-// Record rather than a per-check union).
-// ---------------------------------------------------------------------------
-
-interface ChipCandidate {
-	readonly stem: string;
-	readonly score: number;
-}
-
-/**
- * Reads `detail.candidate_mocs` defensively: a missing field, a non-array
- * value, or a malformed entry (wrong key name / wrong field type) is skipped
- * rather than crashing the card — `detail` is opaque, per-check data Hashi
- * doesn't control the shape of.
- */
-function readScanCandidates(detail: Record<string, unknown>): ChipCandidate[] {
-	const raw = detail["candidate_mocs"];
-	if (!Array.isArray(raw)) return [];
-
-	const candidates: ChipCandidate[] = [];
-	for (const entry of raw) {
-		if (typeof entry !== "object" || entry === null) continue;
-		const targetMoc = (entry as Record<string, unknown>)["target_moc"];
-		const score = (entry as Record<string, unknown>)["score"];
-		if (typeof targetMoc === "string" && typeof score === "number") {
-			candidates.push({ stem: targetMoc, score });
-		}
-	}
-	return candidates;
-}
-
-/** Mockup format `⟨stem .60⟩` — a leading "0." on the score reads as noise at chip size. */
-function formatScore(score: number): string {
-	const fixed = score.toFixed(2);
-	return fixed.startsWith("0.") ? fixed.slice(1) : fixed;
 }
 
 /**
@@ -402,67 +337,6 @@ export class GardenAuditTab implements GardenAuditTabSpec {
 	}
 
 	/**
-	 * Renders both candidate chip rows beneath a card's target field —
-	 * `decision.candidates` (LLM, all checks) and, when present, the scan row
-	 * from `detail.candidate_mocs` (unparented/orphan only in practice, but
-	 * driven by whatever `detail` actually carries rather than gated by
-	 * `finding.check`). Absent/empty sources render no row at all (T5.4 owns
-	 * the pending/none hint states, not this method).
-	 */
-	private renderCandidateChips(
-		card: HTMLElement,
-		finding: FindingWire,
-		committedValue: string | undefined,
-		onPick: (stem: string) => void,
-	): void {
-		const llmCandidates = finding.decision?.candidates ?? [];
-		if (llmCandidates.length > 0) {
-			this.renderChipRow(card, "hashi-ga-chip-row--llm", "Suggested", llmCandidates, committedValue, onPick);
-		}
-
-		const scanCandidates = readScanCandidates(finding.detail);
-		if (scanCandidates.length > 0) {
-			this.renderChipRow(
-				card,
-				"hashi-ga-chip-row--scan",
-				"Scan candidates",
-				scanCandidates,
-				committedValue,
-				onPick,
-			);
-		}
-	}
-
-	/** One scored chip row — `<button>`s so chips are keyboard-activatable. */
-	private renderChipRow(
-		card: HTMLElement,
-		rowClass: string,
-		label: string,
-		candidates: readonly ChipCandidate[],
-		committedValue: string | undefined,
-		onPick: (stem: string) => void,
-	): void {
-		const row = card.createDiv({ cls: ["hashi-ga-chip-row", rowClass] });
-		row.createSpan({ cls: "hashi-ga-chip-row-label", text: label });
-
-		for (const candidate of candidates) {
-			const isActive = candidate.stem === committedValue;
-			const chip = row.createEl("button", {
-				cls: isActive ? ["hashi-ga-chip", "is-active"] : ["hashi-ga-chip"],
-				text: `⟨${candidate.stem} ${formatScore(candidate.score)}⟩`,
-				attr: { type: "button", "aria-pressed": String(isActive) },
-			});
-			// Candidates are display-only advisory input (Handoff Q2): a click
-			// writes the stem via the SAME per-check transform the
-			// TargetControl uses, becoming an explicit value. As of 2026-07-25
-			// this ALSO auto-selects Apply on a skipped finding (see `onPick`'s
-			// caller — routed through `commitTargetSelectingApply`), same as a
-			// textbox/picker commit.
-			chip.addEventListener("click", () => onPick(candidate.stem));
-		}
-	}
-
-	/**
 	 * Renders the shared `TargetControl` widget and wires its `onChange`
 	 * through `commitTargetSelectingApply` (the module-level helper — see its
 	 * doc comment and the 2026-07-23/2026-07-25 file-header note) with
@@ -537,7 +411,7 @@ export class GardenAuditTab implements GardenAuditTabSpec {
 			finding.decision?.repoint,
 			setRepoint,
 		);
-		this.renderCandidateChips(card, finding, finding.decision?.repoint, (stem) => {
+		renderCandidateChips(card, finding, finding.decision?.repoint, (stem) => {
 			ctx.apply((model) => commitTargetSelectingApply(model, finding.id, stem, setRepoint));
 		});
 		this.renderSuggestField(card, finding, ctx);
@@ -571,7 +445,7 @@ export class GardenAuditTab implements GardenAuditTabSpec {
 			finding.decision?.replace,
 			setReplace,
 		);
-		this.renderCandidateChips(card, finding, finding.decision?.replace, (stem) => {
+		renderCandidateChips(card, finding, finding.decision?.replace, (stem) => {
 			ctx.apply((model) => commitTargetSelectingApply(model, finding.id, stem, setReplace));
 		});
 		this.renderSuggestField(card, finding, ctx);
@@ -601,7 +475,7 @@ export class GardenAuditTab implements GardenAuditTabSpec {
 			finding.decision?.file_under,
 			setFileUnder,
 		);
-		this.renderCandidateChips(card, finding, finding.decision?.file_under, (stem) => {
+		renderCandidateChips(card, finding, finding.decision?.file_under, (stem) => {
 			ctx.apply((model) => commitTargetSelectingApply(model, finding.id, stem, setFileUnder));
 		});
 		this.renderSuggestField(card, finding, ctx);
@@ -622,45 +496,9 @@ export class GardenAuditTab implements GardenAuditTabSpec {
 		const card = this.renderCardHeader(row, finding, ctx, lead, true);
 
 		if (finding.check === "stale_moc") {
-			this.renderStaleMocDetail(card, finding);
+			renderStaleMocDetail(card, finding);
 		} else {
-			this.renderDuplicateStemDetail(card, finding);
-		}
-	}
-
-	/** Mirrors Tomo's `.md` rendering: "Last modified: <mtime>". */
-	private renderStaleMocDetail(card: HTMLElement, finding: FindingWire): void {
-		const mtime = detailString(finding.detail, "mtime");
-		const detailRow = card.createDiv({ cls: "hashi-ga-card-row" });
-		detailRow.createSpan({
-			cls: "hashi-ga-card-detail",
-			text: `Last modified: ${mtime ?? "(unknown)"}`,
-		});
-	}
-
-	/**
-	 * Mirrors Tomo's `.md` rendering: "Notes sharing stem <stem>:" followed by
-	 * one line per FULL colliding path (paths — not stems — disambiguate the
-	 * collision). Plain text lines, not links: the note link in the header
-	 * stays the card's only interactive element.
-	 */
-	private renderDuplicateStemDetail(card: HTMLElement, finding: FindingWire): void {
-		const stem = finding.target.stem ?? finding.target.path;
-		const dupes = detailStringArray(finding.detail, "dupes") ?? [];
-
-		const detailRow = card.createDiv({ cls: "hashi-ga-card-row" });
-		detailRow.createSpan({
-			cls: "hashi-ga-card-detail",
-			text: `Notes sharing stem "${stem}":`,
-		});
-
-		const list = card.createDiv({ cls: "hashi-ga-advisory-dupes" });
-		if (dupes.length === 0) {
-			list.createDiv({ cls: "hashi-ga-advisory-dupe", text: "(No colliding paths reported)" });
-			return;
-		}
-		for (const path of dupes) {
-			list.createDiv({ cls: "hashi-ga-advisory-dupe", text: path });
+			renderDuplicateStemDetail(card, finding);
 		}
 	}
 }

@@ -254,6 +254,9 @@ graph LR
 │   │   ├── pickers/TargetNotePicker.ts      # NEW: VaultNotePicker subclass (fix-target picker, ADR-3)
 │   │   ├── TargetControl.ts                 # NEW: composite input+picker widget (ADR-3)
 │   │   ├── SuggestControl.ts                # NEW: suggest toggle + hints (T5.4)
+│   │   ├── CandidateChips.ts                # NEW: scored candidate chip rows (T5.3; split out of the tab)
+│   │   ├── AdvisoryDetail.ts                # NEW: read-only advisory card detail lines (T5.5; split out of the tab)
+│   │   ├── findingDetail.ts                 # NEW: defensive `detail` readers shared by the cards
 │   │   ├── tabContract.ts                   # NEW: tab contract (Phase 4)
 │   │   ├── DeadLinkContextView.ts           # NEW: dead_link card context rendering (T6.1)
 │   │   ├── noteNavigation.ts                # NEW: side-split + hover-preview link (T6.2)
