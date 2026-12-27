@@ -253,27 +253,31 @@ function setCheckbox(content: string, action: UpdateTrackerAction): ResolvedEdit
 	const checkedLine = `- [x] ${field}`;
 	const uncheckedLine = `- [ ] ${field}`;
 
-	// The first line that is exactly the tracker decides and is the only line
-	// rewritten, as with inline_field (first occurrence wins): `- [ ] Sport
-	// extra`, indented look-alikes and later duplicates are never touched.
-	const lineIdx = lines.findIndex((l) => {
+	// Only lines that are exactly the tracker count, so `- [ ] Sport extra` and
+	// indented look-alikes are never read or touched. When duplicates disagree,
+	// a ticked line wins (Tomo spec 052 shared vectors).
+	const checked: number[] = [];
+	const unchecked: number[] = [];
+	lines.forEach((l, i) => {
 		const bare = withoutCr(l);
-		return bare === checkedLine || bare === uncheckedLine;
+		if (bare === checkedLine) checked.push(i);
+		else if (bare === uncheckedLine) unchecked.push(i);
 	});
 
-	if (lineIdx === -1) {
+	if (checked.length === 0 && unchecked.length === 0) {
 		return { kind: "failed", reason: `Tracker field not found: ${field}` };
 	}
 
-	const line = lines[lineIdx] ?? "";
-	const alreadyChecked = withoutCr(line) === checkedLine;
 	const targetChecked = Boolean(value);
-
-	if (alreadyChecked === targetChecked) {
+	if ((checked.length > 0) === targetChecked) {
 		return { kind: "skipped-already" };
 	}
 
-	lines[lineIdx] = keepCr(line, targetChecked ? checkedLine : uncheckedLine);
+	// Ticking needs one line; unticking clears every ticked duplicate, so the
+	// note reads as unticked afterwards under the ticked-wins rule.
+	const rewrite = targetChecked ? unchecked.slice(0, 1) : checked;
+	const replacement = targetChecked ? checkedLine : uncheckedLine;
+	for (const i of rewrite) lines[i] = keepCr(lines[i] ?? "", replacement);
 	return lines.join("\n");
 }
 

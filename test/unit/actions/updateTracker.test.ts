@@ -509,16 +509,31 @@ describe("updateTracker — checkbox changes only the matched line", () => {
 	});
 });
 
-describe("updateTracker — checkbox: the first exact line wins", () => {
-	it("with duplicate tracker lines, only the first decides and changes", async () => {
-		const content = "- [ ] Sport\n- [x] Sport\n- [ ] Sport\n";
+describe("updateTracker — checkbox duplicates: a ticked line wins", () => {
+	const run = async (content: string, value: boolean) => {
 		const vault = new FakeVaultFS();
 		await vault.create(DAILY_PATH, content);
+		const outcome = await updateTracker(makeAction({ syntax: "checkbox", field: "Sport", value }), makeCtx(vault));
+		return { outcome, after: await vault.read(DAILY_PATH) };
+	};
 
-		const outcome = await updateTracker(makeAction({ syntax: "checkbox", field: "Sport", value: true }), makeCtx(vault));
+	it("an unticked and a ticked line read as ticked → ticking is skipped-already", async () => {
+		const content = "- [ ] Sport\n- [x] Sport\n";
+		const { outcome, after } = await run(content, true);
+		expect(outcome.kind).toBe("skipped-already");
+		expect(after).toBe(content);
+	});
 
+	it("unticking clears every ticked duplicate and nothing else", async () => {
+		const { outcome, after } = await run("- [x] Sport\n- [ ] Sport\n- [x] Sport\n- [x] Sport extra\n", false);
 		expect(outcome.kind).toBe("applied");
-		expect(await vault.read(DAILY_PATH)).toBe("- [x] Sport\n- [x] Sport\n- [ ] Sport\n");
+		expect(after).toBe("- [ ] Sport\n- [ ] Sport\n- [ ] Sport\n- [x] Sport extra\n");
+	});
+
+	it("ticking changes only the first unticked duplicate", async () => {
+		const { outcome, after } = await run("- [ ] Sport\n- [ ] Sport\n", true);
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("- [x] Sport\n- [ ] Sport\n");
 	});
 });
 
