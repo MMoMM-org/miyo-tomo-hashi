@@ -83,11 +83,15 @@ function rewriteMarkerLine(content: string, action: AddRelationshipAction): Reso
 	// space. Whitespace variation in the source line is treated as cosmetic;
 	// the bullet token itself (`-`/`*`/`+`/`1.`) is preserved so list items
 	// stay list items.
+	// Compared and written without the `\r` a CRLF line carries after the
+	// split on `\n`; the `\r` is put back so a CRLF note stays CRLF.
+	const current = lines[matchIdx] ?? "";
+	const cr = current.endsWith("\r") ? "\r" : "";
 	const newLine = `${inCallout ? "> " : ""}${bullet}${line}`;
-	if (lines[matchIdx] === newLine) {
+	if (current === `${newLine}${cr}`) {
 		return { kind: "skipped-already" };
 	}
 
-	lines[matchIdx] = newLine;
+	lines[matchIdx] = `${newLine}${cr}`;
 	return lines.join("\n");
 }
