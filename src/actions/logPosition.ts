@@ -91,7 +91,7 @@ export function insertLogLine(
 	const fileLines = content.split("\n");
 	const end = range.endLine === -1 ? fileLines.length - 1 : range.endLine;
 	for (let i = range.startLine; i <= end; i++) {
-		if (fileLines[i] === written) {
+		if (withoutCr(fileLines[i] ?? "") === line) {
 			return { kind: "skipped-already" };
 		}
 	}
@@ -130,4 +130,8 @@ function spliceSectionContent(
 
 	const result = [...before, ...newLines, ...after];
 	return result.join("\n") + "\n";
+}
+
+function withoutCr(line: string): string {
+	return line.endsWith("\r") ? line.slice(0, -1) : line;
 }
