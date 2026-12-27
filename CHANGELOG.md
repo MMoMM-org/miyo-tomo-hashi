@@ -1,3 +1,11 @@
+## [0.35.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.35.0...0.35.1) (2026-12-27)
+
+### Bug Fixes
+
+* **add-relationship:** keep the CRLF of the marker line ([#236](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/236)) ([d006b7d](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/d006b7dfebfc4d8eab76632c6d4d8e8aecd50ff5))
+* **commands:** name the cause when the Tomo inbox folder is not set ([#237](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/237)) ([b4f3c1d](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/b4f3c1d37d8ff75d52d7becb602f410a58c417d5))
+* **remove-up-link:** keep plain text and remove aliased links ([#235](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/235)) ([04bac82](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/04bac82f5a110bea813aaeb5807178e6eb120602))
+
 ## [0.35.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.34.4...0.35.0) (2026-12-22)
 
 ### Features
