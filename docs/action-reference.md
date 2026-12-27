@@ -337,10 +337,11 @@ Remove **one** link from a note's `up::` line while preserving the field itself 
 
 **Locator:** the same marker/callout/bullet locator `add_relationship` uses, with the marker fixed to the literal `up::`.
 
-**Removal:** the `[[link]]` occurrence is removed from the line, including a dangling separator — whitespace-tolerant around commas:
+**Removal:** the first link whose target is `link` (`[[X]]`, or the aliased `[[X|name]]`) is removed together with one separator: the comma before it, else the comma after it. Everything else on the line stays as written, including plain text, spacing and a CRLF line ending:
 - `up:: [[A]], [[X]]` → `up:: [[A]]` (drop the trailing link)
 - `up:: [[X]], [[A]]` → `up:: [[A]]` (drop the leading link)
 - `up:: [[A]], [[X]], [[B]]` → `up:: [[A]], [[B]]` (drop a middle link)
+- `up:: see also [[A]], [[X|name]]` → `up:: see also [[A]]` (plain text and aliases)
 
 **Field preservation:** when the removed link was the only one, the line becomes an empty `up:: ` — it is **never** deleted. `up::` is a required structural field; an emptied `up::` correctly resurfaces the note as unparented on the next garden-audit scan, whereas deleting the line would drop the note from the structure model entirely.
 

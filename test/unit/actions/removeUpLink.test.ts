@@ -85,7 +85,7 @@ describe("removeUpLink — multi-link removal", () => {
 		);
 	});
 
-	it("is whitespace-tolerant around commas (no space after comma, extra spaces)", async () => {
+	it("is whitespace-tolerant around commas and keeps the rest of the line as written", async () => {
 		const vault = new FakeVaultFS();
 		await vault.create(PATH, "up::   [[021 Fleeting MOC]],[[999 Other MOC]]");
 
@@ -95,7 +95,7 @@ describe("removeUpLink — multi-link removal", () => {
 		);
 
 		expect(outcome.kind).toBe("applied");
-		expect(await vault.read(PATH)).toBe("up:: [[021 Fleeting MOC]]");
+		expect(await vault.read(PATH)).toBe("up::   [[021 Fleeting MOC]]");
 	});
 
 	it("substring-stem disambiguation: removes exact stem when a prefix exists", async () => {
@@ -275,5 +275,58 @@ describe("removeUpLink — resolves on the content process() hands over", () => 
 
 		expect(outcome).toEqual({ kind: "skipped-already" });
 		expect(await vault.read(PATH)).toBe(content);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// regression — only the link and its separator go (Tomo handoff 2026-12-27)
+// ---------------------------------------------------------------------------
+
+describe("removeUpLink — keeps everything but the link and its separator", () => {
+	const run = async (doc: string, link: string) => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+		const outcome = await removeUpLink(makeAction({ link }), makeCtx(vault));
+		return { outcome, after: await vault.read(PATH) };
+	};
+
+	it("keeps plain text before the links", async () => {
+		const { outcome, after } = await run("up:: see also [[A]], [[X]]", "X");
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("up:: see also [[A]]");
+	});
+
+	it("keeps plain text when the removed link was the first one", async () => {
+		const { after } = await run("up:: [[X]], [[A]] (temporary)", "X");
+		expect(after).toBe("up:: [[A]] (temporary)");
+	});
+
+	it("keeps plain text when the removed link was the only one", async () => {
+		const { after } = await run("up:: see also [[X]]", "X");
+		expect(after).toBe("up:: see also");
+	});
+
+	it("removes an aliased link whose target is the stem", async () => {
+		const { outcome, after } = await run("up:: [[A]], [[X|my name]]", "X");
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("up:: [[A]]");
+	});
+
+	it("does not remove an aliased link whose alias, not target, is the stem", async () => {
+		const doc = "up:: [[A|X]]";
+		const { outcome, after } = await run(doc, "X");
+		expect(outcome.kind).toBe("skipped-already");
+		expect(after).toBe(doc);
+	});
+
+	it("an emptied field stays as `up:: `", async () => {
+		const { after } = await run("up:: [[X|name]]\nbody", "X");
+		expect(after).toBe("up:: \nbody");
+	});
+
+	it("keeps the CRLF of the up:: line", async () => {
+		const { outcome, after } = await run("up:: [[A]], [[X]]\r\nbody\r\n", "X");
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("up:: [[A]]\r\nbody\r\n");
 	});
 });
