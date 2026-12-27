@@ -6,15 +6,16 @@
  * `CALLOUT_PREFIX_RE`/`LIST_BULLET_RE` shapes) with the literal marker
  * `up::` — not parameterized, since remove_up_link is up:: specific.
  *
- * Removal: every `[[stem]]` occurrence on the located line is extracted
- * in order (via a global bracket-pair scan), which is inherently
- * whitespace-tolerant around commas/separators — the separators are never
- * captured, only reconstructed canonically on write. This naturally
- * implements "remove the [[link]] occurrence INCLUDING a dangling
- * separator":
+ * Removal: the first link on the located line whose target is the stem —
+ * `[[X]]` or the aliased `[[X|name]]` — is cut out together with ONE
+ * separator (the comma before it, else the comma after it). Everything else
+ * on the line stays as written: plain text, spacing, prefix, the `\r` of a
+ * CRLF note (Tomo handoff 2026-12-27; the line used to be rebuilt from its
+ * links alone, dropping text such as "see also"):
  *   - "up:: [[A]], [[X]]" → "up:: [[A]]"       (drop trailing X)
  *   - "up:: [[X]], [[A]]" → "up:: [[A]]"       (drop leading X)
  *   - "up:: [[A]], [[X]], [[B]]" → "up:: [[A]], [[B]]" (drop middle X)
+ *   - "up:: see also [[A]], [[X]]" → "up:: see also [[A]]"
  *
  * Field preservation: when the removed link was the only one, the
  * reconstructed line is `up:: ` (marker + canonical single space + empty
@@ -49,12 +50,16 @@ import { processResolved, type EditOutcome, type ResolvedEdit } from "./processR
 const UP_MARKER = "up::";
 const CALLOUT_PREFIX_RE = /^>\s*/;
 const LIST_BULLET_RE = /^([-*+]|\d+\.)\s+/;
-const LINK_RE = /\[\[([^\]]+)\]\]/g;
+/** A wikilink; group 1 is its target, without an `|alias`. */
+const LINK_RE = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g;
+const SEPARATOR_BEFORE_RE = /\s*,\s*$/;
+const SEPARATOR_AFTER_RE = /^\s*,\s*/;
 
 interface UpLineLocation {
 	readonly matchIdx: number;
-	readonly prefix: string; // reconstructed callout/bullet prefix, e.g. "> - "
-	readonly valuePart: string; // line content after the "up::" marker
+	readonly head: string; // the raw line up to and including the "up::" marker
+	readonly valuePart: string; // the raw line after the marker, without a trailing \r
+	readonly cr: string; // "\r" in a CRLF note, else ""
 }
 
 export async function removeUpLink(
@@ -79,28 +84,41 @@ function dropLink(content: string, link: string): ResolvedEdit {
 		return { kind: "skipped-already" };
 	}
 
-	const links = extractLinks(located.valuePart);
-	const removeIdx = links.indexOf(link);
-	if (removeIdx === -1) {
+	const value = withoutLink(located.valuePart, link);
+	if (value === null) {
 		// Link already absent (idempotent re-run, or simply never present).
 		return { kind: "skipped-already" };
 	}
 
-	links.splice(removeIdx, 1);
 	const lines = content.split("\n");
-	lines[located.matchIdx] = `${located.prefix}${UP_MARKER} ${links.map((stem) => `[[${stem}]]`).join(", ")}`;
+	lines[located.matchIdx] = `${located.head}${value}${located.cr}`;
 	return lines.join("\n");
 }
 
-/** Extract every `[[stem]]` occurrence on a line, in order. */
-function extractLinks(valuePart: string): string[] {
-	const links: string[] = [];
+/**
+ * `valuePart` without its first link to `link` and one adjoining separator,
+ * or null when no link on the line targets `link`. An emptied value becomes
+ * a single space, so the field stays as `up:: `.
+ */
+function withoutLink(valuePart: string, link: string): string | null {
 	LINK_RE.lastIndex = 0;
 	let m: RegExpExecArray | null;
 	while ((m = LINK_RE.exec(valuePart)) !== null) {
-		links.push((m[1] ?? "").trim());
+		if ((m[1] ?? "").trim() !== link) continue;
+
+		let start = m.index;
+		let end = m.index + m[0].length;
+		const sepBefore = SEPARATOR_BEFORE_RE.exec(valuePart.slice(0, start));
+		const sepAfter = SEPARATOR_AFTER_RE.exec(valuePart.slice(end));
+		if (sepBefore !== null) start -= sepBefore[0].length;
+		else if (sepAfter !== null) end += sepAfter[0].length;
+
+		const rest = valuePart.slice(end);
+		const before = valuePart.slice(0, start);
+		const value = rest.trim() === "" ? before.trimEnd() : before + rest;
+		return value.trim() === "" ? " " : value;
 	}
-	return links;
+	return null;
 }
 
 /**
@@ -111,18 +129,20 @@ function extractLinks(valuePart: string): string[] {
 function locateUpLine(content: string): UpLineLocation | null {
 	const lines = content.split("\n");
 	for (let i = 0; i < lines.length; i++) {
-		const raw = lines[i] ?? "";
+		const line = lines[i] ?? "";
+		const cr = line.endsWith("\r") ? "\r" : "";
+		const raw = cr === "" ? line : line.slice(0, -1);
 		const calloutMatch = CALLOUT_PREFIX_RE.exec(raw);
 		const afterCallout = (calloutMatch !== null ? raw.slice(calloutMatch[0].length) : raw).trimStart();
 		const bulletMatch = LIST_BULLET_RE.exec(afterCallout);
 		const stripped = bulletMatch !== null ? afterCallout.slice(bulletMatch[0].length) : afterCallout;
 		if (stripped.startsWith(UP_MARKER)) {
-			const inCallout = calloutMatch !== null;
-			const bullet = bulletMatch !== null ? `${bulletMatch[1]} ` : "";
+			const markerEnd = raw.length - stripped.length + UP_MARKER.length;
 			return {
 				matchIdx: i,
-				prefix: `${inCallout ? "> " : ""}${bullet}`,
-				valuePart: stripped.slice(UP_MARKER.length),
+				head: raw.slice(0, markerEnd),
+				valuePart: raw.slice(markerEnd),
+				cr,
 			};
 		}
 	}
