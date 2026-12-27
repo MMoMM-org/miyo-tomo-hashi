@@ -563,3 +563,45 @@ describe("linkToMoc — resolves on the content process() hands over", () => {
 		expect(await vault.read(MOC_PATH)).toBe(calloutMocContent);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// regression — CRLF MOCs: no mixed line endings, no duplicate (review of #234)
+// ---------------------------------------------------------------------------
+
+describe("linkToMoc — CRLF notes", () => {
+	it("inside a callout: the entry gets the note's CRLF", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "> [!note] Projects\r\n> - [[A]]\r\nafter\r\n");
+
+		const outcome = await linkToMoc(makeAction(), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		const after = await vault.read(MOC_PATH);
+		expect(after).toContain("> - [[Notes/Projects/raw-note|Raw Note]]\r\n");
+		expect(after.replace(/\r\n/g, "")).not.toContain("\n");
+	});
+
+	it("an entry already present as a CRLF line is skipped-already", async () => {
+		const vault = new FakeVaultFS();
+		const doc = "> [!note] Projects\r\n> - [[Notes/Projects/raw-note|Raw Note]]\r\nafter\r\n";
+		await vault.create(MOC_PATH, doc);
+
+		const outcome = await linkToMoc(makeAction(), makeCtx(vault));
+
+		expect(outcome.kind).toBe("skipped-already");
+		expect(await vault.read(MOC_PATH)).toBe(doc);
+	});
+
+	it("after a heading anchor: the entry gets the note's CRLF", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "# Projects\r\n- [[A]]\r\n");
+
+		const outcome = await linkToMoc(
+			makeAction({ anchor: { type: "heading", value: "Projects" }, placement: "after" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect((await vault.read(MOC_PATH)).replace(/\r\n/g, "")).not.toContain("\n");
+	});
+});
