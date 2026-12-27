@@ -1,0 +1,46 @@
+# Specification: 009-v5-stale-write-guards
+
+## Status
+
+| Field | Value |
+|-------|-------|
+| **Created** | 2026-12-27 |
+| **Current Phase** | SDD |
+| **Decomposition tier** | {{DECOMPOSITION_TIER}} |
+| **Model tier** | {{MODEL_TIER}} |
+| **Last Updated** | 2026-12-27 |
+
+## Documents
+
+| Document | Status | Notes |
+|----------|--------|-------|
+| requirements.md | completed | v1.0, 46 acceptance criteria, approved 2026-12-27 |
+| solution.md | pending | |
+| plan/ | pending | |
+
+**Status values**: `pending` | `in_progress` | `completed` | `skipped`
+
+**Decomposition tier**: `Direct` (no plan) | `Incremental` (phase plan). Set by the classifier at the decomposition step and confirmed by the user; leave the placeholder until then. Read back by `spec.py --read`, which treats anything it does not recognise as absent.
+
+**Model tier**: `routine` | `hard` | `frontier`. The classifier recommends it at the decomposition step and the user confirms it; leave the placeholder until then. `spec.py --read` treats anything it does not recognise as absent.
+
+## Decisions Log
+
+| Date | Decision | Rationale |
+|------|----------|-----------|
+| 2026-12-27 | Spec created as the Hashi side of Tomo spec 052 | Tomo spec 052 (v5 stale-write guards) is settled; Hashi must accept and enforce the new guard fields. Sequence agreed with Tomo: schema text to Tomo first, then implementation, then release. |
+| 2026-12-27 | Scope: everything Hashi does for 052 | Owner: schema, guards, outcomes, clean-up, Instruction Fixer decisions (Apply anyway / Drop, side-by-side) and the tracker `current → new` display in one spec. Without the decisions a refusal could only be solved by a Tomo rebuild. |
+| 2026-12-27 | Built from Tomo SDD v1.2 | The v1.1 copy predates the settled answers; v1.2 on Tomo branch feature/052-v5-stale-write-guards folds them in. |
+| 2026-12-27 | Refusal = failed with fixed reason; dropped = user decision flag | Per the settled contract, not a new outcome kind. |
+| 2026-12-27 | PRD approved | Owner approved v1.0; continue to SDD. |
+
+## Context
+
+- Tomo spec: `docs/XDD/specs/052-v5-stale-write-guards/` on `MMoMM-org/miyo-tomo` `main`.
+- Settled contract: `_inbox/from-tomo/2026-12-27_tomo-to-hashi_spec-052-contract-settled-and-vectors.md`.
+- Shared vectors: `tests/fixtures/052-guard-vectors/` (`texts.json`, `trackers.json`, `lines.json`) on Tomo branch `feature/052-v5-stale-write-guards`.
+- Hashi's review of the contract: `_outbox/for-tomo/2026-12-27_hashi-to-tomo_spec-052-contract-review.md`.
+- Precondition, not yet merged: exact-line tracker rewrites and central CRLF handling (PR #234). Implementation starts after it lands on main.
+
+---
+*This file is managed by the xdd-meta skill.*
