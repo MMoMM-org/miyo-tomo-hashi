@@ -15,7 +15,7 @@
 | Document | Status | Notes |
 |----------|--------|-------|
 | requirements.md | completed | v1.0, 46 acceptance criteria, approved 2026-12-27 |
-| solution.md | pending | |
+| solution.md | in_progress | Draft v1.0, ADR-1 to ADR-9 confirmed, awaiting review |
 | plan/ | pending | |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
@@ -33,6 +33,9 @@
 | 2026-12-27 | Built from Tomo SDD v1.2 | The v1.1 copy predates the settled answers; v1.2 on Tomo branch feature/052-v5-stale-write-guards folds them in. |
 | 2026-12-27 | Refusal = failed with fixed reason; dropped = user decision flag | Per the settled contract, not a new outcome kind. |
 | 2026-12-27 | PRD approved | Owner approved v1.0; continue to SDD. |
+| 2026-12-27 | Refusal typed as failed + structured marker (SDD ADR-2) | Owner chose it over a new outcome kind: keeps the contract wording, run-log format and exhaustive switches; the UI still counts refusals separately. |
+| 2026-12-27 | Drop without undo (SDD ADR-7) | Owner: two decision states only; an accidental Drop is undone by editing the set or a rebuild. |
+| 2026-12-27 | SDD ADR-1, 3-6, 8, 9 confirmed | Owner confirmed all: Hashi writes the schema rules, guard registry, expectation ledger, dropped and clean-up, single-action Apply anyway, sync hashing, new_section. |
 
 ## Context
 
