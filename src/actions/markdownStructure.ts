@@ -102,7 +102,7 @@ export function enumerateCallouts(lines: readonly string[]): CalloutOpener[] {
 	const callouts: CalloutOpener[] = [];
 	for (let i = 0; i < lines.length; i++) {
 		if (fenced[i]) continue;
-		const m = CALLOUT_FIRST_LINE_RE.exec(lines[i] ?? "");
+		const m = CALLOUT_FIRST_LINE_RE.exec(withoutCr(lines[i] ?? ""));
 		if (m === null) continue;
 		callouts.push({ type: m[1]!, title: m[2]!.trim(), line: i });
 	}
@@ -126,7 +126,7 @@ export function findCallout(
 
 	for (let i = 0; i < lines.length; i++) {
 		if (fenced[i]) continue;
-		const m = CALLOUT_FIRST_LINE_RE.exec(lines[i] ?? "");
+		const m = CALLOUT_FIRST_LINE_RE.exec(withoutCr(lines[i] ?? ""));
 		if (m === null) continue;
 		if (wantType !== null && m[1]!.toLowerCase() !== wantType) continue;
 		if (m[2]!.trim().toLowerCase() !== wantTitle) continue;
@@ -140,4 +140,12 @@ export function findCallout(
 	}
 
 	return null;
+}
+
+/**
+ * `line` without the trailing `\r` a CRLF note leaves after a split on `\n`;
+ * `(.*)$` in the opener pattern would otherwise reject the line (#222).
+ */
+function withoutCr(line: string): string {
+	return line.endsWith("\r") ? line.slice(0, -1) : line;
 }

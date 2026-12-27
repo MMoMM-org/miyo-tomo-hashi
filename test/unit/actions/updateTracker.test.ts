@@ -509,6 +509,19 @@ describe("updateTracker — checkbox changes only the matched line", () => {
 	});
 });
 
+describe("updateTracker — checkbox: the first exact line wins", () => {
+	it("with duplicate tracker lines, only the first decides and changes", async () => {
+		const content = "- [ ] Sport\n- [x] Sport\n- [ ] Sport\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		const outcome = await updateTracker(makeAction({ syntax: "checkbox", field: "Sport", value: true }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("- [x] Sport\n- [x] Sport\n- [ ] Sport\n");
+	});
+});
+
 describe("updateTracker — CRLF notes behave like LF notes and stay CRLF", () => {
 	it("inline_field: a line-anchored field with a value is found and rewritten", async () => {
 		const content = "# Daily\r\nmood:: ok\r\nend\r\n";
@@ -547,6 +560,17 @@ describe("updateTracker — CRLF notes behave like LF notes and stay CRLF", () =
 
 		expect(outcome.kind).toBe("applied");
 		expect(await vault.read(DAILY_PATH)).toBe("# Daily\r\n- [x] Sport\r\n- [ ] Sport extra\r\n");
+	});
+
+	it("callout_body: a callout section is found in a CRLF note", async () => {
+		const content = "# Daily\r\n> [!tracker] mood\r\n> mood:: ok\r\nafter\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		const outcome = await updateTracker(makeAction({ syntax: "callout_body", value: "good" }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("# Daily\r\n> [!tracker] mood\r\n> mood:: good\r\nafter\r\n");
 	});
 
 	it("callout_body: the rewritten field line keeps its CRLF", async () => {

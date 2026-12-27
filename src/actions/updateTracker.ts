@@ -253,8 +253,9 @@ function setCheckbox(content: string, action: UpdateTrackerAction): ResolvedEdit
 	const checkedLine = `- [x] ${field}`;
 	const uncheckedLine = `- [ ] ${field}`;
 
-	// The first line that is exactly the tracker; only that line is rewritten,
-	// so `- [ ] Sport extra` and indented look-alikes are never touched.
+	// The first line that is exactly the tracker decides and is the only line
+	// rewritten, as with inline_field (first occurrence wins): `- [ ] Sport
+	// extra`, indented look-alikes and later duplicates are never touched.
 	const lineIdx = lines.findIndex((l) => {
 		const bare = withoutCr(l);
 		return bare === checkedLine || bare === uncheckedLine;
