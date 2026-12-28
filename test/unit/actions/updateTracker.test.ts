@@ -480,3 +480,122 @@ describe("updateTracker — resolves on the content process() hands over", () =>
 		expect(await vault.read(DAILY_PATH)).toBe(checkbox);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// regression — only the matched line changes; CRLF notes (Tomo handoff 2026-12-27)
+// ---------------------------------------------------------------------------
+
+describe("updateTracker — checkbox changes only the matched line", () => {
+	it("setting 'Sport' leaves 'Sport extra' and indented look-alikes alone", async () => {
+		const content = "# Daily\n- [ ] Sport\n- [ ] Sport extra\n  - [ ] Sport\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		const outcome = await updateTracker(makeAction({ syntax: "checkbox", field: "Sport", value: true }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("# Daily\n- [x] Sport\n- [ ] Sport extra\n  - [ ] Sport\n");
+	});
+
+	it("unchecking 'Sport' leaves a checked 'Sport extra' alone", async () => {
+		const content = "- [x] Sport\n- [x] Sport extra\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		const outcome = await updateTracker(makeAction({ syntax: "checkbox", field: "Sport", value: false }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("- [ ] Sport\n- [x] Sport extra\n");
+	});
+});
+
+describe("updateTracker — checkbox duplicates: a ticked line wins", () => {
+	const run = async (content: string, value: boolean) => {
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+		const outcome = await updateTracker(makeAction({ syntax: "checkbox", field: "Sport", value }), makeCtx(vault));
+		return { outcome, after: await vault.read(DAILY_PATH) };
+	};
+
+	it("an unticked and a ticked line read as ticked → ticking is skipped-already", async () => {
+		const content = "- [ ] Sport\n- [x] Sport\n";
+		const { outcome, after } = await run(content, true);
+		expect(outcome.kind).toBe("skipped-already");
+		expect(after).toBe(content);
+	});
+
+	it("unticking clears every ticked duplicate and nothing else", async () => {
+		const { outcome, after } = await run("- [x] Sport\n- [ ] Sport\n- [x] Sport\n- [x] Sport extra\n", false);
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("- [ ] Sport\n- [ ] Sport\n- [ ] Sport\n- [x] Sport extra\n");
+	});
+
+	it("ticking changes only the first unticked duplicate", async () => {
+		const { outcome, after } = await run("- [ ] Sport\n- [ ] Sport\n", true);
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("- [x] Sport\n- [ ] Sport\n");
+	});
+});
+
+describe("updateTracker — CRLF notes behave like LF notes and stay CRLF", () => {
+	it("inline_field: a line-anchored field with a value is found and rewritten", async () => {
+		const content = "# Daily\r\nmood:: ok\r\nend\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		const outcome = await updateTracker(makeAction({ value: "good" }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("# Daily\r\nmood:: good\r\nend\r\n");
+	});
+
+	it("inline_field: a field already at the target value is skipped", async () => {
+		const content = "mood:: good\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		expect((await updateTracker(makeAction({ value: "good" }), makeCtx(vault))).kind).toBe("skipped-already");
+	});
+
+	it("inline_field: an empty field is filled and keeps its CRLF", async () => {
+		const content = "- mood::\r\nend\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		expect((await updateTracker(makeAction({ value: "good" }), makeCtx(vault))).kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("- mood:: good\r\nend\r\n");
+	});
+
+	it("checkbox: a CRLF line matches and keeps its CRLF", async () => {
+		const content = "# Daily\r\n- [ ] Sport\r\n- [ ] Sport extra\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		const outcome = await updateTracker(makeAction({ syntax: "checkbox", field: "Sport", value: true }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("# Daily\r\n- [x] Sport\r\n- [ ] Sport extra\r\n");
+	});
+
+	it("callout_body: a callout section is found in a CRLF note", async () => {
+		const content = "# Daily\r\n> [!tracker] mood\r\n> mood:: ok\r\nafter\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		const outcome = await updateTracker(makeAction({ syntax: "callout_body", value: "good" }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("# Daily\r\n> [!tracker] mood\r\n> mood:: good\r\nafter\r\n");
+	});
+
+	it("callout_body: the rewritten field line keeps its CRLF", async () => {
+		const content = "## mood\r\n> mood:: ok\r\nafter\r\n";
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+
+		const outcome = await updateTracker(makeAction({ syntax: "callout_body", value: "good" }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(DAILY_PATH)).toBe("## mood\r\n> mood:: good\r\nafter\r\n");
+	});
+});

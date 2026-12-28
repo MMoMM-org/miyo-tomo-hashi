@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	enumerateCallouts,
 	fencedLineMask,
 	findCallout,
 	parseHeadings,
@@ -76,6 +77,12 @@ describe("findCallout", () => {
 	it("skips callout-like lines inside the frontmatter block", () => {
 		const lines = ["---", "> [!note] Log", "---", "> [!note] Log", "> body"];
 		expect(findCallout(lines, "note", "Log")).toEqual({ openerLine: 3, endLine: 4 });
+	});
+
+	it("finds a callout whose lines end in \\r (CRLF note)", () => {
+		const lines = "> [!tracker] mood\r\n> mood:: ok\r\nafter\r\n".split("\n");
+		expect(findCallout(lines, null, "mood")).toEqual({ openerLine: 0, endLine: 1 });
+		expect(enumerateCallouts(lines)).toEqual([{ type: "tracker", title: "mood", line: 0 }]);
 	});
 
 	it("matches any type when type is null (plain-title lookup)", () => {

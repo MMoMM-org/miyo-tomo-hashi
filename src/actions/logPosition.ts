@@ -7,6 +7,7 @@
  */
 
 import type { ResolvedEdit } from "./processResolved.js";
+import { matchLineEndings } from "./blockInsert.js";
 import { locateSection } from "./sectionLocator.js";
 
 export type LogPositionKind = "after_last_line" | "before_first_line" | "at_time";
@@ -83,10 +84,14 @@ export function insertLogLine(
 		return { kind: "failed", reason: `Section not found: ${section}` };
 	}
 
+	// In a CRLF note the line carries the note's `\r`, so the duplicate check
+	// compares like with like and the insert does not mix line endings.
+	const [written = line] = matchLineEndings(content, [line]);
+
 	const fileLines = content.split("\n");
 	const end = range.endLine === -1 ? fileLines.length - 1 : range.endLine;
 	for (let i = range.startLine; i <= end; i++) {
-		if (fileLines[i] === line) {
+		if (withoutCr(fileLines[i] ?? "") === line) {
 			return { kind: "skipped-already" };
 		}
 	}
@@ -94,7 +99,7 @@ export function insertLogLine(
 	const sectionLines = range.endLine === -1
 		? fileLines.slice(range.startLine)
 		: fileLines.slice(range.startLine, range.endLine + 1);
-	const newSectionContent = insertAtPosition(sectionLines.join("\n"), line, position, atTime);
+	const newSectionContent = insertAtPosition(sectionLines.join("\n"), written, position, atTime);
 
 	return spliceSectionContent(content, range.startLine, range.endLine, newSectionContent);
 }
@@ -125,4 +130,8 @@ function spliceSectionContent(
 
 	const result = [...before, ...newLines, ...after];
 	return result.join("\n") + "\n";
+}
+
+function withoutCr(line: string): string {
+	return line.endsWith("\r") ? line.slice(0, -1) : line;
 }

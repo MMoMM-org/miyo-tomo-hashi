@@ -49,7 +49,7 @@ import type { LinkToMocAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 import { resolveAnchor } from "./anchorResolver.js";
-import { blockAlreadyPresent, spliceLines } from "./blockInsert.js";
+import { blockAlreadyPresent, matchLineEndings, spliceLines } from "./blockInsert.js";
 
 export async function linkToMoc(
 	action: LinkToMocAction,
@@ -86,8 +86,12 @@ function insertLine(content: string, action: LinkToMocAction): ResolvedEdit {
 	// Build the block to insert. `line_to_add` may be multi-line; "inside"
 	// prefixes every line with `> ` (callout body), "before"/"after" verbatim.
 	const rawLines = action.line_to_add.split("\n");
-	const blockLines =
-		action.placement === "inside" ? rawLines.map((line) => `> ${line}`) : rawLines;
+	// In a CRLF note the block carries the note's `\r`, so the duplicate check
+	// compares like with like and the insert does not mix line endings.
+	const blockLines = matchLineEndings(
+		content,
+		action.placement === "inside" ? rawLines.map((line) => `> ${line}`) : rawLines,
+	);
 
 	if (blockAlreadyPresent(content, blockLines)) {
 		return { kind: "skipped-already" };

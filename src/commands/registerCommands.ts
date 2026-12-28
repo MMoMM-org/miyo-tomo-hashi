@@ -200,6 +200,8 @@ export function registerExecutorCommands(
 
 const NO_INSTRUCTIONS_DOC_NOTICE =
 	"No instruction documents (_instructions.json) found in the Tomo inbox.";
+const INBOX_FOLDER_NOT_SET_NOTICE =
+	"The Tomo inbox folder is not set (Settings → MiYo Tomo Hashi).";
 
 async function dispatchActiveInvocation(
 	plugin: Plugin,
@@ -215,7 +217,12 @@ async function dispatchActiveInvocation(
 	// note, or nothing) — rather than misroute it into the executor (a
 	// `_suggestions.json` would fail instructions-schema validation), offer a
 	// picker over the inbox's instruction docs, with a "run whole inbox" batch
-	// entry. Empty inbox ⇒ Notice.
+	// entry. Empty inbox ⇒ Notice. An unset inbox folder lists nothing either,
+	// so it gets its own Notice that names the cause (Tomo handoff 2026-12-26).
+	if (deps.settings.tomoInboxFolder === "") {
+		new Notice(INBOX_FOLDER_NOT_SET_NOTICE);
+		return;
+	}
 	const docs = deps.listInstructionsDocs();
 	if (docs.length === 0) {
 		new Notice(NO_INSTRUCTIONS_DOC_NOTICE);

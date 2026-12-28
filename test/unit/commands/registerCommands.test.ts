@@ -521,6 +521,20 @@ describe("registerExecutorCommands (002)", () => {
 			});
 		});
 
+		it("Tomo inbox folder not set → a Notice that names the setting, no picker, no execute", async () => {
+			pluginMock.app.workspace.getActiveFile = vi.fn<() => TFile | null>(() => null);
+			deps = { ...deps, settings: { ...settings, tomoInboxFolder: "" } };
+
+			await runCommand();
+
+			expect(vi.mocked(Notice)).toHaveBeenCalledWith(
+				"The Tomo inbox folder is not set (Settings → MiYo Tomo Hashi).",
+			);
+			expect(listInstructionsDocs).not.toHaveBeenCalled();
+			expect(pickInstructionsDoc).not.toHaveBeenCalled();
+			expect(executor.execute).not.toHaveBeenCalled();
+		});
+
 		it("no instruction docs in the inbox → Notice, no picker, no execute", async () => {
 			pluginMock.app.workspace.getActiveFile = vi.fn<() => TFile | null>(() => null);
 			listInstructionsDocs.mockReturnValue([]);

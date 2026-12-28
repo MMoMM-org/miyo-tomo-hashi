@@ -334,3 +334,30 @@ describe("addRelationship — resolves on the content process() hands over", () 
 		expect(await vault.read(MOC_PATH)).toBe(content);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// regression — CRLF notes (Tomo handoff 2026-12-27)
+// ---------------------------------------------------------------------------
+
+describe("addRelationship — CRLF notes", () => {
+	it("a marker line already at the target is skipped-already", async () => {
+		const vault = new FakeVaultFS();
+		const doc = "# MOC\r\nup:: [[Hobbies (MOC)]]\r\nbody\r\n";
+		await vault.create(MOC_PATH, doc);
+
+		const outcome = await addRelationship(makeAction(), makeCtx(vault));
+
+		expect(outcome.kind).toBe("skipped-already");
+		expect(await vault.read(MOC_PATH)).toBe(doc);
+	});
+
+	it("a rewritten marker line keeps its CRLF", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "> [!info]\r\n> up:: [[Old]]\r\nbody\r\n");
+
+		const outcome = await addRelationship(makeAction(), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe("> [!info]\r\n> up:: [[Hobbies (MOC)]]\r\nbody\r\n");
+	});
+});

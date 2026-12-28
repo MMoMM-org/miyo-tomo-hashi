@@ -23,6 +23,10 @@
  *   - Field not found → failed "Tracker field not found: <field>"
  *   - Daily note missing → failed "Daily note missing: <path>"
  *
+ * Every mode matches a line without its trailing `\r` and rewrites only that
+ * one line, keeping the `\r`, so a CRLF note behaves like an LF note and stays
+ * CRLF (Tomo handoff 2026-12-27).
+ *
  * Every mode locates its field on the content vault.process hands over, so
  * lines added to the note after an earlier read cannot shift the rewrite onto
  * the wrong line (#183).
@@ -154,13 +158,13 @@ function findInlineMatch(lines: readonly string[], field: string): InlineMatch |
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i] ?? "";
 
-		const la = lineAnchored.exec(line);
+		const la = lineAnchored.exec(withoutCr(line));
 		if (la) {
 			const prefix = la[1] ?? "";
 			return {
 				lineIdx: i,
 				value: (la[2] ?? "").trim(),
-				rewrite: (_l, v) => `${prefix}${field}:: ${v}`,
+				rewrite: (l, v) => keepCr(l, `${prefix}${field}:: ${v}`),
 			};
 		}
 
@@ -233,7 +237,7 @@ function setCalloutBody(content: string, action: UpdateTrackerAction): ResolvedE
 	}
 
 	// Overwrite — Tomo's intent wins (PRD F4 revised 2026-04-29).
-	lines[fieldLineIdx] = `${prefix} ${targetStr}`;
+	lines[fieldLineIdx] = keepCr(lines[fieldLineIdx] ?? "", `${prefix} ${targetStr}`);
 	return lines.join("\n");
 }
 
@@ -246,35 +250,46 @@ function setCheckbox(content: string, action: UpdateTrackerAction): ResolvedEdit
 
 	const lines = content.split("\n");
 
-	const checkedPattern = `- [x] ${field}`;
-	const uncheckedPattern = `- [ ] ${field}`;
+	const checkedLine = `- [x] ${field}`;
+	const uncheckedLine = `- [ ] ${field}`;
 
-	// L9: single pass over `lines` rather than two `lines.some()` scans.
-	let isChecked = false;
-	let isUnchecked = false;
-	for (const l of lines) {
-		if (l === checkedPattern) {
-			isChecked = true;
-		} else if (l === uncheckedPattern) {
-			isUnchecked = true;
-		}
-		if (isChecked && isUnchecked) break;
-	}
+	// Only lines that are exactly the tracker count, so `- [ ] Sport extra` and
+	// indented look-alikes are never read or touched. When duplicates disagree,
+	// a ticked line wins (Tomo spec 052 shared vectors).
+	const checked: number[] = [];
+	const unchecked: number[] = [];
+	lines.forEach((l, i) => {
+		const bare = withoutCr(l);
+		if (bare === checkedLine) checked.push(i);
+		else if (bare === uncheckedLine) unchecked.push(i);
+	});
 
-	if (!isChecked && !isUnchecked) {
+	if (checked.length === 0 && unchecked.length === 0) {
 		return { kind: "failed", reason: `Tracker field not found: ${field}` };
 	}
 
 	const targetChecked = Boolean(value);
-	const alreadyChecked = isChecked;
-
-	if (alreadyChecked === targetChecked) {
+	if ((checked.length > 0) === targetChecked) {
 		return { kind: "skipped-already" };
 	}
 
-	// Toggle: replace checked ↔ unchecked
-	if (targetChecked) {
-		return content.split(uncheckedPattern).join(checkedPattern);
-	}
-	return content.split(checkedPattern).join(uncheckedPattern);
+	// Ticking needs one line; unticking clears every ticked duplicate, so the
+	// note reads as unticked afterwards under the ticked-wins rule.
+	const rewrite = targetChecked ? unchecked.slice(0, 1) : checked;
+	const replacement = targetChecked ? checkedLine : uncheckedLine;
+	for (const i of rewrite) lines[i] = keepCr(lines[i] ?? "", replacement);
+	return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// line endings — content is split on `\n`, so a CRLF line carries its `\r`
+// ---------------------------------------------------------------------------
+
+function withoutCr(line: string): string {
+	return line.endsWith("\r") ? line.slice(0, -1) : line;
+}
+
+/** `replacement` with the trailing `\r` of `original`, if it had one. */
+function keepCr(original: string, replacement: string): string {
+	return original.endsWith("\r") ? `${replacement}\r` : replacement;
 }
