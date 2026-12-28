@@ -17,6 +17,11 @@
  * e.g. the target of an amend set) is never an upstream doc, so it is skipped
  * with a warning rather than trusted (Tomo handoff 2026-12-21, Ask 2.1).
  *
+ * Of those, only a source named by an APPLIED `delete_source` is trashed
+ * (spec 009 F4-AC6). A set can be fully handled while a deletion was dropped
+ * or withheld; that source is the user's to keep, so it is left with a
+ * warning. The executor builds the set with `appliedDeletionSources`.
+ *
  * The order is load-bearing: the instructions doc's `sources[]` is Tomo's only
  * record that the work is done. If the doc disappears while an approved
  * suggestions doc remains, Tomo synthesises the set again. So any trash
@@ -29,6 +34,7 @@
  * No import 'obsidian' at this layer — runs on the VaultFS port.
  */
 
+import type { Action } from "../schema/types.js";
 import type { VaultFS } from "../vault/VaultFS.js";
 import type { Clock } from "./state.js";
 import { derivePeerPath } from "./peerCheckboxSync.js";
@@ -44,12 +50,37 @@ export interface CleanupReport {
 	readonly warnings: readonly string[];
 }
 
+/**
+ * Vault-relative paths of the `delete_source` actions that are applied: flagged
+ * `applied` in the set, or completed in this run. A path that does not
+ * normalize into the vault names nothing.
+ */
+export function appliedDeletionSources(
+	actions: readonly Action[],
+	completedThisRun: readonly string[] | undefined,
+): ReadonlySet<string> {
+	const completed = new Set(completedThisRun ?? []);
+	const paths = new Set<string>();
+	for (const action of actions) {
+		if (action.action !== "delete_source") continue;
+		if (action.applied !== true && !completed.has(action.id)) continue;
+		const safe = normalizeAndContain(action.source_path);
+		if (safe.ok && safe.vaultRelativePath !== "") paths.add(safe.vaultRelativePath);
+	}
+	return paths;
+}
+
+/**
+ * @param allowedSources normalized vault-relative paths the clean-up may
+ *   trash; every other `tomo.sources` path is kept (see `appliedDeletionSources`).
+ */
 export async function cleanupFullyAppliedSet(
 	vault: VaultFS,
 	jsonPath: string,
 	clock: Clock,
 	hooksDir: string,
 	inboxFolder: string,
+	allowedSources: ReadonlySet<string>,
 ): Promise<CleanupReport> {
 	const mdPath = derivePeerPath(jsonPath);
 	const trashed: string[] = [];
@@ -98,6 +129,10 @@ export async function cleanupFullyAppliedSet(
 			if (seen.has(path)) continue;
 			seen.add(path);
 
+			if (!allowedSources.has(path)) {
+				warnings.push(`source kept: no applied deletion: ${path}`);
+				continue;
+			}
 			if (!(await vault.exists(path))) {
 				warnings.push(`source already gone: ${path}`);
 				continue;

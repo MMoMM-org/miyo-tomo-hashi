@@ -8,7 +8,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
-import { cleanupFullyAppliedSet } from "../../../src/executor/fullApplyCleanup.js";
+import {
+	appliedDeletionSources,
+	cleanupFullyAppliedSet,
+} from "../../../src/executor/fullApplyCleanup.js";
+import type { Action } from "../../../src/schema/types.js";
 
 const JSON_PATH = "inbox/2026-10-23_instructions.json";
 const MD_PATH = "inbox/2026-10-23_instructions.md";
@@ -18,6 +22,9 @@ const NOW = new Date("2026-10-23T12:00:00.000Z");
 const clock = { now: () => NOW };
 const HOOKS_DIR = ".tomo-hashi/hooks";
 const INBOX = "inbox";
+/** The sources an applied `delete_source` names (spec 009 F4-AC6). */
+const allow = (...paths: string[]): ReadonlySet<string> => new Set(paths);
+const BOTH = allow(SUGGESTIONS, PROPOSAL);
 
 async function seedSet(
 	vault: FakeVaultFS,
@@ -56,7 +63,7 @@ describe("cleanupFullyAppliedSet", () => {
 			await realTrash(path);
 		});
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, BOTH);
 
 		expect(flips).toEqual([
 			{
@@ -83,7 +90,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await vault.create(PROPOSAL, "p");
 		await seedSet(vault, [{ path: SUGGESTIONS }, { path: PROPOSAL }]);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, BOTH);
 
 		expect(report.trashed).toEqual([PROPOSAL, MD_PATH, JSON_PATH]);
 		expect(report.warnings).toEqual([`source already gone: ${SUGGESTIONS}`]);
@@ -103,7 +110,9 @@ describe("cleanupFullyAppliedSet", () => {
 			{ checksum: "no-path" },
 		]);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		// Named by an applied deletion or not: the safety checks come first.
+		const allowed = allow("../outside.md", ".obsidian/app.json", SUGGESTIONS, MD_PATH);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, allowed);
 
 		expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
 		expect(report.warnings).toEqual([
@@ -124,7 +133,8 @@ describe("cleanupFullyAppliedSet", () => {
 		await vault.create(lookalike, "old");
 		await seedSet(vault, [{ path: filed }, { path: lookalike }, { path: SUGGESTIONS }]);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const allowed = allow(filed, lookalike, SUGGESTIONS);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, allowed);
 
 		expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
 		expect(report.warnings).toEqual([
@@ -140,7 +150,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await vault.create(SUGGESTIONS, "s");
 		await seedSet(vault, [{ path: SUGGESTIONS }]);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, "/inbox/");
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, "/inbox/", BOTH);
 
 		expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
 		expect(report.warnings).toEqual([]);
@@ -151,7 +161,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await vault.create(JSON_PATH, "{}");
 		const trash = vi.spyOn(vault, "trash");
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, BOTH);
 
 		expect(trash).not.toHaveBeenCalled();
 		expect(report.trashed).toEqual([]);
@@ -165,7 +175,7 @@ describe("cleanupFullyAppliedSet", () => {
 		vault.seedFrontMatter(MD_PATH, { tomo: { doc_type: "instructions" } });
 		const trash = vi.spyOn(vault, "trash");
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, BOTH);
 
 		expect(trash).not.toHaveBeenCalled();
 		expect(await vault.readFrontMatter(MD_PATH)).toEqual({ tomo: { doc_type: "instructions" } });
@@ -179,7 +189,7 @@ describe("cleanupFullyAppliedSet", () => {
 		const vault = new FakeVaultFS();
 		await seedSet(vault, []);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, BOTH);
 
 		expect(report).toEqual({ fileId: JSON_PATH, trashed: [MD_PATH, JSON_PATH], warnings: [] });
 		expect(await vault.exists(MD_PATH)).toBe(false);
@@ -195,7 +205,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await seedSet(vault, [{ path: SUGGESTIONS }]);
 		vi.spyOn(vault, "readFrontMatter").mockResolvedValue(undefined);
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, BOTH);
 
 		expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
 		expect(report.warnings).toEqual([]);
@@ -207,7 +217,7 @@ describe("cleanupFullyAppliedSet", () => {
 		await seedSet(vault, [{ path: SUGGESTIONS }]);
 		vi.spyOn(vault, "trash").mockRejectedValueOnce(new Error("EACCES"));
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, BOTH);
 
 		expect(report.trashed).toEqual([]);
 		expect(report.warnings).toEqual([
@@ -222,10 +232,114 @@ describe("cleanupFullyAppliedSet", () => {
 		await seedSet(vault, []);
 		vi.spyOn(vault, "trash").mockRejectedValueOnce(new Error("busy"));
 
-		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX);
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, BOTH);
 
 		expect(report.trashed).toEqual([]);
 		expect(report.warnings).toEqual([`trash failed: ${MD_PATH}: busy — instructions doc kept`]);
 		expect(await vault.exists(JSON_PATH)).toBe(true);
+	});
+
+	// Spec 009 F4-AC6: a set counts as fully handled although one deletion was
+	// dropped, refused earlier or withheld. Its source is not ours to remove.
+	describe("only sources of applied deletions (spec 009 F4-AC6)", () => {
+		it("keeps a source no applied deletion names and trashes the others", async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(SUGGESTIONS, "secret body of the kept note");
+			await vault.create(PROPOSAL, "p");
+			await seedSet(vault, [{ path: SUGGESTIONS }, { path: PROPOSAL }]);
+			const order: string[] = [];
+			const realTrash = vault.trash.bind(vault);
+			vi.spyOn(vault, "trash").mockImplementation(async (path) => {
+				order.push(path);
+				await realTrash(path);
+			});
+
+			const report = await cleanupFullyAppliedSet(
+				vault, JSON_PATH, clock, HOOKS_DIR, INBOX, allow(PROPOSAL),
+			);
+
+			expect(await vault.read(SUGGESTIONS)).toBe("secret body of the kept note");
+			expect(order).toEqual([PROPOSAL, MD_PATH, JSON_PATH]);
+			expect(report.trashed).toEqual([PROPOSAL, MD_PATH, JSON_PATH]);
+			// Path only: neither the note text nor anything else from the set.
+			expect(report.warnings).toEqual([`source kept: no applied deletion: ${SUGGESTIONS}`]);
+		});
+
+		it("keeps every source when no deletion was applied, and still removes the set", async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(SUGGESTIONS, "s");
+			await vault.create(PROPOSAL, "p");
+			await seedSet(vault, [{ path: SUGGESTIONS }, { path: PROPOSAL }]);
+
+			const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, allow());
+
+			expect(await vault.exists(SUGGESTIONS)).toBe(true);
+			expect(await vault.exists(PROPOSAL)).toBe(true);
+			expect(report.trashed).toEqual([MD_PATH, JSON_PATH]);
+			expect(report.warnings).toEqual([
+				`source kept: no applied deletion: ${SUGGESTIONS}`,
+				`source kept: no applied deletion: ${PROPOSAL}`,
+			]);
+		});
+
+		it("compares normalized paths and warns once for a source listed twice", async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(SUGGESTIONS, "s");
+			await vault.create(PROPOSAL, "p");
+			const backslashed = SUGGESTIONS.replace("/", "\\");
+			await seedSet(vault, [{ path: backslashed }, { path: PROPOSAL }, { path: PROPOSAL }]);
+
+			const report = await cleanupFullyAppliedSet(
+				vault, JSON_PATH, clock, HOOKS_DIR, INBOX, allow(SUGGESTIONS),
+			);
+
+			expect(report.trashed).toEqual([SUGGESTIONS, MD_PATH, JSON_PATH]);
+			expect(report.warnings).toEqual([`source kept: no applied deletion: ${PROPOSAL}`]);
+		});
+
+		it("never treats an outside-inbox source as removable because a deletion names it", async () => {
+			const vault = new FakeVaultFS();
+			const filed = "Notes/Filed note.md";
+			await vault.create(filed, "body");
+			await seedSet(vault, [{ path: filed }]);
+
+			const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, allow(filed));
+
+			expect(await vault.exists(filed)).toBe(true);
+			expect(report.warnings).toEqual([`source outside the inbox skipped: ${filed}`]);
+		});
+	});
+});
+
+describe("appliedDeletionSources", () => {
+	const del = (id: string, source_path: string, extra: Record<string, unknown> = {}): Action =>
+		({ action: "delete_source", id, source_path, reason: "r", ...extra }) as Action;
+
+	it("names deletions applied on disk or completed this run, and no others", () => {
+		const actions: Action[] = [
+			del("D01", "inbox/on-disk.md", { applied: true }),
+			del("D02", "inbox/this-run.md"),
+			del("D03", "inbox/pending.md"),
+			del("D04", "inbox/dropped.md", { dropped: true }),
+			{ action: "move_note", id: "I01", source: "inbox/moved.md", destination: "notes/moved.md", applied: true } as unknown as Action,
+		];
+
+		expect(appliedDeletionSources(actions, ["D02", "I01"])).toEqual(
+			new Set(["inbox/on-disk.md", "inbox/this-run.md"]),
+		);
+	});
+
+	it("is empty when nothing completed and nothing is applied", () => {
+		expect(appliedDeletionSources([del("D01", "inbox/a.md")], undefined)).toEqual(new Set());
+	});
+
+	it("normalizes the path and leaves out one that escapes the vault", () => {
+		const actions = [
+			del("D01", "inbox\\a.md", { applied: true }),
+			del("D02", "../outside.md", { applied: true }),
+			del("D03", "", { applied: true }),
+		];
+
+		expect(appliedDeletionSources(actions, [])).toEqual(new Set(["inbox/a.md"]));
 	});
 });

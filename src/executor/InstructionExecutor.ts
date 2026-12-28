@@ -55,7 +55,7 @@ import {
 	maybeWarnPermanentDelete,
 	type PermanentDeleteWarningDeps,
 } from "./permanentDeleteWarning.js";
-import { cleanupFullyAppliedSet } from "./fullApplyCleanup.js";
+import { appliedDeletionSources, cleanupFullyAppliedSet } from "./fullApplyCleanup.js";
 import { HANDLERS, type Handler } from "../actions/index.js";
 
 // ---------------------------------------------------------------------------
@@ -600,7 +600,8 @@ export class InstructionExecutor {
 			// the persisted truth, and before finalize so the log records it.
 			if (this.settings.cleanupAfterFullApply) {
 				for (const source of resolvedSources) {
-					if (!isFullyApplied(source.instructionSet, completedByFile.get(source.fileId))) {
+					const completedIds = completedByFile.get(source.fileId);
+					if (!isFullyApplied(source.instructionSet, completedIds)) {
 						continue;
 					}
 					const report = await cleanupFullyAppliedSet(
@@ -609,6 +610,8 @@ export class InstructionExecutor {
 						this.clock,
 						this.settings.hooksDir,
 						this.settings.tomoInboxFolder,
+						// Spec 009 F4-AC6: only sources of applied deletions go.
+						appliedDeletionSources(source.instructionSet.actions, completedIds),
 					);
 					this.debug(
 						`cleanup ${source.sourcePath} — trashed=${report.trashed.length}, warnings=${report.warnings.length}`,
