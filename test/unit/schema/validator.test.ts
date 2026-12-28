@@ -1089,8 +1089,10 @@ describe("schema_version 5 — stale-write guard fields (spec 009)", () => {
 		expect(result.ok, result.ok ? "" : result.message).toBe(true);
 	};
 
-	it("covers all 17 action kinds in the every-kind fixture", () => {
-		expect(new Set(everyKind.map(([kind]) => kind)).size).toBe(17);
+	it("covers every action kind of the schema in the every-kind fixture", () => {
+		expect(new Set(everyKind.map(([kind]) => kind)).size).toBe(
+			schema.properties.actions.items.oneOf.length,
+		);
 	});
 
 	it.each(everyKind)("accepts a complete v5 %s", (_kind, action) => {
@@ -1289,6 +1291,113 @@ describe("schema_version 5 — stale-write guard fields (spec 009)", () => {
 		it("a v4 set may already carry the new fields", () => {
 			accepts("4", addRelationship({ expected_line: "up::" }));
 			accepts("4", between({ expected_block_sha256: SHA }));
+		});
+	});
+
+	describe("rebuild message for a set that predates the guard update (F7-AC1)", () => {
+		const REBUILD = "This set predates the guard update — have Tomo rebuild it";
+		const section = {
+			id: "I01",
+			action: "replace_section",
+			target_path: "Notes/Filed.md",
+			anchor,
+			content: "new",
+		};
+		const preUpdate: Array<[string, string, Fields]> = [
+			["add_relationship", "expected_line", addRelationship()],
+			["update_tracker", "expected_value", tracker("inline_field")],
+			["update_tracker", "expected_value", tracker("callout_body")],
+			["replace_between_markers", "expected_block_sha256", between()],
+			["replace_section", "expected_section_sha256", section],
+			["delete_source", "expected_body_sha256", deleteSource("100 Inbox/a.md")],
+			["delete_source", "expected_body_sha256", deleteSource("100 Inbox/a.MD")],
+		];
+
+		it.each(preUpdate)("refuses the whole set: %s lacks %s", (kind, field, action) => {
+			const result = validate(setOf("5", [makeSkip(0), { ...action, id: "I02" }]));
+			expect(result).toEqual({
+				ok: false,
+				message: `/actions/1: ${kind} lacks ${field}. ${REBUILD}`,
+			});
+		});
+
+		it.each(preUpdate)("a v4 %s without %s is not asked to rebuild", (_kind, _field, action) => {
+			accepts("4", action);
+		});
+
+		it("an unknown action kind still takes priority over the rebuild message", () => {
+			const result = validate(setOf("5", [addRelationship(), { id: "I02", action: "teleport_note" }]));
+			expect(result.ok).toBe(false);
+			if (!result.ok) expect(result.message).toContain("unknown action kind 'teleport_note'");
+		});
+
+		it("a present field of the wrong type keeps Ajv's own diagnosis", () => {
+			const result = validate(setOf("5", [addRelationship({ expected_line: 7 })]));
+			expect(result.ok).toBe(false);
+			if (!result.ok) expect(result.message).not.toContain(REBUILD);
+		});
+	});
+
+	describe("dropped with applied — readable refusal", () => {
+		it.each(["3", "4", "5"])("names the action in a v%s set", (version) => {
+			const result = validate(
+				setOf(version, [makeSkip(0), { ...makeSkip(1), dropped: true, applied: true }]),
+			);
+			expect(result).toEqual({
+				ok: false,
+				message: "/actions/1: I02 is marked both dropped and applied",
+			});
+		});
+	});
+
+	describe("forward depends_on (SDD ADR-1)", () => {
+		const move = { id: "I01", action: "move_note", source: "100 Inbox/a.md", destination: "Atlas/a.md", title: "a" };
+
+		it("refuses a dependency on a later kind", () => {
+			const result = validate(
+				setOf("5", [
+					linkToMoc({ id: "I05", depends_on: ["I09"] }),
+					deleteSource("100 Inbox/a.png", { id: "I09" }),
+				]),
+			);
+			expect(result).toEqual({ ok: false, message: "/actions/0: I05 depends on I09, which runs later" });
+		});
+
+		it("refuses a dependency on the same kind with a larger id", () => {
+			const result = validate(
+				setOf("5", [
+					deleteSource("100 Inbox/a.png", { id: "I05", depends_on: ["I09"] }),
+					deleteSource("100 Inbox/b.png", { id: "I09" }),
+				]),
+			);
+			expect(result).toEqual({ ok: false, message: "/actions/0: I05 depends on I09, which runs later" });
+		});
+
+		it.each(["3", "4"])("refuses it in a v%s set too", (version) => {
+			const result = validate(
+				setOf(version, [
+					deleteSource("100 Inbox/a.md", { id: "I05", depends_on: ["I09"] }),
+					deleteSource("100 Inbox/b.md", { id: "I09" }),
+				]),
+			);
+			expect(result).toEqual({ ok: false, message: "/actions/0: I05 depends on I09, which runs later" });
+		});
+
+		it("accepts a backward dependency: earlier kind, and same kind with a smaller id", () => {
+			accepts("5", move);
+			const result = validate(
+				setOf("5", [
+					{ ...move, id: "I09" },
+					deleteSource("100 Inbox/a.png", { id: "I05", depends_on: ["I09"] }),
+					deleteSource("100 Inbox/b.png", { id: "I06", depends_on: ["I05", "I09"] }),
+				]),
+			);
+			expect(result.ok, result.ok ? "" : result.message).toBe(true);
+		});
+
+		it("leaves a dangling depends_on to the planner, as before", () => {
+			accepts("5", deleteSource("100 Inbox/a.png", { depends_on: ["I77"] }));
+			accepts("3", deleteSource("100 Inbox/a.md", { depends_on: ["I77"] }));
 		});
 	});
 
