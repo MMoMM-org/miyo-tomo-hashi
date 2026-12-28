@@ -54,7 +54,7 @@ Establishes the shared, vector-tested building blocks every guard uses.
   4. Validate: build passes (Extract types flow through `processResolved`)
   5. Success: a refusal is typed and recoverable from the log `[ref: PRD/F6-AC7, F6-AC8]`
 
-- [ ] **T2.4 Expectation registry** `[activity: domain-modeling]`
+- [x] **T2.4 Expectation registry** `[activity: domain-modeling]`
 
   1. Prime: `[ref: SDD/Application Data Models; ExpectationSpec]`; depends on T2.1-T2.3
   2. Test: `expectations.test.ts` per guarded kind (`add_relationship`, `update_tracker` non-checkbox, `replace_between_markers`, `replace_section`, `delete_source` `.md` in any case, via `isMarkdown`): observe on sample content, holds true / false, `patch` returns the right field; `trimEnd` semantics for the line (NBSP), `""` for blank / unticked, `0` and `false` as values; v3/v4 actions have no spec; `guard()` returns `null` or a `failed` with refusal
