@@ -16,7 +16,7 @@
 |----------|--------|-------|
 | requirements.md | completed | v1.0, 46 acceptance criteria, approved 2026-12-27 |
 | solution.md | completed | v1.0, ADR-1 to ADR-9 confirmed, approved 2026-12-28 |
-| plan/ | in_progress | Incremental tier; 6 phases, 29 tasks, awaiting review |
+| plan/ | in_progress | Incremental tier; 6 phases, 34 tasks (17 parallel), awaiting review |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
 
