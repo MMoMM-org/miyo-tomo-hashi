@@ -5,8 +5,9 @@
  * nobody edited. The vectors in test/fixtures/052-guard-vectors/texts.json are
  * Tomo's (spec 052, byte-identical copy); every block and every body runs
  * here, for the canonical text and for its SHA-256. Blocks that name a
- * `section_of` also run through `replace_section`, which hashes its section
- * with the same module.
+ * `section_of` also run through the `replace_section` handler end to end:
+ * the expectation registry observes and hashes the section (its `observe` has
+ * the same vectors in expectations.test.ts), the handler accepts or refuses.
  *
  * `normalizeLinkTargets` has no Tomo vectors: it is the Hashi-side test for
  * "only link targets differ" after a rename (PRD F5-AC8).
@@ -69,7 +70,7 @@ describe("canonicalBlock — Tomo's block vectors", () => {
 	});
 });
 
-describe("replace_section hashes its section like a block", () => {
+describe("replace_section accepts and refuses by the registry's section hash", () => {
 	const PATH = "Notes/Vector.md";
 	const sectionVectors = blocks.filter(
 		(block): block is BlockVector & { section_of: { note: string; heading: string } } =>
