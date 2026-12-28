@@ -371,6 +371,20 @@ describe("replaceBetweenMarkers — expected_block_sha256", () => {
 		expect(after).toBe(["intro", START, "- new A", "- new B", END, "outro", ""].join("\r\n"));
 	});
 
+	it("refuses the edited block of a CRLF note and leaves its bytes alone (shared vector)", async () => {
+		// The refusing twin of the test above: same vector, one block line edited.
+		const vector = vectors.blocks.find((block) => block.name === "CRLF lines hash like section A");
+		if (vector === undefined) throw new Error("vector missing from texts.json");
+		const [first = "", ...rest] = vector.lines;
+		const editedLines = [first.replace("\r", " edited by the user\r"), ...rest];
+		const crlf = ["intro\r", `${START}\r`, ...editedLines, `${END}\r`, "outro\r", ""].join("\n");
+
+		const { outcome, after } = await run(crlf, guarded({ expected_block_sha256: vector.sha256 }));
+
+		expect(outcome).toEqual(refused);
+		expect(after).toBe(crlf);
+	});
+
 	it("is skipped-already before the hash is compared, when the block already holds the content", async () => {
 		// A second run of the same set: the block is the new text, the hash is of the old one.
 		const done = WEEK.replace("- old 1\n- old 2", "- new A\n- new B");

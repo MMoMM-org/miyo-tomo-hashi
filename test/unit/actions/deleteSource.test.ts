@@ -150,6 +150,24 @@ describe("deleteSource handler — v5 body guard", () => {
 		expect(trashSpy).toHaveBeenCalledOnce();
 	});
 
+	it("CRLF note whose body changed → kept byte for byte, failed with a refusal (F4-AC2)", async () => {
+		// The refusing twin of the "CRLF line ends" row above: same note, one body line edited.
+		const changed = NOTE.replace("Second line", "Second line, edited by the user").replace(
+			/\n/g,
+			"\r\n",
+		);
+		const { vault, trashSpy, outcome } = await run(changed);
+
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind !== "failed") return;
+		expect(outcome.refusal).toEqual({
+			field: "expected_body_sha256",
+			path: "Inbox/processed-note.md",
+		});
+		expect(trashSpy).not.toHaveBeenCalled();
+		expect(await vault.read("Inbox/processed-note.md")).toBe(changed);
+	});
+
 	it("reads the file itself, uncached, before trashing it (contract §7)", async () => {
 		const vault = new FakeVaultFS();
 		await vault.create("Inbox/processed-note.md", NOTE);

@@ -343,6 +343,22 @@ describe("replaceSection — expected_section_sha256", () => {
 		expect(outcome).toEqual({ kind: "applied" });
 	});
 
+	it("refuses a CRLF note whose section changed and leaves its bytes alone", async () => {
+		// The refusing twin of the test above: the same CRLF note, one body line edited.
+		const edited = VECTOR_NOTE.replace("\nx\n", "\nx edited by the user\n").replace(/\n/g, "\r\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, edited);
+
+		const outcome = await replaceSection(withSha("A", SHA_A), makeCtx(vault));
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: refusalReason("replace_section", "expected_section_sha256", PATH),
+			refusal: { field: "expected_section_sha256", path: PATH },
+		});
+		expect(await vault.read(PATH)).toBe(edited);
+	});
+
 	it("never puts content or the hash in the failure reason", async () => {
 		const vault = new FakeVaultFS();
 		await vault.create(PATH, "## A\nsecret text\n");

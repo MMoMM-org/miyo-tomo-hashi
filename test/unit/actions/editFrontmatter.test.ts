@@ -332,6 +332,54 @@ describe("editFrontmatter — expectation mismatch", () => {
 // deep comparison
 // ---------------------------------------------------------------------------
 
+describe("editFrontmatter — CRLF note", () => {
+	// Every guarded handler has a CRLF test (spec 009, Phase 3). This handler
+	// compares PARSED values and never reads the note text, and the fake holds
+	// the parsed map apart from the content string (see its header). So what a
+	// unit test can show is: the decision is the same on a CRLF note, a refusal
+	// opens no write, and the handler itself touches no byte of the text. How
+	// Obsidian re-serialises a CRLF block on an applied write is a test-vault
+	// question.
+	const crlfNote = (link: string) =>
+		["---", "up:", `  - "${link}"`, "---", "# body", "second line", ""].join("\r\n");
+
+	const seedCrlf = async (vault: FakeVaultFS, link: string) => {
+		const text = crlfNote(link);
+		await vault.create(PATH, text);
+		vault.seedFrontMatter(PATH, { up: [link] });
+		return text;
+	};
+
+	it("refuses a changed value, opens no write and leaves the bytes untouched", async () => {
+		const vault = new FakeVaultFS();
+		const text = await seedCrlf(vault, "[[Someone Else Changed This]]");
+		const processFrontMatter = vi.spyOn(vault, "processFrontMatter");
+		const process = vi.spyOn(vault, "process");
+
+		const outcome = await editFrontmatter(makeAction(), makeCtx(vault));
+
+		expect(outcome).toEqual(REFUSED_EXPECTED);
+		expect(processFrontMatter).not.toHaveBeenCalled();
+		expect(process).not.toHaveBeenCalled();
+		expect(await vault.read(PATH)).toBe(text);
+		expect(await vault.readFrontMatter(PATH)).toEqual({ up: ["[[Someone Else Changed This]]"] });
+	});
+
+	it("applies when the expectation holds, through processFrontMatter only", async () => {
+		const vault = new FakeVaultFS();
+		const text = await seedCrlf(vault, OLD_LINK);
+		const process = vi.spyOn(vault, "process");
+
+		const outcome = await editFrontmatter(makeAction(), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.readFrontMatter(PATH)).toEqual({ up: [NEW_LINK] });
+		// No text write of the handler's own: the fake's text stays as seeded.
+		expect(process).not.toHaveBeenCalled();
+		expect(await vault.read(PATH)).toBe(text);
+	});
+});
+
 describe("editFrontmatter — deep comparison", () => {
 	it("list order is significant — a reordered list is a mismatch", async () => {
 		const vault = new FakeVaultFS();
