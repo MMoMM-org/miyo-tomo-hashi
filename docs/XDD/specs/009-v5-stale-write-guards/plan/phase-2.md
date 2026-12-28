@@ -30,7 +30,7 @@ phase: 2
 
 Establishes the shared, vector-tested building blocks every guard uses.
 
-- [ ] **T2.1 Canonical text and vectors** `[activity: domain-modeling]` `[parallel: true]`
+- [x] **T2.1 Canonical text and vectors** `[activity: domain-modeling]` `[parallel: true]`
 
   1. Prime: Tomo "Canonical texts"; `src/actions/replaceSection.ts` `sectionSha256` (:128-131) `[ref: SDD/Directory Map; src/actions/guards/canonical.ts]`
   2. Test: copy Tomo's three vector files to `test/fixtures/052-guard-vectors/`; `test/unit/actions/guards/canonical.test.ts` runs all 14 blocks and 53 bodies (canonical text and SHA-256); `normalizeLinkTargets` cases: `[[Old]]` vs `[[folder/New|Old]]`, alias-only change, `![[x]]`, `](url)`, text change outside links
@@ -38,7 +38,7 @@ Establishes the shared, vector-tested building blocks every guard uses.
   4. Validate: vectors pass; the existing replace_section tests unchanged
   5. Success: body hash ignores frontmatter, trailing `[ \t\r]` and outer blank lines `[ref: PRD/F4-AC3, F4-AC4]`; block hash ignores CRLF `[ref: PRD/F3-AC3]`
 
-- [ ] **T2.2 Shared locators** `[activity: domain-modeling]` `[parallel: true]`
+- [x] **T2.2 Shared locators** `[activity: domain-modeling]` `[parallel: true]`
 
   1. Prime: `addRelationship.ts` (:56-93), `updateTracker.ts` (post-#234), `replaceBetweenMarkers.ts` (:55-91) `[ref: SDD/ADR-3]`
   2. Test: `test/unit/actions/guards/locators.test.ts` runs the 32 `lines.json` `find_line` cases (callout prefix and bullet stripped, `-up::`, `> > up::`, ` > up::` are not markers, first match even in frontmatter or code) and the 134 `trackers.json` cases (priority own line, `[f:: v]`, `(f:: v)`; callout; checkbox; CRLF)
@@ -46,7 +46,7 @@ Establishes the shared, vector-tested building blocks every guard uses.
   4. Validate: all existing handler tests pass unchanged; vectors pass
   5. Success: handler and guard read the same place `[ref: SDD/ADR-3]`
 
-- [ ] **T2.3 Refusal marker and text** `[activity: domain-modeling]` `[parallel: true]`
+- [x] **T2.3 Refusal marker and text** `[activity: domain-modeling]` `[parallel: true]`
 
   1. Prime: `src/executor/state.ts` (:26-31), `src/actions/processResolved.ts` `[ref: SDD/ADR-2]`
   2. Test: `refusal.test.ts` - `refusalReason` text exactly as the SDD example; `parseRefusalReason` round trip for every guarded kind and field, paths with spaces, `—` and non-ASCII; `null` for today's locate-failure texts; the text contains no value

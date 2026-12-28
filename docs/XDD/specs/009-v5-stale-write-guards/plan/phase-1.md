@@ -46,6 +46,14 @@ Delivers the final wire contract and sends it to Tomo before any guard is built.
   4. Validate: handoff frontmatter per protocol (`status: pending`, `requires_action: true`)
   5. Success: Tomo has the schema text before the release `[ref: PRD/F7-AC5]`
 
+- [x] **T1.1a Schema: the delete_source `.md` condition ignores case** `[activity: domain-modeling]` (added 2026-12-28, Tomo's answer point 3; supersedes "case-sensitive" in T1.1 and T1.2)
+
+  1. Prime: `src/schema/instructions.schema.json` (delete_source if/then rule), `src/util/paths.ts` `isMarkdown`, `_inbox/from-tomo/2026-12-28_tomo-to-hashi_spec-052-schema-text-answers.md` §3
+  2. Test: v5 `delete_source` of `a.MD` / `.Md` / `.mD` without `expected_body_sha256` rejected; `memo.m4a`, `a.md.bak`, `amd` accepted; parity test schema pattern vs `isMarkdown`
+  3. Implement: pattern `\\.[mM][dD]$`, `$comment` and descriptions reworded (8762d4c)
+  4. Validate: npm test, build, lint
+  5. Success: schema and handler condition agree `[ref: PRD/F4-AC5]`
+
 - [x] **T1.3 Phase Validation** `[activity: validate]`
 
   - Full suite, build and lint pass. Tomo's answer is read before Phase 4 locks the validator; a changed interpretation becomes a deviation in this file.
