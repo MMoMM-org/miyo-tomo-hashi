@@ -1,3 +1,9 @@
+## [0.35.2](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.35.1...0.35.2) (2026-12-28)
+
+### Bug Fixes
+
+* **tracker:** rewrite only the matched line and handle CRLF notes ([#234](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/234)) ([0bd3e7d](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/0bd3e7dedb8d781565362b8941a45f05ca32e167)), references [#222](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/222)
+
 ## [0.35.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.35.0...0.35.1) (2026-12-27)
 
 ### Bug Fixes
