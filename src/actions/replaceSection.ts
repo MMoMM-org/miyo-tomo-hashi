@@ -23,7 +23,8 @@
  * mismatch means the user edited the section after Tomo read it, so the action
  * fails and nothing is written (ADR-029 §4: no component overwrites data). The
  * handler checks whenever the field is present; the schema makes it required
- * for v5 sets. `node:crypto` because the process callback is synchronous.
+ * for v5 sets. The hash comes from guards/canonical.ts, shared with the other
+ * v5 guards.
  *
  * Behaviour guarantees:
  *   - Modify-only, never create — missing `target_path` fails gracefully.
@@ -42,13 +43,13 @@
  *  024-tag-handler-framework]
  */
 
-import { createHash } from "node:crypto";
 import type { ReplaceSectionAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 import { locateSection } from "./sectionLocator.js";
 import { matchLineEndings, replaceLines } from "./blockInsert.js";
 import { parseHeadings } from "./markdownStructure.js";
+import { canonicalBlock, sha256Hex } from "./guards/canonical.js";
 
 type ReplaceOutcome = EditOutcome;
 
@@ -121,11 +122,10 @@ function replaceBody(
 }
 
 /**
- * The v5 section fingerprint: one trailing `\r` removed per line, joined with
- * `\n`, UTF-8, SHA-256, lowercase hex. No other normalisation, so it matches
- * the bytes Tomo hashed on its Kado read. An empty section hashes "".
+ * The v5 section fingerprint: the SHA-256 of the section's canonical block
+ * text, so it matches the bytes Tomo hashed on its Kado read. An empty section
+ * hashes "".
  */
 function sectionSha256(lines: readonly string[]): string {
-	const text = lines.map((line) => line.replace(/\r$/, "")).join("\n");
-	return createHash("sha256").update(text, "utf8").digest("hex");
+	return sha256Hex(canonicalBlock(lines));
 }
