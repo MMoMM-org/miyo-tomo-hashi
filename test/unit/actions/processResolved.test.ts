@@ -74,3 +74,43 @@ describe("processResolved", () => {
 		expect(await vault.read(PATH)).toBe("old");
 	});
 });
+
+describe("processResolved — line endings", () => {
+	it("hands a note that uses CRLF throughout to the edit as LF, and writes CRLF back", async () => {
+		const vault = await vaultWith("a\r\nb");
+		const seen: string[] = [];
+
+		await processResolved(vault, PATH, (current) => {
+			seen.push(current);
+			return `${current}\nc`;
+		});
+
+		expect(seen).toEqual(["a\nb"]);
+		expect(await vault.read(PATH)).toBe("a\r\nb\r\nc");
+	});
+
+	it("hands a note with mixed line endings over as it is", async () => {
+		const vault = await vaultWith("a\r\nb\nc");
+		const seen: string[] = [];
+
+		await processResolved(vault, PATH, (current) => {
+			seen.push(current);
+			return `${current}!`;
+		});
+
+		expect(seen).toEqual(["a\r\nb\nc"]);
+		expect(await vault.read(PATH)).toBe("a\r\nb\nc!");
+	});
+
+	it("hands a note with a doubled \\r before a break over as it is", async () => {
+		const vault = await vaultWith("a\r\r\nb\r\n");
+		const seen: string[] = [];
+
+		await processResolved(vault, PATH, (current) => {
+			seen.push(current);
+			return current;
+		});
+
+		expect(seen).toEqual(["a\r\r\nb\r\n"]);
+	});
+});

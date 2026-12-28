@@ -12,6 +12,12 @@
  * transform throws a sentinel, so both Obsidian's process() and FakeVaultFS
  * write nothing.
  *
+ * Line endings: a note that uses CRLF throughout is handed to `edit` with LF
+ * endings and written back with CRLF, so no handler has to place `\r` itself.
+ * Per-handler `\r` patching kept missing the last line of a note without a
+ * final line break, which carries no `\r` (review of #234). Notes with mixed
+ * endings are handed over as they are.
+ *
  * Shared by every handler that edits a note's text: `insert_under_marker`,
  * `replace_section`, `replace_between_markers`, `link_to_moc`,
  * `add_relationship`, `remove_up_link`, `update_tracker`, `update_log_entry`,
@@ -40,13 +46,23 @@ export async function processResolved(
 ): Promise<EditOutcome> {
 	try {
 		await vault.process(path, (current) => {
-			const result = edit(current);
+			const crlf = usesCrlfThroughout(current);
+			const result = edit(crlf ? current.replace(/\r\n/g, "\n") : current);
 			if (typeof result !== "string") throw new Abort(result);
-			return result;
+			return crlf ? result.replace(/\r?\n/g, "\r\n") : result;
 		});
 	} catch (err) {
 		if (err instanceof Abort) return err.outcome;
 		throw err;
 	}
 	return { kind: "applied" };
+}
+
+/**
+ * True when every line break in `content` is CRLF. A doubled `\r` before a
+ * break keeps the note out, so the LF view never hides a `\r` that a handler's
+ * own one-`\r` stripping (the section fingerprint) would otherwise see.
+ */
+function usesCrlfThroughout(content: string): boolean {
+	return content.includes("\r\n") && !/(^|[^\r])\n/.test(content) && !content.includes("\r\r\n");
 }

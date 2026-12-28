@@ -283,3 +283,38 @@ describe("updateLogEntry — resolves on the content process() hands over", () =
 		expect(await vault.read(DAILY_PATH)).toBe(content);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// regression — CRLF daily notes: no mixed line endings, no duplicate (review of #234)
+// ---------------------------------------------------------------------------
+
+describe("updateLogEntry — CRLF notes", () => {
+	it("in a callout section: the line gets the note's CRLF", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, "# Day\r\n> [!log] Log\r\n> earlier\r\nafter\r\n");
+
+		const outcome = await updateLogEntry(makeAction(), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		const after = await vault.read(DAILY_PATH);
+		expect(after).toContain("- Completed the refactor task\r\n");
+		expect(after.replace(/\r\n/g, "")).not.toContain("\n");
+	});
+
+	it("in a heading section: the line gets the note's CRLF", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, "## Log\r\n- earlier\r\n");
+
+		expect((await updateLogEntry(makeAction(), makeCtx(vault))).kind).toBe("applied");
+		expect((await vault.read(DAILY_PATH)).replace(/\r\n/g, "")).not.toContain("\n");
+	});
+
+	it("a line already present as a CRLF line is skipped-already", async () => {
+		const vault = new FakeVaultFS();
+		const doc = "## Log\r\n- Completed the refactor task\r\n";
+		await vault.create(DAILY_PATH, doc);
+
+		expect((await updateLogEntry(makeAction(), makeCtx(vault))).kind).toBe("skipped-already");
+		expect(await vault.read(DAILY_PATH)).toBe(doc);
+	});
+});

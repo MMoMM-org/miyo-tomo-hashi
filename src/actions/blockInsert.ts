@@ -20,6 +20,9 @@
  * `from`/`to` (line indexes, `to` exclusive) limit the search to one region;
  * the default is the whole note. `insert_under_marker` passes the section the
  * block lands in, so a matching block elsewhere is never a false skip.
+ *
+ * A trailing `\r` is ignored on both sides, so a block is recognised in a note
+ * with mixed line endings and on an unterminated last line.
  */
 export function blockAlreadyPresent(
 	content: string,
@@ -33,7 +36,7 @@ export function blockAlreadyPresent(
 	for (let i = Math.max(0, from); i + block.length <= end; i++) {
 		let matched = true;
 		for (let j = 0; j < block.length; j++) {
-			if (lines[i + j] !== block[j]) {
+			if (withoutCr(lines[i + j] ?? "") !== withoutCr(block[j] ?? "")) {
 				matched = false;
 				break;
 			}
@@ -82,4 +85,8 @@ export function replaceLines(
 	const deleteCount = Math.max(0, to - from + 1);
 	body.splice(from, deleteCount, ...newLines);
 	return body.join("\n") + (hasTrailingNewline ? "\n" : "");
+}
+
+function withoutCr(line: string): string {
+	return line.endsWith("\r") ? line.slice(0, -1) : line;
 }
