@@ -21,16 +21,22 @@
  * lines added to the MOC after an earlier read cannot shift the rewrite onto
  * the wrong line (#183).
  *
+ * Stale-write guard (spec 009, schema_version 5): an action that carries
+ * `expected_line` replaces the line only while it still reads as Tomo read
+ * it, trailing whitespace aside. Order: locate, already done, compare, write.
+ *
  * Failure cases:
  *   - target MOC missing       → "Relationship target missing"
  *   - marker line not present  → "Marker not found: <marker>"
+ *   - line changed since Tomo read it → refusal on `expected_line`, nothing written
  *
  * [ref: PRD/F4 add_relationship; Tomo docs/instructions-json.md § add_relationship;
- *  resolve-inside-process miyo-tomo-hashi#183]
+ *  resolve-inside-process miyo-tomo-hashi#183; spec 009 PRD/F1-AC1, AC2, AC4, AC5]
  */
 
 import type { AddRelationshipAction } from "../schema/types.js";
 import type { HandlerContext } from "./types.js";
+import { EXPECTATIONS, expectationFor, guard } from "./guards/expectations.js";
 import { locateMarkerLine } from "./guards/locators.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 
@@ -69,6 +75,22 @@ function rewriteMarkerLine(content: string, action: AddRelationshipAction): Reso
 	const newLine = `${loc.inCallout ? "> " : ""}${loc.bullet}${line}`;
 	if (current === `${newLine}${cr}`) {
 		return { kind: "skipped-already" };
+	}
+
+	// Stale-write guard (spec 009), after "already done" and before the write.
+	// Observed through the registry, so handler, ledger and Fixer see the same
+	// line (ADR-3).
+	if (expectationFor(action) !== null) {
+		// A guarded line that already reads as proposed is done, whatever
+		// spacing its prefix has: nothing of the user's is left to overwrite.
+		if (loc.stripped === line.trimEnd()) {
+			return { kind: "skipped-already" };
+		}
+		const observed = EXPECTATIONS.add_relationship.observe(content, action);
+		const refusal = observed === null ? null : guard(action, observed);
+		if (refusal !== null) {
+			return refusal;
+		}
 	}
 
 	lines[loc.index] = `${newLine}${cr}`;
