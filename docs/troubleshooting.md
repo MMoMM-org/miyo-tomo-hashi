@@ -126,10 +126,11 @@ situation is sitting at `applied: true` and will never re-run. Set it back to
 instead. Either re-run the audit so Tomo emits the right kind, or repair the
 action in the [Instruction Fixer](instruction-fixer.md).
 
-### "frontmatter '<key>' … is not what the instruction expected"
+### "edit_frontmatter refused: expected in <path> changed since Tomo read it"
 
 An `edit_frontmatter` whose `expected` value does not match what the note holds
-right now. **The note is untouched** — not merely unchanged in value: the file
+right now. With `expected_absent`, the message names that field instead: the
+property was to be absent and is there. **The note is untouched** — not merely unchanged in value: the file
 is never opened for writing, so it does not even lose its comments the way a
 successful write would.
 
@@ -138,8 +139,9 @@ against the note as it looked during the audit; someone or something has changed
 that property since. Overwriting blindly would discard whichever change is newer,
 so Hashi refuses and tells you.
 
-The message names *shapes*, not values (`expected list of 1, found string`) —
-the run log carries metadata only, never note content.
+The message names the action kind, the field and the note, and ends with
+"decide in the Instruction Fixer". It carries no value, neither the expected nor
+the found one — the run log holds metadata only, never note content.
 
 **Fix.** Open the [Instruction Fixer](instruction-fixer.md) on the failed action
 and press **Read from note** on *Expected current value*: it fills in what the

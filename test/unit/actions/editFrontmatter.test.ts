@@ -18,7 +18,9 @@
  *   - expectation mismatch (wrong value / present-when-absent-expected /
  *     absent-when-value-expected) → failed, and processFrontMatter is never
  *     even OPENED, because opening it re-serialises the block and loses the
- *     note's YAML comments whether or not anything is written
+ *     note's YAML comments whether or not anything is written. The failure is
+ *     a guard refusal: its reason names kind, field and note path only, and it
+ *     carries the refusal marker (spec 009, PRD F6-AC7)
  *   - deep comparison: element order matters, key order does not
  *   - non-markdown target, missing note, malformed YAML → failed
  *
@@ -29,6 +31,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { editFrontmatter } from "../../../src/actions/editFrontmatter.js";
+import { refusalReason } from "../../../src/actions/guards/refusal.js";
 import type { EditFrontmatterAction } from "../../../src/schema/types.js";
 
 const PATH = "Atlas/202 Notes/Tschechien.md";
@@ -50,6 +53,17 @@ const makeCtx = (vault: FakeVaultFS) => ({
 	vault,
 	clock: { now: () => new Date("2026-09-01T10:00:00Z") },
 });
+
+const REFUSED_EXPECTED = {
+	kind: "failed",
+	reason: refusalReason("edit_frontmatter", "expected", PATH),
+	refusal: { field: "expected", path: PATH },
+};
+const REFUSED_EXPECTED_ABSENT = {
+	kind: "failed",
+	reason: refusalReason("edit_frontmatter", "expected_absent", PATH),
+	refusal: { field: "expected_absent", path: PATH },
+};
 
 /** Seed a note plus its parsed frontmatter. */
 const seed = async (vault: FakeVaultFS, fm: Record<string, unknown>, path = PATH) => {
@@ -181,8 +195,7 @@ describe("editFrontmatter — re-running an already-applied action", () => {
 
 		const second = await editFrontmatter(action, makeCtx(vault));
 
-		expect(second.kind).toBe("failed");
-		if (second.kind === "failed") expect(second.reason).toContain("not what the instruction expected");
+		expect(second).toEqual(REFUSED_EXPECTED);
 		expect(await vault.readFrontMatter(PATH)).toEqual({ up: [NEW_LINK], related: [] });
 	});
 
@@ -195,8 +208,7 @@ describe("editFrontmatter — re-running an already-applied action", () => {
 
 		const second = await editFrontmatter(action, makeCtx(vault));
 
-		expect(second.kind).toBe("failed");
-		if (second.kind === "failed") expect(second.reason).toContain("found absent");
+		expect(second).toEqual(REFUSED_EXPECTED);
 		expect(await vault.readFrontMatter(PATH)).toEqual({ related: [] });
 	});
 });
@@ -212,11 +224,7 @@ describe("editFrontmatter — expectation mismatch", () => {
 
 		const outcome = await editFrontmatter(makeAction(), makeCtx(vault));
 
-		expect(outcome.kind).toBe("failed");
-		if (outcome.kind === "failed") {
-			expect(outcome.reason).toContain("not what the instruction expected");
-			expect(outcome.reason).toContain(PATH);
-		}
+		expect(outcome).toEqual(REFUSED_EXPECTED);
 		expect(await vault.readFrontMatter(PATH)).toEqual({ up: ["[[Someone Else Changed This]]"] });
 	});
 
@@ -226,8 +234,7 @@ describe("editFrontmatter — expectation mismatch", () => {
 
 		const outcome = await editFrontmatter(makeAction(), makeCtx(vault));
 
-		expect(outcome.kind).toBe("failed");
-		if (outcome.kind === "failed") expect(outcome.reason).toContain("found absent");
+		expect(outcome).toEqual(REFUSED_EXPECTED);
 	});
 
 	it("fails when the property exists but absence was expected", async () => {
@@ -239,7 +246,7 @@ describe("editFrontmatter — expectation mismatch", () => {
 			makeCtx(vault),
 		);
 
-		expect(outcome.kind).toBe("failed");
+		expect(outcome).toEqual(REFUSED_EXPECTED_ABSENT);
 		expect(await vault.readFrontMatter(PATH)).toEqual({ up: [OLD_LINK] });
 	});
 
@@ -269,7 +276,7 @@ describe("editFrontmatter — expectation mismatch", () => {
 
 		const outcome = await editFrontmatter(makeAction(), makeCtx(vault));
 
-		expect(outcome.kind).toBe("failed");
+		expect(outcome).toEqual(REFUSED_EXPECTED);
 		// It DID open the write this time — that is the cost of a stale read,
 		// and the point of the pre-check is to make this the rare path.
 		expect(spy).toHaveBeenCalled();
@@ -287,22 +294,36 @@ describe("editFrontmatter — expectation mismatch", () => {
 
 		const outcome = await editFrontmatter(makeAction(), makeCtx(vault));
 
-		expect(outcome.kind).toBe("failed");
+		expect(outcome).toEqual(REFUSED_EXPECTED);
 		expect(await vault.readFrontMatter(PATH)).toEqual({ up: ["[[Actually Something Else]]"] });
 	});
 
-	it("the failure message names shapes, never the values themselves", async () => {
-		// The reason string reaches the run log. Constitution L2: audit traces
-		// carry metadata, never note content.
+	it.each<[string, Partial<EditFrontmatterAction>, Record<string, unknown>]>([
+		["expected: a list against a string", { expected: ["[[Expected Secret]]"] }, { up: "Found Secret" }],
+		["expected: a string against null", { expected: "Expected Secret" }, { up: null }],
+		["expected: null against a map", { expected: null }, { up: { nested: "Found Secret" } }],
+		["expected: a value against an absent property", { expected: ["[[Expected Secret]]"] }, {}],
+		[
+			"expected_absent against a list",
+			{ expected: undefined, expected_absent: true },
+			{ up: ["[[Found Secret]]"] },
+		],
+	])("the refusal reason carries no value and no type name — %s", async (_name, overrides, fm) => {
+		// The reason string reaches the run log and the wire (PRD F6-AC7): it is
+		// built from kind, field and note path, never from what was expected or
+		// found, and not from their shapes either.
 		const vault = new FakeVaultFS();
-		await seed(vault, { up: ["[[Secret Client Project]]"] });
+		await seed(vault, fm);
 
-		const outcome = await editFrontmatter(makeAction(), makeCtx(vault));
+		const outcome = await editFrontmatter(makeAction(overrides), makeCtx(vault));
 
 		expect(outcome.kind).toBe("failed");
 		if (outcome.kind === "failed") {
-			expect(outcome.reason).not.toContain("Secret Client Project");
-			expect(outcome.reason).toContain("list of 1");
+			expect(outcome.reason).not.toContain("Secret");
+			expect(outcome.reason).not.toMatch(/\b(string|null|list|map|number|boolean|object|absent|found)\b/);
+			expect(outcome.reason).toContain(PATH);
+			expect(outcome.reason).toContain("edit_frontmatter");
+			expect(outcome.refusal?.path).toBe(PATH);
 		}
 	});
 });

@@ -18,8 +18,10 @@
  *
  * Optimistic locking: `expected` is compared deep-equal against the value found
  * at the moment of writing. A mismatch fails and writes NOTHING — a vault that
- * changed between report and apply is never silently clobbered. The repair path
- * is the Instruction Fixer, which can edit `expected` and `value`.
+ * changed between report and apply is never silently clobbered. The failure is
+ * a guard refusal like those of the other guarded kinds: the reason comes from
+ * `refusalReason` and the outcome carries the refusal marker, so the
+ * Instruction Fixer — which can edit `expected` and `value` — decides.
  *
  * A consequence worth stating out loud: this handler is NOT idempotent across
  * runs. `expected` names the pre-apply value, so a second run of an action that
@@ -46,19 +48,21 @@
  * Outcomes:
  *   expectation met, value differs   → applied
  *   expectation met, already correct → skipped-already
- *   expectation NOT met              → failed, nothing written
+ *   expectation NOT met              → failed with a refusal, nothing written
  *   not a .md file                   → failed  (processFrontMatter is md-only)
  *   note missing / malformed YAML    → failed
  *
- * [ref: PRD/F4; SDD/Obsidian API Mapping per Action Kind]
+ * [ref: PRD/F4; SDD/Obsidian API Mapping per Action Kind; spec 009 PRD/F6-AC7]
  */
 
 import type { EditFrontmatterAction } from "../schema/types.js";
 import type { ActionOutcome } from "../executor/state.js";
 import { isMarkdown } from "../util/paths.js";
+import { refusalReason } from "./guards/refusal.js";
 import type { HandlerContext } from "./types.js";
 
 type EditOutcome = Extract<ActionOutcome, { kind: "applied" | "skipped-already" | "failed" }>;
+type EditRefusal = Extract<ActionOutcome, { kind: "failed" }>;
 
 /**
  * Own-property probe. `Object.hasOwn` is ES2022 and this project's tsconfig
@@ -93,41 +97,36 @@ function deepEqual(a: unknown, b: unknown): boolean {
 	return aKeys.every((k) => hasKey(bo, k) && deepEqual(ao[k], bo[k]));
 }
 
-/** Render a value for a failure message without dumping note content wholesale. */
-function describeValue(value: unknown, present: boolean): string {
-	if (!present) return "absent";
-	if (value === null) return "null";
-	if (Array.isArray(value)) return `list of ${String(value.length)}`;
-	if (typeof value === "object") return "map";
-	return typeof value;
-}
-
 /**
  * The one place the expectation is evaluated, used by both the pre-check and
- * the authoritative in-callback check. Returns the failure reason, or `null`
- * when the expectation holds.
+ * the authoritative in-callback check. Returns the refusal, or `null` when the
+ * expectation holds.
  *
  * Shared deliberately: two copies of this comparison would be two chances for
  * the cheap check and the real one to disagree about what "matches" means, and
  * the disagreement would surface as a write that the guard was supposed to
  * stop.
+ *
+ * The refusal names kind, field and note path only — neither the expected nor
+ * the found value, and not their shapes either (spec 009, PRD F6-AC7).
  */
-function describeMismatch(
+function refuseMismatch(
 	fm: Record<string, unknown> | undefined,
 	property: string,
 	expected: unknown,
 	expectAbsent: boolean,
 	path: string,
-): string | null {
+): EditRefusal | null {
 	const present = fm !== undefined && hasKey(fm, property);
 	const current = present && fm !== undefined ? fm[property] : undefined;
 	const matches = expectAbsent ? !present : present && deepEqual(current, expected);
 	if (matches) return null;
-	return (
-		`frontmatter '${property}' in ${path} is not what the instruction expected ` +
-		`(expected ${describeValue(expected, !expectAbsent)}, found ${describeValue(current, present)}) ` +
-		`— the note changed since the instruction set was written; repair 'expected' in the editor or re-run the audit`
-	);
+	const field = expectAbsent ? "expected_absent" : "expected";
+	return {
+		kind: "failed",
+		reason: refusalReason("edit_frontmatter", field, path),
+		refusal: { field, path },
+	};
 }
 
 export async function editFrontmatter(
@@ -160,8 +159,8 @@ export async function editFrontmatter(
 	// file header for why this is an optimisation and never the guard.
 	try {
 		const peek = await vault.readFrontMatter(path);
-		const mismatch = describeMismatch(peek, property, expected, expectAbsent, path);
-		if (mismatch !== null) return { kind: "failed", reason: mismatch };
+		const refusal = refuseMismatch(peek, property, expected, expectAbsent, path);
+		if (refusal !== null) return refusal;
 	} catch {
 		// A failed peek is not a failed action — fall through to the
 		// authoritative path, which reads the file itself.
@@ -174,14 +173,14 @@ export async function editFrontmatter(
 			const present = hasKey(fm, property);
 			const current = present ? fm[property] : undefined;
 
-			const mismatch = describeMismatch(fm, property, expected, expectAbsent, path);
-			if (mismatch !== null) {
+			const refusal = refuseMismatch(fm, property, expected, expectAbsent, path);
+			if (refusal !== null) {
 				// Mutate nothing. Reaching here means the pre-check disagreed with
 				// the truth — a stale cache — so the write is still open and the
 				// block will be re-serialised regardless. Nothing we can do about
 				// that from inside the callback; the pre-check exists to make this
 				// the rare path rather than the normal one.
-				outcome = { kind: "failed", reason: mismatch };
+				outcome = refusal;
 				return;
 			}
 

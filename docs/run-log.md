@@ -135,8 +135,8 @@ By [constitution rule L2](../README.md#part-of-miyo) (audit logs record metadata
 
 - **No frontmatter values** that were written. `edit_frontmatter` is the one kind
   that writes them, and its summary carries the path, the key and the operation
-  only — never the value on either side of the change. Its failure messages name
-  *shapes* for the same reason (`expected list of 1, found string`).
+  only — never the value on either side of the change. Its refusal message names
+  the kind, the field and the note path for the same reason.
 - **No body text** of created or modified notes
 - **No hook return-value contents** beyond the explicitly-logged `info` / `warnings` / `errors` strings the hook itself emits
 - **No environment variables**, API tokens, or credentials

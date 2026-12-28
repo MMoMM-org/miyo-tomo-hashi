@@ -65,7 +65,6 @@ describe("parseRefusalReason", () => {
 		"ambiguous anchor: heading 'Log' occurs 2 times",
 		"Source missing — nothing to move",
 		"section 'Log' in Daily/2026-03-01.md changed since Tomo read it — nothing replaced; ask Tomo to redo the change",
-		"frontmatter 'status' in a.md is not what the instruction expected (expected a string, found absent) — the note changed since the instruction set was written; repair 'expected' in the editor or re-run the audit",
 		"frontmatter could not be parsed in a.md: bad indentation",
 	])("returns null for today's failure text: %s", (text) => {
 		expect(parseRefusalReason(text)).toBeNull();
