@@ -20,6 +20,9 @@
  *   - Field already at target value → skipped-already (no mutation)
  *   - Field at a different value → applied (overwritten — Tomo's intent wins;
  *     the upstream review step is the approval gate, not Hashi)
+ *   - ... unless the action carries `expected_value` (schema v5) and the field
+ *     no longer holds it → failed with a refusal, nothing written. A checkbox
+ *     is never checked: its own state makes it idempotent.
  *   - Field not found → failed "Tracker field not found: <field>"
  *   - Daily note missing → failed "Daily note missing: <path>"
  *
@@ -32,11 +35,13 @@
  * added to the note after an earlier read cannot shift the rewrite onto the
  * wrong line (#183).
  *
- * [ref: PRD/F4; resolve-inside-process miyo-tomo-hashi#183]
+ * [ref: PRD/F4; resolve-inside-process miyo-tomo-hashi#183;
+ *  spec 009 PRD/F2-AC4 to F2-AC7]
  */
 
 import type { UpdateTrackerAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
+import { guard } from "./guards/expectations.js";
 import { keepCr, locateTracker } from "./guards/locators.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 
@@ -88,6 +93,12 @@ function setField(content: string, action: UpdateTrackerAction): ResolvedEdit {
 	if (loc.value === targetStr) {
 		return { kind: "skipped-already" };
 	}
+
+	// After "already at the target", before the write (contract order). The
+	// observation is the one EXPECTATIONS.update_tracker.observe makes, taken
+	// from the location already at hand.
+	const refusal = guard(action, { text: loc.value, value: loc.value });
+	if (refusal) return refusal;
 
 	// Overwrite — Tomo's intent wins (PRD F4 revised 2026-04-29). An inline
 	// field keeps its matched form; only the value portion is rewritten.
