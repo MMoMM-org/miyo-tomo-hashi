@@ -5,18 +5,18 @@
 | Field | Value |
 |-------|-------|
 | **Created** | 2026-12-27 |
-| **Current Phase** | SDD |
-| **Decomposition tier** | {{DECOMPOSITION_TIER}} |
-| **Model tier** | {{MODEL_TIER}} |
-| **Last Updated** | 2026-12-27 |
+| **Current Phase** | PLAN |
+| **Decomposition tier** | Incremental |
+| **Model tier** | frontier |
+| **Last Updated** | 2026-12-28 |
 
 ## Documents
 
 | Document | Status | Notes |
 |----------|--------|-------|
 | requirements.md | completed | v1.0, 46 acceptance criteria, approved 2026-12-27 |
-| solution.md | in_progress | Draft v1.0, ADR-1 to ADR-9 confirmed, awaiting review |
-| plan/ | pending | |
+| solution.md | completed | v1.0, ADR-1 to ADR-9 confirmed, approved 2026-12-28 |
+| plan/ | in_progress | Incremental tier; 6 phases, 29 tasks, awaiting review |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
 
@@ -36,6 +36,9 @@
 | 2026-12-27 | Refusal typed as failed + structured marker (SDD ADR-2) | Owner chose it over a new outcome kind: keeps the contract wording, run-log format and exhaustive switches; the UI still counts refusals separately. |
 | 2026-12-27 | Drop without undo (SDD ADR-7) | Owner: two decision states only; an accidental Drop is undone by editing the set or a rebuild. |
 | 2026-12-27 | SDD ADR-1, 3-6, 8, 9 confirmed | Owner confirmed all: Hashi writes the schema rules, guard registry, expectation ledger, dropped and clean-up, single-action Apply anyway, sync hashing, new_section. |
+| 2026-12-28 | SDD approved | Owner approved v1.0; continue to decomposition. |
+| 2026-12-28 | Decomposition tier: Incremental | Classifier recommended Incremental (change_type=feature; 7 Must-Have features, 46 PRD criteria; at least 5 new units: guards/, expectationLedger, semanticChecks+kindOrder, sectionPlacement, refusalPanel). Accepted. |
+| 2026-12-28 | Model tier: frontier | Classifier recommended frontier (novel_pattern=true: guard registry; high_risks=5). Accepted. |
 
 ## Context
 
