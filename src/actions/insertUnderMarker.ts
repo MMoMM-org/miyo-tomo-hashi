@@ -37,8 +37,15 @@
  * line indexes from an earlier read are never spliced into a note that changed
  * since; an anchor that no longer resolves fails without a write. [#180]
  *
+ * Stale-write guard (spec 009, schema_version 5): an action that carries
+ * `expected_absent_marker` inserts only while the note has no line for that
+ * marker, anywhere (callout, frontmatter and code included). Order: resolve
+ * the anchor, block already present, marker absent, write. The refusal offers
+ * no "Apply anyway": a second marker line would never be found again.
+ *
  * [ref: PRD/F4 insert_under_marker; Tomo handoff 2026-06-23
- *  (insert-under-marker-action); Tomo spec 024-tag-handler-framework]
+ *  (insert-under-marker-action); Tomo spec 024-tag-handler-framework;
+ *  spec 009 PRD/F1-AC3]
  */
 
 import type { InsertUnderMarkerAction } from "../schema/types.js";
@@ -48,6 +55,8 @@ import { resolveAnchor } from "./anchorResolver.js";
 import { locateSection } from "./sectionLocator.js";
 import { blockAlreadyPresent, matchLineEndings, spliceLines } from "./blockInsert.js";
 import { parseHeadings } from "./markdownStructure.js";
+import { locateMarkerLine } from "./guards/locators.js";
+import { refusalReason } from "./guards/refusal.js";
 
 type InsertOutcome = EditOutcome;
 
@@ -143,6 +152,19 @@ function insertBlock(
 	const to = scopeStart === null ? scope!.to : insertIndex;
 	if (blockAlreadyPresent(content, blockLines, from, to)) {
 		return { kind: "skipped-already" };
+	}
+
+	// Stale-write guard (spec 009), after "block already present" and before the
+	// write: a line for the marker that appeared since Tomo read the note means
+	// the block would add a second one. The reason names kind, field and note.
+	const absent = action.expected_absent_marker;
+	if (absent !== undefined && locateMarkerLine(content, absent) !== null) {
+		const path = action.target_path;
+		return {
+			kind: "failed",
+			reason: refusalReason("insert_under_marker", "expected_absent_marker", path),
+			refusal: { field: "expected_absent_marker", path },
+		};
 	}
 
 	return spliceLines(content, insertIndex, blockLines);

@@ -12,14 +12,17 @@
  *   - identical block already present → skipped-already
  *   - the anchor resolves on the content vault.process hands over, never on an
  *     earlier read (#180)
+ *   - `expected_absent_marker` (spec 009, schema_version 5): a marker line
+ *     anywhere in the note refuses the insert; "block already present" wins
  *
- * [ref: PRD/F4 insert_under_marker; Tomo handoff 2026-06-23]
+ * [ref: PRD/F4 insert_under_marker; Tomo handoff 2026-06-23; spec 009 PRD/F1-AC3]
  */
 
 import { describe, expect, it } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { changedUnderneath } from "./changedUnderneath.js";
 import { insertUnderMarker } from "../../../src/actions/insertUnderMarker.js";
+import { parseRefusalReason } from "../../../src/actions/guards/refusal.js";
 import type { InsertUnderMarkerAction } from "../../../src/schema/types.js";
 
 const PATH = "Efforts/Tomo Dev Log.md";
@@ -574,5 +577,133 @@ describe("insertUnderMarker — resolves on the content process() hands over", (
 
 		expect(outcome).toEqual({ kind: "skipped-already" });
 		expect(await vault.read(PATH)).toBe(headingDoc);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// expected_absent_marker — stale-write guard (spec 009, schema_version 5)
+// ---------------------------------------------------------------------------
+
+describe("insertUnderMarker — expected_absent_marker (v5)", () => {
+	const NOTE = "Notes/Child.md";
+	const connect = "> [!connect] Your way around";
+
+	const makeGuarded = (overrides?: Partial<InsertUnderMarkerAction>): InsertUnderMarkerAction =>
+		makeAction({
+			target_path: NOTE,
+			anchor: { type: "callout", value: "[!connect] Your way around" },
+			placement: "inside",
+			content: "up:: [[New MOC]]",
+			expected_absent_marker: "up::",
+			...overrides,
+		});
+
+	const run = async (doc: string, action: InsertUnderMarkerAction) => {
+		const vault = new FakeVaultFS();
+		await vault.create(NOTE, doc);
+		const outcome = await insertUnderMarker(action, makeCtx(vault));
+		return { outcome, after: await vault.read(NOTE) };
+	};
+
+	const expectRefused = (outcome: Awaited<ReturnType<typeof insertUnderMarker>>) => {
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind !== "failed") return;
+		expect(outcome.refusal).toEqual({ field: "expected_absent_marker", path: NOTE });
+		expect(parseRefusalReason(outcome.reason)).toEqual({
+			field: "expected_absent_marker",
+			path: NOTE,
+		});
+		// Names kind, field and note only: no marker, no note text (F6-AC7).
+		expect(outcome.reason).not.toContain("up::");
+		expect(outcome.reason).not.toContain("User MOC");
+	};
+
+	it("marker absent → the block is inserted as today", async () => {
+		const doc = ["# Child", connect, "> related:: [[Peer]]", "", "Body"].join("\n");
+
+		const { outcome, after } = await run(doc, makeGuarded());
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(after).toBe(
+			["# Child", connect, "> related:: [[Peer]]", "> up:: [[New MOC]]", "", "Body"].join("\n"),
+		);
+	});
+
+	it("block already present → skipped-already, before the marker check", async () => {
+		// The marker line exists (it IS the block): done wins over refused.
+		const doc = ["# Child", connect, "> up:: [[New MOC]]", "", "Body"].join("\n");
+
+		const { outcome, after } = await run(doc, makeGuarded());
+
+		expect(outcome).toEqual({ kind: "skipped-already" });
+		expect(after).toBe(doc);
+	});
+
+	it("marker line added inside the callout as `> up::` → refused, nothing written [F1-AC3]", async () => {
+		const doc = ["# Child", connect, "> up:: [[User MOC]]", "", "Body"].join("\n");
+
+		const { outcome, after } = await run(doc, makeGuarded());
+
+		expectRefused(outcome);
+		expect(after).toBe(doc);
+	});
+
+	it("marker line added in the body, outside the callout → refused, nothing written [F1-AC3]", async () => {
+		const doc = ["# Child", connect, "> related:: [[Peer]]", "", "- up:: [[User MOC]]"].join("\n");
+
+		const { outcome, after } = await run(doc, makeGuarded());
+
+		expectRefused(outcome);
+		expect(after).toBe(doc);
+	});
+
+	it("marker line in frontmatter → refused, nothing written [F1-AC3]", async () => {
+		const doc = ["---", "up:: [[User MOC]]", "---", "# Child", connect, "> x"].join("\n");
+
+		const { outcome, after } = await run(doc, makeGuarded());
+
+		expectRefused(outcome);
+		expect(after).toBe(doc);
+	});
+
+	it("CRLF note: a marker line refuses, and the note keeps its bytes", async () => {
+		const doc = ["# Child", connect, "> up:: [[User MOC]]", "", "Body"].join("\r\n");
+
+		const { outcome, after } = await run(doc, makeGuarded());
+
+		expectRefused(outcome);
+		expect(after).toBe(doc);
+	});
+
+	it("CRLF note without the marker → inserted with CRLF endings", async () => {
+		const doc = ["# Child", connect, "> x", "", "Body"].join("\r\n");
+
+		const { outcome, after } = await run(doc, makeGuarded());
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(after).toBe(["# Child", connect, "> x", "> up:: [[New MOC]]", "", "Body"].join("\r\n"));
+	});
+
+	it("anchor gone → today's failure, no refusal, even when a marker line exists", async () => {
+		const doc = ["# Child", "up:: [[User MOC]]"].join("\n");
+
+		const { outcome, after } = await run(doc, makeGuarded());
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: "anchor not found: [!connect] Your way around",
+		});
+		expect(after).toBe(doc);
+	});
+
+	it("action without the field (v3/v4) → a second marker line is written as today", async () => {
+		const doc = ["# Child", connect, "> up:: [[User MOC]]", "", "Body"].join("\n");
+
+		const { outcome, after } = await run(doc, makeGuarded({ expected_absent_marker: undefined }));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(after).toBe(
+			["# Child", connect, "> up:: [[User MOC]]", "> up:: [[New MOC]]", "", "Body"].join("\n"),
+		);
 	});
 });
