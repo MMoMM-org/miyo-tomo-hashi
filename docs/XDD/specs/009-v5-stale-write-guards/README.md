@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | **Created** | 2026-12-27 |
-| **Current Phase** | PLAN |
+| **Current Phase** | Ready |
 | **Decomposition tier** | Incremental |
 | **Model tier** | frontier |
 | **Last Updated** | 2026-12-28 |
@@ -16,7 +16,7 @@
 |----------|--------|-------|
 | requirements.md | completed | v1.0, 46 acceptance criteria, approved 2026-12-27 |
 | solution.md | completed | v1.0, ADR-1 to ADR-9 confirmed, approved 2026-12-28 |
-| plan/ | in_progress | Incremental tier; 6 phases, 34 tasks (17 parallel), awaiting review |
+| plan/ | completed | Incremental tier; 6 phases, 34 tasks (17 parallel), approved 2026-12-28 |
 
 **Status values**: `pending` | `in_progress` | `completed` | `skipped`
 
@@ -39,6 +39,7 @@
 | 2026-12-28 | SDD approved | Owner approved v1.0; continue to decomposition. |
 | 2026-12-28 | Decomposition tier: Incremental | Classifier recommended Incremental (change_type=feature; 7 Must-Have features, 46 PRD criteria; at least 5 new units: guards/, expectationLedger, semanticChecks+kindOrder, sectionPlacement, refusalPanel). Accepted. |
 | 2026-12-28 | Model tier: frontier | Classifier recommended frontier (novel_pattern=true: guard registry; high_risks=5). Accepted. |
+| 2026-12-28 | Plan approved, spec Ready | Owner approved the plan. Nothing reaches main before Phase 6: semantic-release publishes every merge, and Hashi must not accept the new fields unguarded. Phase 2 waits for PR #234 on main. |
 
 ## Context
 

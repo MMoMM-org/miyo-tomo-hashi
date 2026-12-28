@@ -1,6 +1,6 @@
 ---
 title: "Hashi never overwrites what the user changed after Tomo read it"
-status: draft
+status: approved
 version: "1.0"
 ---
 
