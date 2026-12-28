@@ -1,6 +1,6 @@
 ---
 title: "Phase 3: Guarded handlers"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 3
 ---
@@ -86,6 +86,6 @@ Every guarded kind refuses a stale write and still applies an unchanged one. Eac
   4. Validate: handler tests, CRLF matrix extended with a new_section case
   5. Success: F5-AC4, F5-AC5, F5-AC6
 
-- [ ] **T3.8 Phase Validation** `[activity: validate]`
+- [x] **T3.8 Phase Validation** `[activity: validate]`
 
   - Full suite, build, lint. Every guarded handler has happy, already-done, refusal and CRLF tests (Constitution L1). `crlfLastLine.test.ts` covers the new write path of T3.7.
