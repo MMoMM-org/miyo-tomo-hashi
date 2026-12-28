@@ -2,10 +2,11 @@
  * addRelationship handler — replace a Dataview-marker line in a target MOC
  * with a verbatim `line` value.
  *
- * Locator: scan the target MOC top-down for the first line whose stripped
- * content (after an optional `> ` callout prefix, an optional list-item
- * bullet `- `/`* `/`+ `/`1. `, and surrounding whitespace) starts with
- * `marker`. Replace that whole line, preserving any callout prefix AND the
+ * Locator (guards/locators.ts, shared with the stale-write guard): scan the
+ * target MOC top-down for the first line whose stripped content (after an
+ * optional `> ` callout prefix, an optional list-item bullet
+ * `- `/`* `/`+ `/`1. `, and surrounding whitespace) starts with `marker`.
+ * Replace that whole line, preserving any callout prefix AND the
  * list-item bullet — so a `> - up::` Dataview-in-callout list item stays a
  * list item after rewrite.
  *
@@ -30,13 +31,8 @@
 
 import type { AddRelationshipAction } from "../schema/types.js";
 import type { HandlerContext } from "./types.js";
+import { locateMarkerLine } from "./guards/locators.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
-
-const CALLOUT_PREFIX_RE = /^>\s*/;
-// Optional Markdown list-item bullet: `-`, `*`, `+`, or an ordered `N.`,
-// followed by whitespace. Capture group 1 is the bullet token, re-emitted
-// with a single trailing space so list formatting survives the rewrite.
-const LIST_BULLET_RE = /^([-*+]|\d+\.)\s+/;
 
 export async function addRelationship(
 	action: AddRelationshipAction,
@@ -55,26 +51,8 @@ export async function addRelationship(
 /** `content` with the marker line rewritten, or the outcome to report without writing. */
 function rewriteMarkerLine(content: string, action: AddRelationshipAction): ResolvedEdit {
 	const { marker, line } = action;
-	const lines = content.split("\n");
-
-	let matchIdx = -1;
-	let inCallout = false;
-	let bullet = ""; // normalized list bullet incl. trailing space (e.g. "- "), or "" if none
-	for (let i = 0; i < lines.length; i++) {
-		const raw = lines[i] ?? "";
-		const calloutMatch = CALLOUT_PREFIX_RE.exec(raw);
-		const afterCallout = (calloutMatch !== null ? raw.slice(calloutMatch[0].length) : raw).trimStart();
-		const bulletMatch = LIST_BULLET_RE.exec(afterCallout);
-		const stripped = bulletMatch !== null ? afterCallout.slice(bulletMatch[0].length) : afterCallout;
-		if (stripped.startsWith(marker)) {
-			matchIdx = i;
-			inCallout = calloutMatch !== null;
-			bullet = bulletMatch !== null ? `${bulletMatch[1]} ` : "";
-			break;
-		}
-	}
-
-	if (matchIdx === -1) {
+	const loc = locateMarkerLine(content, marker);
+	if (loc === null) {
 		return { kind: "failed", reason: `Marker not found: ${marker}` };
 	}
 
@@ -85,13 +63,14 @@ function rewriteMarkerLine(content: string, action: AddRelationshipAction): Reso
 	// stay list items.
 	// Compared and written without the `\r` a CRLF line carries after the
 	// split on `\n`; the `\r` is put back so a CRLF note stays CRLF.
-	const current = lines[matchIdx] ?? "";
+	const lines = content.split("\n");
+	const current = lines[loc.index] ?? "";
 	const cr = current.endsWith("\r") ? "\r" : "";
-	const newLine = `${inCallout ? "> " : ""}${bullet}${line}`;
+	const newLine = `${loc.inCallout ? "> " : ""}${loc.bullet}${line}`;
 	if (current === `${newLine}${cr}`) {
 		return { kind: "skipped-already" };
 	}
 
-	lines[matchIdx] = `${newLine}${cr}`;
+	lines[loc.index] = `${newLine}${cr}`;
 	return lines.join("\n");
 }

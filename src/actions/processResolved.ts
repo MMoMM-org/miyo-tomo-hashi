@@ -46,8 +46,9 @@ export async function processResolved(
 ): Promise<EditOutcome> {
 	try {
 		await vault.process(path, (current) => {
-			const crlf = usesCrlfThroughout(current);
-			const result = edit(crlf ? current.replace(/\r\n/g, "\n") : current);
+			const view = lfView(current);
+			const crlf = view !== current;
+			const result = edit(view);
 			if (typeof result !== "string") throw new Abort(result);
 			return crlf ? result.replace(/\r?\n/g, "\r\n") : result;
 		});
@@ -56,6 +57,16 @@ export async function processResolved(
 		throw err;
 	}
 	return { kind: "applied" };
+}
+
+/**
+ * `content` as `edit` gets it: LF endings when the note uses CRLF throughout,
+ * unchanged otherwise. Line indexes are the same in both. The shared locators
+ * read through it, so a guard that looks at a raw note finds the line the
+ * handler finds inside `processResolved` (spec 009, ADR-3).
+ */
+export function lfView(content: string): string {
+	return usesCrlfThroughout(content) ? content.replace(/\r\n/g, "\n") : content;
 }
 
 /**

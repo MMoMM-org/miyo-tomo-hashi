@@ -31,7 +31,7 @@
 
 import type { ReplaceBetweenMarkersAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
-import { fencedLineMask, parseHeadings } from "./markdownStructure.js";
+import { locateMarkerBlock } from "./guards/locators.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 
 export async function replaceBetweenMarkers(
@@ -53,31 +53,11 @@ export async function replaceBetweenMarkers(
 
 /** The rewritten content, or the outcome to report without writing. */
 function replaceBlock(content: string, action: ReplaceBetweenMarkersAction): ResolvedEdit {
+	const block = locateMarkerBlock(content, action.start_marker, action.end_marker, action.scope);
+	if (!block.found) return { kind: "failed", reason: block.reason };
+	const { start, end } = block;
+
 	const lines = content.split("\n");
-	const fenced = fencedLineMask(lines);
-	const markerLines = (marker: string): number[] =>
-		lines.flatMap((line, i) => (!fenced[i] && line.trimEnd() === marker ? [i] : []));
-
-	const starts = markerLines(action.start_marker);
-	if (starts.length === 0) return { kind: "failed", reason: "start marker not found" };
-	if (starts.length > 1) return { kind: "failed", reason: "start marker duplicated" };
-	const start = starts[0]!;
-
-	const ends = markerLines(action.end_marker);
-	const end = ends.find((i) => i > start);
-	if (end === undefined) return { kind: "failed", reason: "end marker missing" };
-	if (ends.length > 1) {
-		return { kind: "failed", reason: "end marker duplicated or out of order" };
-	}
-
-	if (action.scope !== undefined) {
-		const range = scopeRange(lines, action.scope);
-		if (range === null) return { kind: "failed", reason: "scope heading not found" };
-		if (start <= range.heading || end >= range.endExclusive) {
-			return { kind: "failed", reason: "markers outside scope" };
-		}
-	}
-
 	const eol = lines[start]!.endsWith("\r") ? "\r" : "";
 	const wanted = action.content === "" ? [] : action.content.split("\n");
 	const existing = lines.slice(start + 1, end);
@@ -88,18 +68,6 @@ function replaceBlock(content: string, action: ReplaceBetweenMarkersAction): Res
 
 	lines.splice(start + 1, end - start - 1, ...wanted.map((line) => line + eol));
 	return lines.join("\n");
-}
-
-/** The scoped heading's line and the index where its section ends. */
-function scopeRange(
-	lines: readonly string[],
-	scope: { readonly heading: string; readonly level: number },
-): { heading: number; endExclusive: number } | null {
-	const headings = parseHeadings(lines);
-	const at = headings.findIndex((h) => h.heading === scope.heading && h.level === scope.level);
-	if (at === -1) return null;
-	const next = headings.slice(at + 1).find((h) => h.level <= scope.level);
-	return { heading: headings[at]!.line, endExclusive: next?.line ?? lines.length };
 }
 
 function stripCr(line: string): string {
