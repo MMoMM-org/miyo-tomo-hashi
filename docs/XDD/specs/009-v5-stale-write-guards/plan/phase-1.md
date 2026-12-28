@@ -1,6 +1,6 @@
 ---
 title: "Phase 1: Schema text and Tomo handoff"
-status: pending
+status: completed
 version: "1.0"
 phase: 1
 ---
@@ -30,7 +30,7 @@ phase: 1
 
 Delivers the final wire contract and sends it to Tomo before any guard is built.
 
-- [ ] **T1.1 Instruction and suggestions schema text** `[activity: domain-modeling]`
+- [x] **T1.1 Instruction and suggestions schema text** `[activity: domain-modeling]`
 
   1. Prime: `src/schema/instructions.schema.json` (top-level v5 `if/then` :9-15, per-kind `$defs`), `suggestions-wire.schema.json` (trackers item :~104), `src/schema/types.ts`, `src/types/suggestions.ts` `[ref: SDD/Data Storage Changes]`
   2. Test: `test/unit/schema/validator.test.ts` - v5 accepts each new field; v5 rejects a set missing `expected_line`, `expected_block_sha256`, `expected_value` (non-checkbox), `expected_body_sha256` (`.md` only, case-sensitive; `.MD` and `.m4a` not required); checkbox tracker needs no `expected_value`; hex pattern enforced; `dropped: true` accepted on every kind, `dropped` with `applied: true` rejected; `depends_on` accepted on `link_to_moc`, `add_relationship`, `insert_under_marker`, `edit_frontmatter`; v3/v4 sets unchanged; an unknown extra field still rejected. Suggestions validator accepts `current_value` string, `null` and absent.
@@ -38,7 +38,7 @@ Delivers the final wire contract and sends it to Tomo before any guard is built.
   4. Validate: full `npm test`, `npm run build`, `npm run lint`; the two kind-enumeration test sites still pass.
   5. Success: v5 rules match the SDD table `[ref: PRD/F7-AC2]`; v3/v4 unaffected `[ref: PRD/F7-AC3]`
 
-- [ ] **T1.2 Schema handoff to Tomo** `[activity: integration]`
+- [x] **T1.2 Schema handoff to Tomo** `[activity: integration]`
 
   1. Prime: `_inbox/from-tomo/2026-12-27_tomo-to-hashi_spec-052-contract-settled-and-vectors.md`, `~/Kouzou/projects/miyo/miyo-handoff-protocol.md`
   2. Test: the handoff's schema text is byte-identical to the T1.1 files (diff in the session)
@@ -46,6 +46,6 @@ Delivers the final wire contract and sends it to Tomo before any guard is built.
   4. Validate: handoff frontmatter per protocol (`status: pending`, `requires_action: true`)
   5. Success: Tomo has the schema text before the release `[ref: PRD/F7-AC5]`
 
-- [ ] **T1.3 Phase Validation** `[activity: validate]`
+- [x] **T1.3 Phase Validation** `[activity: validate]`
 
   - Full suite, build and lint pass. Tomo's answer is read before Phase 4 locks the validator; a changed interpretation becomes a deviation in this file.

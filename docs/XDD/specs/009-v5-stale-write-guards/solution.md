@@ -363,7 +363,8 @@ interfaces:
 No database. Two vault files change shape, additively:
 
 ```yaml
-Instruction set JSON (per action, schema_version "5"):
+Instruction set JSON (per action; every field is schema-optional in "3" and "4", as
+expected_section_sha256 already is; "required in v5" applies to "5" only, and guards run only for "5"):
   ADD add_relationship.expected_line: string, required in v5
   ADD update_tracker.expected_value: string, required in v5 when syntax != "checkbox"
   ADD replace_between_markers.expected_block_sha256: ^[0-9a-f]{64}$, required in v5
@@ -372,7 +373,7 @@ Instruction set JSON (per action, schema_version "5"):
   ADD link_to_moc.new_section: string, optional
   ADD depends_on (array of action ids) on link_to_moc, add_relationship, insert_under_marker, edit_frontmatter: optional
   ADD dropped: const true on every action kind, optional, Hashi-written
-  RULE dropped: true and applied: true never together
+  RULE dropped: true and applied: true never together (every schema_version)
   WRITE-BACK Hashi may replace expected_line, expected_value, expected_block_sha256,
              expected_body_sha256, expected_section_sha256 in place (ledger, Apply anyway)
 
@@ -735,6 +736,7 @@ stateDiagram-v2
 
 ## Quality Requirements
 
+- **Bundle size:** `build/main.js` ≤ 1030 KB minified (`test/unit/build-output.test.ts`; raised from 980 KB on 2026-12-28, owner decision, recorded in spec 002 CON-7).
 - **Performance:** a set with no guarded actions makes 0 extra reads; a guarded action adds at most 2 reads per distinct note with a pending expectation that the action can touch. A 50-action set with 10 guarded notes finishes within the existing run time + 20 % in the unit-timed fake (not a gate, CON-7).
 - **Usability:** every refusal names note, kind and where to decide in summary, notice and run log; panels keyboard reachable; glyphs `aria-hidden` with text labels; colour never the only cue.
 - **Security / privacy:** 0 values or note text in messages and logs (privacy test over all guarded kinds).

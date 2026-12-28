@@ -40,6 +40,9 @@
 | 2026-12-28 | Decomposition tier: Incremental | Classifier recommended Incremental (change_type=feature; 7 Must-Have features, 46 PRD criteria; at least 5 new units: guards/, expectationLedger, semanticChecks+kindOrder, sectionPlacement, refusalPanel). Accepted. |
 | 2026-12-28 | Model tier: frontier | Classifier recommended frontier (novel_pattern=true: guard registry; high_risks=5). Accepted. |
 | 2026-12-28 | Plan approved, spec Ready | Owner approved the plan. Nothing reaches main before Phase 6: semantic-release publishes every merge, and Hashi must not accept the new fields unguarded. Phase 2 waits for PR #234 on main. |
+| 2026-12-28 | Bundle ceiling raised to 1030 KB | Owner: T1.1's schema text pushed build/main.js to 982.18 KB (cap 980 KB); 1030 KB leaves ~5% for the rest of the spec. Recorded in spec 002 CON-7; spec 001's 1000 KB marked superseded. |
+| 2026-12-28 | Schema text sent to Tomo | Handoff `_outbox/for-tomo/2026-12-28_hashi-to-tomo_spec-052-schema-text.md` carries the files of commit b0efdb7 byte-identical, with five interpretation points to confirm. |
+| 2026-12-28 | Phase 1 drift resolved by updating the spec | Owner: the new fields are schema-optional in v3/v4 (as expected_section_sha256 already is; guards run only for v5), and dropped+applied is rejected in every version. SDD Data Storage Changes reworded; code unchanged. |
 
 ## Context
 

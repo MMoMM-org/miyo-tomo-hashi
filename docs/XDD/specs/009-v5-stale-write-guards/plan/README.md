@@ -101,7 +101,7 @@ Each phase is defined in a separate file. Tasks follow red-green-refactor: **Pri
 
 > **Tracking Principle**: Track logical units that produce verifiable outcomes. The TDD cycle is the method, not separate tracked items.
 
-- [ ] [Phase 1: Schema text and Tomo handoff](phase-1.md)
+- [x] [Phase 1: Schema text and Tomo handoff](phase-1.md)
 - [ ] [Phase 2: Guard foundations](phase-2.md)
 - [ ] [Phase 3: Guarded handlers](phase-3.md)
 - [ ] [Phase 4: Executor, planner and schema gate](phase-4.md)
