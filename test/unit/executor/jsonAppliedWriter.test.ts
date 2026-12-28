@@ -16,9 +16,16 @@ import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import {
 	markActionApplied,
 	markActionsApplied,
+	markActionDropped,
 	markActionFields,
 } from "../../../src/executor/jsonAppliedWriter.js";
-import type { InstructionSet, Action, CreateMocAction, MoveNoteAction } from "../../../src/schema/types.js";
+import type {
+	Action,
+	AddRelationshipAction,
+	CreateMocAction,
+	InstructionSet,
+	MoveNoteAction,
+} from "../../../src/schema/types.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -480,5 +487,315 @@ describe("markActionFields — failure/denial paths", () => {
 
 		const after = await vault.read("inbox/test_instructions.json");
 		expect(after).toBe(before);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Spec 009 T4.3 — markActionsApplied with patches, markActionDropped
+// [ref: SDD/Internal API Changes]
+// ---------------------------------------------------------------------------
+
+const V5_PATH = "inbox/v5_instructions.json";
+
+function makeRelationship(
+	id: string,
+	expectedLine: string,
+	extra: Partial<AddRelationshipAction> = {},
+): AddRelationshipAction {
+	return {
+		action: "add_relationship",
+		id,
+		target_moc_path: "Topic.md",
+		marker: "up::",
+		line: "up:: [[Home]] [[New]]",
+		expected_line: expectedLine,
+		...extra,
+	};
+}
+
+async function readSet(vault: FakeVaultFS, path: string): Promise<InstructionSet> {
+	return JSON.parse(await vault.read(path)) as InstructionSet;
+}
+
+function relationshipIn(set: InstructionSet, id: string): AddRelationshipAction {
+	return set.actions.find((a) => a.id === id) as AddRelationshipAction;
+}
+
+describe("markActionsApplied — patches (spec 009)", () => {
+	it("writes applied flags and replaced expectations in one processJSON", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([
+				makeMoveNote("I01"),
+				makeRelationship("I02", "up:: [[Old]] [[Home]]"),
+				makeRelationship("I03", "up:: [[Other]]"),
+			]),
+		);
+		const spy = vi.spyOn(vault, "processJSON");
+
+		await markActionsApplied(
+			vault,
+			V5_PATH,
+			["I01"],
+			new Map([["I02", { expected_line: "up:: [[Areas/New|Old]] [[Home]]" }]]),
+		);
+
+		expect(spy).toHaveBeenCalledTimes(1);
+		const updated = await readSet(vault, V5_PATH);
+		expect(updated.actions.find((a) => a.id === "I01")?.applied).toBe(true);
+		const patched = relationshipIn(updated, "I02");
+		expect(patched.expected_line).toBe("up:: [[Areas/New|Old]] [[Home]]");
+		expect(patched.applied).toBeUndefined();
+		// Unpatched fields of the patched action and unrelated actions stay.
+		expect(patched.line).toBe("up:: [[Home]] [[New]]");
+		expect(relationshipIn(updated, "I03")).toEqual(
+			makeRelationship("I03", "up:: [[Other]]"),
+		);
+	});
+
+	it("patches an action that is newly applied in the same call", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]")]),
+		);
+
+		await markActionsApplied(
+			vault,
+			V5_PATH,
+			["I01"],
+			new Map([["I01", { expected_line: "up:: [[New]]" }]]),
+		);
+
+		const action = relationshipIn(await readSet(vault, V5_PATH), "I01");
+		expect(action.applied).toBe(true);
+		expect(action.expected_line).toBe("up:: [[New]]");
+	});
+
+	it("never patches an action that is already applied on disk", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([
+				makeRelationship("I01", "up:: [[Old]]", { applied: true }),
+				makeRelationship("I02", "up:: [[Old]]"),
+			]),
+		);
+
+		await markActionsApplied(
+			vault,
+			V5_PATH,
+			[],
+			new Map([
+				["I01", { expected_line: "up:: [[New]]" }],
+				["I02", { expected_line: "up:: [[New]]" }],
+			]),
+		);
+
+		const updated = await readSet(vault, V5_PATH);
+		expect(relationshipIn(updated, "I01").expected_line).toBe("up:: [[Old]]");
+		expect(relationshipIn(updated, "I01").applied).toBe(true);
+		expect(relationshipIn(updated, "I02").expected_line).toBe("up:: [[New]]");
+	});
+
+	it("writes a file that has patches but no newly applied ids", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]")]),
+		);
+		const spy = vi.spyOn(vault, "processJSON");
+
+		await markActionsApplied(
+			vault,
+			V5_PATH,
+			[],
+			new Map([["I01", { expected_line: "up:: [[New]]" }]]),
+		);
+
+		expect(spy).toHaveBeenCalledTimes(1);
+		const action = relationshipIn(await readSet(vault, V5_PATH), "I01");
+		expect(action.expected_line).toBe("up:: [[New]]");
+		expect(action.applied).toBeUndefined();
+	});
+
+	it("is a no-op when there are neither ids nor patches (no processJSON call)", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(vault, V5_PATH, makeInstructionSet([makeMoveNote("I01")]));
+		const spy = vi.spyOn(vault, "processJSON");
+
+		await markActionsApplied(vault, V5_PATH, [], new Map());
+
+		expect(spy).not.toHaveBeenCalled();
+	});
+
+	it("a patch cannot change the id, set applied or set dropped", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]")]),
+		);
+
+		await markActionsApplied(
+			vault,
+			V5_PATH,
+			[],
+			new Map<string, Partial<Action>>([
+				[
+					"I01",
+					{ id: "I99", applied: true, dropped: true, expected_line: "up:: [[New]]" },
+				],
+			]),
+		);
+
+		const updated = await readSet(vault, V5_PATH);
+		expect(updated.actions).toEqual([makeRelationship("I01", "up:: [[New]]")]);
+	});
+
+	it("ignores a patch whose id matches no action", async () => {
+		const vault = new FakeVaultFS();
+		const set = makeInstructionSet([makeRelationship("I01", "up:: [[Old]]")]);
+		await seedFile(vault, V5_PATH, set);
+
+		await markActionsApplied(
+			vault,
+			V5_PATH,
+			[],
+			new Map([["I99", { expected_line: "up:: [[New]]" }]]),
+		);
+
+		expect(await readSet(vault, V5_PATH)).toEqual(set);
+	});
+
+	it("rejects when the set file is unparsable (vault failure propagates)", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(V5_PATH, "{ not json");
+
+		await expect(
+			markActionsApplied(
+				vault,
+				V5_PATH,
+				[],
+				new Map([["I01", { expected_line: "up:: [[New]]" }]]),
+			),
+		).rejects.toThrow(SyntaxError);
+		expect(await vault.read(V5_PATH)).toBe("{ not json");
+	});
+});
+
+describe("markActionDropped (spec 009)", () => {
+	it("sets dropped: true and keeps the JSON otherwise byte-stable", async () => {
+		const vault = new FakeVaultFS();
+		const set = makeInstructionSet([
+			makeMoveNote("I01", true),
+			makeRelationship("I02", "up:: [[Old]]"),
+			makeRelationship("I03", "up:: [[Other]]"),
+		]);
+		await seedFile(vault, V5_PATH, set);
+		const before = await vault.read(V5_PATH);
+
+		const result = await markActionDropped(vault, V5_PATH, "I02");
+
+		expect(result).toBe(true);
+		const after = await vault.read(V5_PATH);
+		// The only difference is the one added `dropped` line (plus the comma
+		// that now ends the line before it).
+		const expectedLineBefore = '      "expected_line": "up:: [[Old]]"\n';
+		expect(before.split(expectedLineBefore)).toHaveLength(2);
+		expect(after).toBe(
+			before.replace(
+				expectedLineBefore,
+				'      "expected_line": "up:: [[Old]]",\n      "dropped": true\n',
+			),
+		);
+	});
+
+	it("refuses an applied action: returns false and writes nothing", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]", { applied: true })]),
+		);
+		const before = await vault.read(V5_PATH);
+		const processSpy = vi.spyOn(vault, "process");
+
+		const result = await markActionDropped(vault, V5_PATH, "I01");
+
+		expect(result).toBe(false);
+		expect(await vault.read(V5_PATH)).toBe(before);
+		// The transform aborted: the vault never received new content.
+		const transform = processSpy.mock.calls[0]?.[1];
+		expect(transform).toBeDefined();
+		expect(() => transform?.(before)).toThrow();
+	});
+
+	it("returns false and writes nothing when the id matches no action", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(vault, V5_PATH, makeInstructionSet([makeMoveNote("I01")]));
+		const before = await vault.read(V5_PATH);
+
+		expect(await markActionDropped(vault, V5_PATH, "I99")).toBe(false);
+		expect(await vault.read(V5_PATH)).toBe(before);
+	});
+
+	it.each([
+		["actions is not an array", '{\n  "schema_version": "5",\n  "actions": {}\n}\n'],
+		["actions is missing", '{\n  "schema_version": "5"\n}\n'],
+		["the document is an array", "[]\n"],
+		["the document is null", "null\n"],
+		["an entry is not an object", '{\n  "actions": [\n    null\n  ]\n}\n'],
+	])("returns false and writes nothing when %s", async (_name, raw) => {
+		const vault = new FakeVaultFS();
+		await vault.create(V5_PATH, raw);
+
+		expect(await markActionDropped(vault, V5_PATH, "I01")).toBe(false);
+		expect(await vault.read(V5_PATH)).toBe(raw);
+	});
+
+	it("is idempotent on an already dropped action", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]", { dropped: true })]),
+		);
+		const before = await vault.read(V5_PATH);
+
+		expect(await markActionDropped(vault, V5_PATH, "I01")).toBe(true);
+		expect(await vault.read(V5_PATH)).toBe(before);
+	});
+
+	it("serializes against a concurrent applied flush: applied first wins", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]")]),
+		);
+
+		const [, dropped] = await Promise.all([
+			markActionsApplied(vault, V5_PATH, ["I01"]),
+			markActionDropped(vault, V5_PATH, "I01"),
+		]);
+
+		expect(dropped).toBe(false);
+		const action = relationshipIn(await readSet(vault, V5_PATH), "I01");
+		expect(action.applied).toBe(true);
+		expect(action.dropped).toBeUndefined();
+	});
+
+	it("rejects when the set file is unparsable (vault failure propagates)", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(V5_PATH, "{ not json");
+
+		await expect(markActionDropped(vault, V5_PATH, "I01")).rejects.toThrow(SyntaxError);
+		expect(await vault.read(V5_PATH)).toBe("{ not json");
 	});
 });
