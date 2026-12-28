@@ -198,7 +198,7 @@
         "action": {"const": "add_relationship"},
         "target_moc": {"type": ["string", "null"], "description": "MOC stem for human-readable display (no path, no .md)."},
         "target_moc_path": {"type": "string", "description": "Resolved vault-relative path of the target MOC."},
-        "marker": {"type": "string", "description": "Dataview inline-field marker that locates the line to replace, e.g. 'up::' or 'related::'. Hashi locates the first line whose stripped content (after optional '> ' callout prefix) starts with this marker."},
+        "marker": {"type": "string", "minLength": 1, "description": "Dataview inline-field marker that locates the line to replace, e.g. 'up::' or 'related::'. Hashi locates the first line whose stripped content (after optional '> ' callout prefix) starts with this marker. Must not be empty."},
         "line": {"type": "string", "description": "Pre-formatted full line content to write, e.g. 'up:: [[Hobbies (MOC)]]' or 'related:: [[A]], [[B]]'. Hashi replaces the located marker line with this verbatim, preserving the line's leading '> ' prefix if the marker was inside a callout. Multi-link aggregation for related:: is done Tomo-side."},
         "source_note_title": {"type": ["string", "null"]},
         "expected_line": {"type": "string", "description": "The marker line as Tomo read it: the line `marker` locates, without its callout prefix and bullet, right-trimmed (trimEnd), the marker included, e.g. 'up:: [[Old MOC]]'. Required in schema_version 5. Hashi compares it inside vault.process before any write; on a difference the action is refused and nothing is written. Hashi may replace the value in place when the user decides to apply the change anyway."},
@@ -343,7 +343,7 @@
           "type": "string",
           "description": "Multi-line markdown block to insert verbatim. May contain embedded newlines. Hashi inserts as-is without transformation."
         },
-        "expected_absent_marker": {"type": "string", "description": "Optional. A marker line that must not exist anywhere in the target note. If Hashi finds one, the action is refused and nothing is written."},
+        "expected_absent_marker": {"type": "string", "minLength": 1, "description": "Optional. A marker line that must not exist anywhere in the target note. If Hashi finds one, the action is refused and nothing is written. Must not be empty."},
         "depends_on": {"$ref": "#/$defs/depends_on_field"},
         "applied": {"$ref": "#/$defs/applied_field"},
         "dropped": {"$ref": "#/$defs/dropped_field"}

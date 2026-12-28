@@ -134,7 +134,7 @@ export interface InsertUnderMarkerAction extends ActionBase {
 	readonly anchor: Anchor;
 	readonly placement: "inside" | "before" | "after";
 	readonly content: string;
-	/** A marker line that must not exist anywhere in the note (spec 009). */
+	/** A marker line that must not exist anywhere in the note (spec 009). Never empty (schema). */
 	readonly expected_absent_marker?: string;
 	/** Action ids this action must not outlive (spec 009); AND semantics. */
 	readonly depends_on?: readonly string[];
@@ -198,6 +198,7 @@ export interface ReplaceBetweenMarkersAction extends ActionBase {
 export interface AddRelationshipAction extends ActionBase {
 	readonly action: "add_relationship";
 	readonly target_moc_path: string;
+	/** What the line to replace starts with, e.g. `up::`. Never empty (schema). */
 	readonly marker: string;
 	readonly line: string;
 	readonly target_moc?: string | null;

@@ -1200,6 +1200,27 @@ describe("schema_version 5 — stale-write guard fields (spec 009)", () => {
 		});
 	});
 
+	// An empty marker matches every line: the shared locator would replace the
+	// wrong line or always refuse (owner decision 2026-12-28).
+	describe("empty markers", () => {
+		// Each pair differs only in the marker, so the empty string is what is
+		// rejected (a oneOf failure names no field).
+		it.each(["3", "4", "5"])("add_relationship.marker in a v%s set: '' rejected, 'u' accepted", (version) => {
+			const withMarker = (marker: string) => addRelationship({ marker, expected_line: "up:: [[Old]]" });
+
+			expect(validate(setOf(version, [withMarker("")])).ok).toBe(false);
+			accepts(version, withMarker("u"));
+		});
+
+		it.each(["3", "4", "5"])(
+			"insert_under_marker.expected_absent_marker in a v%s set: '' rejected, '%%' accepted",
+			(version) => {
+				expect(validate(setOf(version, [insert({ expected_absent_marker: "" })])).ok).toBe(false);
+				accepts(version, insert({ expected_absent_marker: "%" }));
+			},
+		);
+	});
+
 	describe("optional fields", () => {
 		it("accepts insert_under_marker.expected_absent_marker and rejects a non-string", () => {
 			accepts("5", insert({ expected_absent_marker: "%% tomo:s1 %%" }));
