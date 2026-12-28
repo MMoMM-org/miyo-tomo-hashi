@@ -57,7 +57,7 @@ Every guarded kind refuses a stale write and still applies an unchanged one. Eac
 - [ ] **T3.4 delete_source guard** `[activity: backend-api]` `[parallel: true]`
 
   1. Prime: `src/actions/deleteSource.ts` (:26-39), `src/vault/VaultFS.ts` (:17)
-  2. Test: unchanged body → trashed `[ref: PRD/F4-AC1]`; body changed → kept, refusal `[ref: PRD/F4-AC2]`; only frontmatter changed → trashed `[ref: PRD/F4-AC3]`; trailing spaces, CRLF, outer blank lines → trashed `[ref: PRD/F4-AC4]`; `.m4a` and `.MD` → trashed without a check `[ref: PRD/F4-AC5]`; read error → failed without refusal, kept; missing → skipped-already
+  2. Test: unchanged body → trashed `[ref: PRD/F4-AC1]`; body changed → kept, refusal `[ref: PRD/F4-AC2]`; only frontmatter changed → trashed `[ref: PRD/F4-AC3]`; trailing spaces, CRLF, outer blank lines → trashed `[ref: PRD/F4-AC4]`; `.m4a` → trashed without a check; `.MD` is checked like `.md` (`isMarkdown`) `[ref: PRD/F4-AC5]`; read error → failed without refusal, kept; missing → skipped-already
   3. Implement: uncached read, `canonicalBody` hash, guard, then trash
   4. Validate: handler tests; the binary guard (memory: vault.process on binaries) untouched
   5. Success: F4-AC1 to F4-AC5

@@ -766,7 +766,7 @@ stateDiagram-v2
 **Sources [PRD F4]**
 - [ ] WHEN `delete_source` of an `.md` path reads a body whose canonical hash equals `expected_body_sha256`, THE SYSTEM SHALL trash it (F4-AC1, F4-AC3, F4-AC4)
 - [ ] IF the hash differs, THEN THE SYSTEM SHALL keep the source and refuse (F4-AC2)
-- [ ] WHILE the path does not end in `.md`, THE SYSTEM SHALL trash without a check (F4-AC5)
+- [ ] WHILE the path does not end in `.md` in any case (`isMarkdown`), THE SYSTEM SHALL trash without a check (F4-AC5)
 - [ ] WHEN the full-apply clean-up runs, THE SYSTEM SHALL trash only `tomo.sources` paths named by applied `delete_source` actions (F4-AC6)
 
 **One collision, one change [PRD F5]**
