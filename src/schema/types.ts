@@ -19,6 +19,12 @@
 interface ActionBase {
 	readonly id: string;
 	readonly applied?: boolean;
+	/**
+	 * Written by Hashi only, when the user drops a change Hashi refused
+	 * (spec 009): never attempted again, dependents withheld. Only `true` is
+	 * ever stored, and never together with `applied: true` (schema rule).
+	 */
+	readonly dropped?: true;
 }
 
 export interface CreateMocAction extends ActionBase {
@@ -103,6 +109,10 @@ export interface LinkToMocAction extends ActionBase {
 	readonly placement: "inside" | "before" | "after";
 	readonly target_moc_path?: string | null;
 	readonly source_note_title?: string | null;
+	/** Heading (text without `#`) to create or extend with this entry (spec 009). */
+	readonly new_section?: string;
+	/** Action ids this action must not outlive (spec 009); AND semantics. */
+	readonly depends_on?: readonly string[];
 }
 
 /**
@@ -124,6 +134,10 @@ export interface InsertUnderMarkerAction extends ActionBase {
 	readonly anchor: Anchor;
 	readonly placement: "inside" | "before" | "after";
 	readonly content: string;
+	/** A marker line that must not exist anywhere in the note (spec 009). */
+	readonly expected_absent_marker?: string;
+	/** Action ids this action must not outlive (spec 009); AND semantics. */
+	readonly depends_on?: readonly string[];
 }
 
 /**
@@ -174,6 +188,11 @@ export interface ReplaceBetweenMarkersAction extends ActionBase {
 	readonly end_marker: string;
 	readonly scope?: { readonly heading: string; readonly level: number };
 	readonly content: string;
+	/**
+	 * SHA-256 (lowercase hex) of the canonical block Tomo read between the
+	 * markers. Required from schema_version 5 (Tomo spec 052); absent on v4.
+	 */
+	readonly expected_block_sha256?: string;
 }
 
 export interface AddRelationshipAction extends ActionBase {
@@ -183,6 +202,14 @@ export interface AddRelationshipAction extends ActionBase {
 	readonly line: string;
 	readonly target_moc?: string | null;
 	readonly source_note_title?: string | null;
+	/**
+	 * The marker line Tomo read: without callout prefix and bullet,
+	 * right-trimmed, marker included. Required from schema_version 5 (Tomo
+	 * spec 052); absent on v3/v4 sets.
+	 */
+	readonly expected_line?: string;
+	/** Action ids this action must not outlive (spec 009); AND semantics. */
+	readonly depends_on?: readonly string[];
 }
 
 /**
@@ -259,6 +286,8 @@ export interface EditFrontmatterAction extends ActionBase {
 	readonly expected?: unknown;
 	/** `true` = the property must not exist. Never `false`; omit it instead. */
 	readonly expected_absent?: true;
+	/** Action ids this action must not outlive (spec 009); AND semantics. */
+	readonly depends_on?: readonly string[];
 }
 
 export interface RemoveUpLinkAction extends ActionBase {
@@ -297,6 +326,11 @@ export interface UpdateTrackerAction extends ActionBase {
 	readonly section?: string | null;
 	readonly source_stem?: string | null;
 	readonly reason?: string | null;
+	/**
+	 * The trimmed value Tomo read, `""` = none. Required from schema_version 5
+	 * unless `syntax` is `checkbox` (Tomo spec 052); absent on v3/v4 sets.
+	 */
+	readonly expected_value?: string;
 }
 
 export interface UpdateLogEntryAction extends ActionBase {
@@ -345,6 +379,12 @@ export interface DeleteSourceAction extends ActionBase {
 	 * schema. Our 2026-09-09 handoff to Tomo, Q1.
 	 */
 	readonly depends_on: readonly string[];
+	/**
+	 * SHA-256 (lowercase hex) of the canonical body Tomo read. Required from
+	 * schema_version 5 when `source_path` ends in `.md`, case-sensitive (Tomo
+	 * spec 052); absent on v3/v4 sets and on other sources.
+	 */
+	readonly expected_body_sha256?: string;
 }
 
 export interface SkipAction extends ActionBase {

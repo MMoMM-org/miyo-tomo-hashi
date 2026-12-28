@@ -952,3 +952,300 @@ describe("schema_version 5 — expected_section_sha256 on replace_section", () =
 		expect(validate(setOf("5", [insert, makeSkip(2)])).ok).toBe(true);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// v5 — stale-write guards on the remaining kinds (spec 009, Tomo spec 052)
+// ---------------------------------------------------------------------------
+
+describe("schema_version 5 — stale-write guard fields (spec 009)", () => {
+	const SHA = "34facf5e30e84d478fd73330747250878f91fd0b39e1e42c4548870494088249";
+	const setOf = (version: string, actions: unknown[]) => ({
+		schema_version: version,
+		type: "tomo-instructions",
+		generated: "2026-12-28T10:00:00Z",
+		profile: null,
+		actions,
+	});
+	const anchor = { type: "heading", value: "A" };
+	type Fields = Record<string, unknown>;
+
+	const addRelationship = (extra: Fields = {}) => ({
+		id: "I01",
+		action: "add_relationship",
+		target_moc_path: "Atlas/Note.md",
+		marker: "up::",
+		line: "up:: [[Home]]",
+		...extra,
+	});
+	const tracker = (syntax: string, extra: Fields = {}) => ({
+		id: "I01",
+		action: "update_tracker",
+		daily_note_path: "Daily/2026-03-01.md",
+		date: "2026-03-01",
+		field: "mood",
+		value: "good",
+		syntax,
+		...extra,
+	});
+	const between = (extra: Fields = {}) => ({
+		id: "I01",
+		action: "replace_between_markers",
+		target_path: "Calendar/Weekly/2026-W13.md",
+		start_marker: "%% tomo:s1 %%",
+		end_marker: "%% /tomo:s1 %%",
+		content: "x",
+		...extra,
+	});
+	const deleteSource = (sourcePath: string, extra: Fields = {}) => ({
+		id: "I01",
+		action: "delete_source",
+		source_path: sourcePath,
+		reason: "captured",
+		depends_on: [],
+		...extra,
+	});
+	const insert = (extra: Fields = {}) => ({
+		id: "I01",
+		action: "insert_under_marker",
+		target_path: "Notes/Filed.md",
+		anchor,
+		placement: "inside",
+		content: "x",
+		...extra,
+	});
+	const linkToMoc = (extra: Fields = {}) => ({
+		id: "I01",
+		action: "link_to_moc",
+		target_moc: "Home",
+		anchor,
+		placement: "after",
+		line_to_add: "- [[Note]]",
+		...extra,
+	});
+	const editFrontmatter = (extra: Fields = {}) => ({
+		id: "I01",
+		action: "edit_frontmatter",
+		path: "Notes/Filed.md",
+		property: "up",
+		operation: "remove",
+		expected: "[[Home]]",
+		...extra,
+	});
+
+	/** One valid v5 action per kind — every v5 requirement satisfied. */
+	const V5_ACTION_OF_EVERY_KIND: Fields[] = [
+		{ id: "I01", action: "move_note", source: "100 Inbox/a.md", destination: "Atlas/a.md", title: "a" },
+		{ id: "I01", action: "move_asset", source: "100 Inbox/a.png", destination: "Assets/a.png" },
+		linkToMoc(),
+		insert(),
+		{
+			id: "I01",
+			action: "replace_section",
+			target_path: "Notes/Filed.md",
+			anchor,
+			content: "new",
+			expected_section_sha256: SHA,
+		},
+		between({ expected_block_sha256: SHA }),
+		addRelationship({ expected_line: "up::" }),
+		tracker("inline_field", { expected_value: "" }),
+		{
+			id: "I01",
+			action: "update_log_entry",
+			daily_note_path: "Daily/2026-03-01.md",
+			date: "2026-03-01",
+			section: "Daily Log",
+			position: "after_last_line",
+			content: "x",
+		},
+		{
+			id: "I01",
+			action: "update_log_link",
+			daily_note_path: "Daily/2026-03-01.md",
+			date: "2026-03-01",
+			section: "Daily Log",
+			position: "after_last_line",
+			target_stem: "a",
+		},
+		{ id: "I01", action: "create_moc", source: "100 Inbox/m.md", destination: "Atlas/m.md", title: "m" },
+		deleteSource("100 Inbox/a.md", { expected_body_sha256: SHA }),
+		{ id: "I01", action: "skip", source_path: null },
+		{ id: "I01", action: "edit_note_text", path: "Notes/a.md", match: "a", replace: "b" },
+		editFrontmatter(),
+		{ id: "I01", action: "remove_up_link", path: "Notes/a.md", link: "Home" },
+		{ id: "I01", action: "resolve_dead_link", path: "Notes/a.md", target: "Gone", replace: "" },
+	];
+	const everyKind = V5_ACTION_OF_EVERY_KIND.map((action) => [String(action["action"]), action] as const);
+
+	const expectMissing = (action: Fields, field: string) => {
+		const result = validate(setOf("5", [action]));
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.message).toContain(field);
+	};
+	const accepts = (version: string, action: Fields) => {
+		const result = validate(setOf(version, [action]));
+		expect(result.ok, result.ok ? "" : result.message).toBe(true);
+	};
+
+	it("covers all 17 action kinds in the every-kind fixture", () => {
+		expect(new Set(everyKind.map(([kind]) => kind)).size).toBe(17);
+	});
+
+	it.each(everyKind)("accepts a complete v5 %s", (_kind, action) => {
+		accepts("5", action);
+	});
+
+	describe("add_relationship.expected_line", () => {
+		it("accepts it on v5, including the empty string", () => {
+			accepts("5", addRelationship({ expected_line: "up:: [[Old]]" }));
+			accepts("5", addRelationship({ expected_line: "" }));
+		});
+
+		it("rejects a v5 action without it", () => {
+			expectMissing(addRelationship(), "expected_line");
+		});
+
+		it("rejects a non-string value", () => {
+			expect(validate(setOf("5", [addRelationship({ expected_line: null })])).ok).toBe(false);
+		});
+	});
+
+	describe("update_tracker.expected_value", () => {
+		it.each(["inline_field", "callout_body"])("rejects a v5 %s tracker without it", (syntax) => {
+			expectMissing(tracker(syntax), "expected_value");
+		});
+
+		it.each(["inline_field", "callout_body"])("accepts a v5 %s tracker carrying it", (syntax) => {
+			accepts("5", tracker(syntax, { expected_value: "7" }));
+		});
+
+		it("needs none on a v5 checkbox tracker, and accepts one", () => {
+			accepts("5", tracker("checkbox"));
+			accepts("5", tracker("checkbox", { expected_value: "" }));
+		});
+
+		it("rejects a non-string value", () => {
+			expect(validate(setOf("5", [tracker("inline_field", { expected_value: 7 })])).ok).toBe(false);
+		});
+	});
+
+	describe("replace_between_markers.expected_block_sha256", () => {
+		it("rejects a v5 action without it", () => {
+			expectMissing(between(), "expected_block_sha256");
+		});
+
+		it.each([
+			["upper-case hex", SHA.toUpperCase()],
+			["63 characters", SHA.slice(1)],
+			["65 characters", `${SHA}0`],
+			["non-hex", "z".repeat(64)],
+		])("rejects a fingerprint that is %s", (_label, value) => {
+			expect(validate(setOf("5", [between({ expected_block_sha256: value })])).ok).toBe(false);
+		});
+	});
+
+	describe("delete_source.expected_body_sha256", () => {
+		it("rejects a v5 delete of an .md source without it", () => {
+			expectMissing(deleteSource("100 Inbox/a.md"), "expected_body_sha256");
+		});
+
+		it.each(["100 Inbox/a.MD", "100 Inbox/memo.m4a", "100 Inbox/a.md.bak", "100 Inbox/amd"])(
+			"does not require it for %s (.md is matched case-sensitively, at the end)",
+			(sourcePath) => {
+				accepts("5", deleteSource(sourcePath));
+			},
+		);
+
+		it("accepts it on a non-.md source", () => {
+			accepts("5", deleteSource("100 Inbox/memo.m4a", { expected_body_sha256: SHA }));
+		});
+
+		it.each([
+			["upper-case hex", SHA.toUpperCase()],
+			["63 characters", SHA.slice(1)],
+			["non-hex", "z".repeat(64)],
+		])("rejects a fingerprint that is %s", (_label, value) => {
+			expect(
+				validate(setOf("5", [deleteSource("100 Inbox/a.md", { expected_body_sha256: value })])).ok,
+			).toBe(false);
+		});
+	});
+
+	describe("optional fields", () => {
+		it("accepts insert_under_marker.expected_absent_marker and rejects a non-string", () => {
+			accepts("5", insert({ expected_absent_marker: "%% tomo:s1 %%" }));
+			expect(validate(setOf("5", [insert({ expected_absent_marker: true })])).ok).toBe(false);
+		});
+
+		it("accepts link_to_moc.new_section and rejects a non-string", () => {
+			accepts("5", linkToMoc({ new_section: "Reading" }));
+			expect(validate(setOf("5", [linkToMoc({ new_section: 2 })])).ok).toBe(false);
+		});
+
+		it.each([
+			["link_to_moc", linkToMoc()],
+			["add_relationship", addRelationship({ expected_line: "up::" })],
+			["insert_under_marker", insert()],
+			["edit_frontmatter", editFrontmatter()],
+		])("accepts depends_on on %s, empty or with ids", (_kind, action) => {
+			accepts("5", { ...action, depends_on: [] });
+			accepts("5", { ...action, depends_on: ["I02", "I03"] });
+		});
+
+		it("rejects a depends_on that is not an array of strings", () => {
+			expect(validate(setOf("5", [linkToMoc({ depends_on: "I02" })])).ok).toBe(false);
+			expect(validate(setOf("5", [linkToMoc({ depends_on: [2] })])).ok).toBe(false);
+		});
+
+		it("still rejects depends_on on a kind that does not declare it", () => {
+			expect(validate(setOf("5", [tracker("checkbox", { depends_on: ["I02"] })])).ok).toBe(false);
+		});
+	});
+
+	describe("dropped", () => {
+		it.each(everyKind)("accepts dropped: true on %s", (_kind, action) => {
+			accepts("5", { ...action, dropped: true });
+			accepts("5", { ...action, dropped: true, applied: false });
+		});
+
+		it.each(everyKind)("rejects dropped: true together with applied: true on %s", (_kind, action) => {
+			expect(validate(setOf("5", [{ ...action, dropped: true, applied: true }])).ok).toBe(false);
+		});
+
+		it.each([false, "true", 1, null])("rejects dropped: %s — only true is written", (value) => {
+			expect(validate(setOf("5", [{ ...makeSkip(0), dropped: value }])).ok).toBe(false);
+		});
+
+		it("rejects dropped with applied: true on a v4 set too", () => {
+			expect(validate(setOf("4", [{ ...makeSkip(0), dropped: true, applied: true }])).ok).toBe(false);
+		});
+	});
+
+	describe("v3 and v4 sets are unchanged", () => {
+		const unguarded: Fields[] = [
+			addRelationship(),
+			tracker("inline_field"),
+			deleteSource("100 Inbox/a.md"),
+		];
+
+		it.each(["3", "4"])("a v%s set needs none of the v5 fields", (version) => {
+			for (const action of unguarded) accepts(version, action);
+		});
+
+		it("a v4 replace_between_markers needs no fingerprint", () => {
+			accepts("4", between());
+		});
+
+		it("a v4 set may already carry the new fields", () => {
+			accepts("4", addRelationship({ expected_line: "up::" }));
+			accepts("4", between({ expected_block_sha256: SHA }));
+		});
+	});
+
+	it("still rejects an unknown extra field on a v5 action", () => {
+		expect(
+			validate(setOf("5", [addRelationship({ expected_line: "up::", expected_lines: "x" })])).ok,
+		).toBe(false);
+		expect(validate(setOf("5", [makeSkip(0), { ...makeSkip(1), expected_value: "x" }])).ok).toBe(false);
+	});
+});

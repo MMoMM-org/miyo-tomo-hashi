@@ -301,6 +301,34 @@ describe("validate (suggestions wire)", () => {
 		expect(result.ok, result.ok ? "" : result.message).toBe(true);
 	});
 
+	// spec 009 / Tomo spec 052: trackers[].current_value — "" = no value,
+	// null = unknown, absent = a document from before the update.
+	const withTracker = (extra: Record<string, unknown>) => ({
+		...VALID_FIXTURE,
+		daily_updates: [{
+			...VALID_DAILY_UPDATE,
+			trackers: [{
+				field: "mood", value: "good", reason: "r",
+				source_stem: "some-note", source_item_key: "100 Inbox/some-note.md",
+				accepted: true, ...extra,
+			}],
+		}],
+	});
+
+	it.each([
+		["a string", { current_value: "ok" }],
+		["the empty string", { current_value: "" }],
+		["null", { current_value: null }],
+		["absent", {}],
+	])("accepts a tracker whose current_value is %s", (_label, extra) => {
+		const result = validate(withTracker(extra));
+		expect(result.ok, result.ok ? "" : result.message).toBe(true);
+	});
+
+	it("rejects a tracker whose current_value is a number", () => {
+		expect(validate(withTracker({ current_value: 7 })).ok).toBe(false);
+	});
+
 	it("rejects an unknown top-level property (additionalProperties:false at root)", () => {
 		const fixture = { ...VALID_FIXTURE, extra_root_field: true };
 		expect(validate(fixture).ok).toBe(false);

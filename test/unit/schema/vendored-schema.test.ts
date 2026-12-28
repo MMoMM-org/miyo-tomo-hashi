@@ -52,6 +52,27 @@ describe("src/schema/instructions.schema.json — vendored Tomo schema (ADR-2)",
 	});
 });
 
+describe("src/schema/instructions.schema.json — dropped (spec 009)", () => {
+	it("$defs/dropped_field accepts only true", () => {
+		const schema = loadSchema();
+		expect(schema.$defs["dropped_field"]).toMatchObject({ const: true });
+	});
+
+	it("every action variant under oneOf references $defs/dropped_field", () => {
+		const schema = loadSchema();
+		for (const ref of schema.properties.actions.items.oneOf) {
+			const defName = ref.$ref.replace("#/$defs/", "");
+			const def = schema.$defs[defName] as {
+				properties?: Record<string, { $ref?: string }>;
+			};
+			expect(
+				def.properties?.["dropped"],
+				`$defs/${defName}.properties.dropped must reference $defs/dropped_field`,
+			).toMatchObject({ $ref: "#/$defs/dropped_field" });
+		}
+	});
+});
+
 describe("src/schema/validator.ts — ajv compiles at module load (ADR-1 revised 2026-04-25)", () => {
 	it("validator module imports cleanly and exposes a compiled ajv validator (not a lazy factory)", async () => {
 		const mod = await import("../../../src/schema/validator.js");
