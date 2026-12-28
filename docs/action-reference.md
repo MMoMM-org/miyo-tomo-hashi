@@ -137,7 +137,7 @@ Insert a multi-line markdown block beneath a marker in **any** vault note (the `
 | `content` | string | Multi-line block that replaces the section body (line after the heading down to the next same-or-higher heading, or EOF). The heading line itself is preserved. |
 | `expected_section_sha256` | string | SHA-256 (lowercase hex) of the section body as Tomo read it. **Required** from instructions wire `schema_version` 5; absent in version 3 and 4 sets. |
 
-**Section fingerprint (version 5):** before it writes, Hashi hashes the section body as it is now: each line with one trailing `\r` removed, joined with `\n`, UTF-8. If that differs from `expected_section_sha256`, you edited the section after Tomo read it, so the action fails, nothing is replaced, and the reason says `section '<heading>' in <path> changed since Tomo read it — nothing replaced; ask Tomo to redo the change`. Your text is never overwritten. Applying the same set a second time also fails this way, because the section now holds the new text.
+**Section fingerprint (version 5):** before it writes, Hashi hashes the section body as it is now: each line with one trailing `\r` removed, joined with `\n`, UTF-8. If that differs from `expected_section_sha256`, you edited the section after Tomo read it, so the action fails, nothing is replaced, and the reason says `replace_section refused: expected_section_sha256 in <path> changed since Tomo read it — decide in the Instruction Fixer`. Your text is never overwritten. A section that already holds `content` is checked first: applying the same set a second time reports `skipped-already`, not a failure.
 
 **Outcome:**
 - `applied` — section body overwritten.

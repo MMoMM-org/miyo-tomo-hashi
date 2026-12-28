@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import vectors from "../../../fixtures/052-guard-vectors/texts.json";
 import { canonicalBlock, canonicalBody, sha256Hex } from "../../../../src/actions/guards/canonical.js";
 import { EXPECTATIONS, expectationFor, guard } from "../../../../src/actions/guards/expectations.js";
 import { parseRefusalReason, refusalReason } from "../../../../src/actions/guards/refusal.js";
@@ -324,6 +325,31 @@ describe("replace_section / expected_section_sha256", () => {
 
 	it("patches expected_section_sha256 with the observed hash", () => {
 		expect(spec.patch({ text: "x", value: sha256Hex("x") })).toEqual({ expected_section_sha256: sha256Hex("x") });
+	});
+});
+
+// Tomo's `section_of` vectors name a note and a heading. The registry must
+// find that section and hash it to the vector's value, because the handler
+// takes its section from here too.
+describe("replace_section observes Tomo's section vectors", () => {
+	const sectionVectors = vectors.blocks.flatMap((block) =>
+		"section_of" in block && block.section_of !== undefined ? [{ ...block, section_of: block.section_of }] : [],
+	);
+
+	it("covers the vectors that name a section", () => {
+		expect(sectionVectors.length).toBeGreaterThan(0);
+	});
+
+	it.each(sectionVectors)("$name", ({ section_of, canonical, sha256 }) => {
+		const action = replaceSection({
+			anchor: { type: "heading", value: section_of.heading },
+			expected_section_sha256: sha256,
+		});
+
+		const observed = EXPECTATIONS.replace_section.observe(section_of.note, action);
+
+		expect(observed).toEqual({ text: canonical, value: sha256 });
+		expect(observed !== null && EXPECTATIONS.replace_section.holds(action, observed)).toBe(true);
 	});
 });
 

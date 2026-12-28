@@ -142,32 +142,55 @@ const replaceSection: ExpectationSpec<ReplaceSectionAction> = {
 	path: (action) => action.target_path,
 	expected: (action) => action.expected_section_sha256,
 	observe(content, action) {
-		const lines = sectionBodyLines(lfView(content), action);
-		return lines === null ? null : hashed(canonicalBlock(lines));
+		const heading = action.anchor.value;
+		if (action.anchor.type !== "heading" || heading === null) return null;
+		const body = locateSectionBody(lfView(content), heading);
+		return body.found ? hashed(canonicalBlock(body.lines)) : null;
 	},
 	holds: (action, observed) => observed.value === replaceSection.expected(action),
 	patch: (observed) => ({ expected_section_sha256: observed.value }),
 };
 
-/**
- * The body lines of the section `replace_section` would overwrite, or `null`
- * where the handler fails without a write: no heading anchor, a heading that
- * is missing or occurs more than once.
- */
-function sectionBodyLines(content: string, action: ReplaceSectionAction): readonly string[] | null {
-	const heading = action.anchor.value;
-	if (action.anchor.type !== "heading" || heading === null) return null;
+export type SectionBody =
+	| {
+			readonly found: true;
+			/** Index of the first body line: the line after the heading. */
+			readonly startLine: number;
+			/** Index of the last body line; `-1` when the section runs to the end of the note. */
+			readonly endLine: number;
+			/** The body lines, as split on `\n`. */
+			readonly lines: readonly string[];
+	  }
+	| { readonly found: false; readonly reason: string };
 
+/**
+ * The body of the one section headed `heading`: what `replace_section`
+ * overwrites and what its expectation hashes. The handler and `observe` both
+ * read it here, so they cannot disagree on where the section is. Not found
+ * when the heading is missing or occurs more than once; `reason` is the
+ * handler's failure text. `content` is the LF view of the note.
+ */
+export function locateSectionBody(content: string, heading: string): SectionBody {
 	const lines = content.split("\n");
-	if (parseHeadings(lines).filter((h) => h.heading === heading).length > 1) return null;
+	const occurrences = parseHeadings(lines).filter((h) => h.heading === heading).length;
+	if (occurrences > 1) {
+		return { found: false, reason: `ambiguous anchor: heading '${heading}' occurs ${occurrences} times` };
+	}
 
 	const section = locateSection(content, heading);
-	if (section === null || section.kind !== "heading") return null;
+	if (section === null || section.kind !== "heading") {
+		return { found: false, reason: `anchor not found: ${heading}` };
+	}
 
 	// The empty string after a final line break is not a line of the note.
 	const body = content.endsWith("\n") ? lines.slice(0, -1) : lines;
 	const endInclusive = section.endLine === -1 ? body.length - 1 : section.endLine;
-	return body.slice(section.startLine, endInclusive + 1);
+	return {
+		found: true,
+		startLine: section.startLine,
+		endLine: section.endLine,
+		lines: body.slice(section.startLine, endInclusive + 1),
+	};
 }
 
 const deleteSource: ExpectationSpec<DeleteSourceAction> = {
