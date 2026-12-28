@@ -141,14 +141,8 @@ export class RunLogWriter {
 
 		// Retention gate first — under write-once, a suppressed log is simply
 		// never created (the pre-write-once design created a placeholder in
-		// start() and trashed it here). No failures + only-after-failed → no
-		// file, no I/O.
-		if (
-			retention === "only-after-failed" &&
-			computeTotals(this.entries).failed === 0
-		) {
-			return;
-		}
+		// start() and trashed it here). Nothing to keep → no file, no I/O.
+		if (!keepsLog(retention, computeTotals(this.entries))) return;
 
 		const content = renderLog(this.meta, endedAt, this.entries, this.cleanups);
 		await this.vault.create(this.logPath, content);
@@ -203,6 +197,7 @@ function renderFrontmatter(
 					`  skipped-dependency: ${totals["skipped-dependency"]}`,
 					`  skipped-cancelled: ${totals["skipped-cancelled"]}`,
 					`  failed: ${totals.failed}`,
+					`  refused: ${totals.refused}`,
 			  ].join("\n")
 			: "  {}";
 
@@ -345,7 +340,21 @@ interface Totals {
 	"skipped-already": number;
 	"skipped-dependency": number;
 	"skipped-cancelled": number;
+	/** Every failed outcome, guard refusals included (a refusal IS a failure). */
 	failed: number;
+	/** The subset of `failed` that are guard refusals — never added on top. */
+	refused: number;
+}
+
+/**
+ * Retention predicate. `only-after-failed` keeps the log of any run with a
+ * failed outcome. A refusal-only run must keep its log (it is the user's only
+ * record of what was refused), so refusals are named here on their own: the
+ * log survives even if `failed` ever stops counting them.
+ */
+function keepsLog(retention: RunLogRetention, totals: Totals): boolean {
+	if (retention === "always") return true;
+	return totals.failed > 0 || totals.refused > 0;
 }
 
 function computeTotals(entries: readonly BufferedEntry[]): Totals {
@@ -355,6 +364,7 @@ function computeTotals(entries: readonly BufferedEntry[]): Totals {
 		"skipped-dependency": 0,
 		"skipped-cancelled": 0,
 		failed: 0,
+		refused: 0,
 	};
 
 	for (const entry of entries) {
@@ -369,7 +379,11 @@ function computeTotals(entries: readonly BufferedEntry[]): Totals {
 			case "skipped-already": t["skipped-already"]++; break;
 			case "skipped-dependency": t["skipped-dependency"]++; break;
 			case "skipped-cancelled": t["skipped-cancelled"]++; break;
-			case "failed": t.failed++; break;
+			case "failed":
+				t.failed++;
+				// The marker decides, never the reason text.
+				if (outcome.refusal !== undefined) t.refused++;
+				break;
 		}
 	}
 

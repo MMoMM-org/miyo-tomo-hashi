@@ -21,6 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { RunLogWriter } from "../../../src/executor/runLog.js";
 import { buildRunLogFilename, resolveCollisionFreePath } from "../../../src/util/filenames.js";
+import { refusalReason } from "../../../src/actions/guards/refusal.js";
 import type { ActionRecord, ActionOutcome } from "../../../src/executor/state.js";
 import type { RunLogStartMeta } from "../../../src/executor/runLog.js";
 
@@ -541,6 +542,109 @@ describe("RunLogWriter.finalize — retention", () => {
 		await writer.finalize(FIXED_END, "only-after-failed");
 
 		expect(await vault.exists(path)).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Guard refusals (spec 009 T4.7, F6-AC1 log side)
+// ---------------------------------------------------------------------------
+
+describe("RunLogWriter — guard refusals (spec 009)", () => {
+	const FILE = "2026-04-29_1432_instructions.json";
+	const REFUSAL_REASON = refusalReason("update_tracker", "expected_value", "Daily/2026-04-29.md");
+	const refused: ActionOutcome = {
+		kind: "failed",
+		reason: REFUSAL_REASON,
+		refusal: { field: "expected_value", path: "Daily/2026-04-29.md" },
+	};
+
+	async function finalizedLog(
+		outcomes: readonly ActionOutcome[],
+		retention: "always" | "only-after-failed" = "always",
+	): Promise<{ vault: FakeVaultFS; path: string }> {
+		const vault = new FakeVaultFS();
+		const writer = new RunLogWriter(vault);
+		const path = await writer.start(makeStartMeta());
+		outcomes.forEach((outcome, i) => {
+			const id = `I${String(i + 1).padStart(2, "0")}`;
+			writer.appendRecord(makeRecord(FILE, id, "update_tracker", "tracker", outcome));
+		});
+		await writer.finalize(FIXED_END, retention);
+		return { vault, path };
+	}
+
+	function totalsBlock(content: string): string[] {
+		const lines = content.split("\n");
+		const start = lines.indexOf("totals:");
+		const end = lines.indexOf("---", start);
+		return lines.slice(start + 1, end);
+	}
+
+	it("totals add `refused` as the subset of `failed` that are refusals", async () => {
+		// Decision (ADR-2): a refusal IS a failed outcome, so `failed` keeps
+		// counting it and `refused` says how many of those were refusals.
+		// 2 refusals + 1 ordinary failure → failed: 3, refused: 2.
+		const { vault, path } = await finalizedLog([
+			refused,
+			{ kind: "failed", reason: "target missing" },
+			refused,
+			{ kind: "applied" },
+		]);
+
+		expect(totalsBlock(await vault.read(path))).toEqual([
+			"  applied: 1",
+			"  skipped-already: 0",
+			"  skipped-dependency: 0",
+			"  skipped-cancelled: 0",
+			"  failed: 3",
+			"  refused: 2",
+		]);
+	});
+
+	it("totals carry `refused: 0` when nothing was refused", async () => {
+		const { vault, path } = await finalizedLog([{ kind: "failed", reason: "target missing" }]);
+
+		const totals = totalsBlock(await vault.read(path));
+		expect(totals).toContain("  failed: 1");
+		expect(totals).toContain("  refused: 0");
+	});
+
+	it("counts a refusal from the marker, not from the reason text", async () => {
+		// A failure whose reason merely reads like a refusal carries no marker.
+		const { vault, path } = await finalizedLog([{ kind: "failed", reason: REFUSAL_REASON }]);
+
+		expect(totalsBlock(await vault.read(path))).toContain("  refused: 0");
+	});
+
+	it("a validation failure is failed, never refused", async () => {
+		const vault = new FakeVaultFS();
+		const writer = new RunLogWriter(vault);
+		const path = await writer.start(makeStartMeta());
+		writer.appendValidationFailure({ fileId: FILE, message: "bad set" });
+		await writer.finalize(FIXED_END, "always");
+
+		const totals = totalsBlock(await vault.read(path));
+		expect(totals).toContain("  failed: 1");
+		expect(totals).toContain("  refused: 0");
+	});
+
+	it("the table row of a refusal stays `failed` with the refusal reason", async () => {
+		const { vault, path } = await finalizedLog([refused]);
+
+		const row = (await vault.read(path)).split("\n").find((l) => l.startsWith("| I01 |"));
+		expect(row).toBe(`| I01 | update_tracker | tracker | failed | ${REFUSAL_REASON} |`);
+	});
+
+	it("retention=only-after-failed keeps a refusal-only log", async () => {
+		const { vault, path } = await finalizedLog([refused, { kind: "applied" }], "only-after-failed");
+
+		expect(await vault.exists(path)).toBe(true);
+	});
+
+	it("log_format_version stays 1 with the added total", async () => {
+		const { vault, path } = await finalizedLog([refused]);
+
+		expect(await vault.read(path)).toContain("log_format_version: 1\n");
 	});
 });
 

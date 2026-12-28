@@ -170,6 +170,7 @@ const RUN_LOG = [
 	"  skipped-dependency: 0",
 	"  skipped-cancelled: 0",
 	"  failed: 0",
+	"  refused: 0",
 	"---",
 	"# Hashi run log",
 	"",
