@@ -41,7 +41,7 @@
 
 import type { UpdateTrackerAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
-import { guard } from "./guards/expectations.js";
+import { EXPECTATIONS, expectationFor, guard } from "./guards/expectations.js";
 import { keepCr, locateTracker } from "./guards/locators.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 
@@ -94,11 +94,18 @@ function setField(content: string, action: UpdateTrackerAction): ResolvedEdit {
 		return { kind: "skipped-already" };
 	}
 
-	// After "already at the target", before the write (contract order). The
-	// observation is the one EXPECTATIONS.update_tracker.observe makes, taken
-	// from the location already at hand.
-	const refusal = guard(action, { text: loc.value, value: loc.value });
-	if (refusal) return refusal;
+	// After "already at the target", before the write (contract order).
+	// Observed through the registry, so handler, ledger and Fixer see the same
+	// value (ADR-3).
+	if (expectationFor(action) !== null) {
+		const observed = EXPECTATIONS.update_tracker.observe(content, action);
+		// Unreachable while the handler and the registry share the locator.
+		if (observed === null) {
+			return { kind: "failed", reason: `Tracker field not found: ${field}` };
+		}
+		const refusal = guard(action, observed);
+		if (refusal) return refusal;
+	}
 
 	// Overwrite — Tomo's intent wins (PRD F4 revised 2026-04-29). An inline
 	// field keeps its matched form; only the value portion is rewritten.

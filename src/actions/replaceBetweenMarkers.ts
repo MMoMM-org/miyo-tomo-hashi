@@ -76,7 +76,8 @@ function replaceBlock(content: string, action: ReplaceBetweenMarkersAction): Res
 	if (unchanged) return { kind: "skipped-already" };
 
 	// The registry locates the block with `locateMarkerBlock` as well, so it
-	// observes the lines found above.
+	// observes the lines found above; `null` is unreachable while the handler
+	// and the registry share the locator.
 	const observed = EXPECTATIONS.replace_between_markers.observe(content, action);
 	if (observed === null) return { kind: "failed", reason: "start marker not found" };
 	const refusal = guard(action, observed);

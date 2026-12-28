@@ -12,11 +12,12 @@
  * [ref: PRD/F4]
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { changedUnderneath } from "./changedUnderneath.js";
 import { updateTracker } from "../../../src/actions/updateTracker.js";
 import type { UpdateTrackerAction } from "../../../src/schema/types.js";
+import { EXPECTATIONS } from "../../../src/actions/guards/expectations.js";
 import { parseRefusalReason } from "../../../src/actions/guards/refusal.js";
 
 // ---------------------------------------------------------------------------
@@ -750,5 +751,38 @@ describe("updateTracker — v5 expected_value guard", () => {
 			expect(outcome.kind).toBe("applied");
 			expect(after).toBe("- [x] Sport\n");
 		});
+	});
+
+	// The handler observes through the registry (ADR-3). `null` is unreachable
+	// while both share the locator; pinned so the write never goes unguarded.
+	describe("observation comes from the registry", () => {
+		afterEach(() => vi.restoreAllMocks());
+
+		it.each(["inline_field", "callout_body"] as const)(
+			"%s: asks the registry for the observation",
+			async (syntax) => {
+				const observe = vi.spyOn(EXPECTATIONS.update_tracker, "observe");
+				const content = NOTES[syntax]("ok");
+
+				const { outcome } = await run(content, { syntax, value: "good", expected_value: "ok" });
+
+				expect(outcome.kind).toBe("applied");
+				expect(observe).toHaveBeenCalledTimes(1);
+				expect(observe.mock.calls[0]?.[0]).toBe(content);
+			},
+		);
+
+		it.each(["inline_field", "callout_body"] as const)(
+			"%s: fails closed when the registry cannot observe: no write, no refusal",
+			async (syntax) => {
+				vi.spyOn(EXPECTATIONS.update_tracker, "observe").mockReturnValue(null);
+				const content = NOTES[syntax]("ok");
+
+				const { outcome, after } = await run(content, { syntax, value: "good", expected_value: "ok" });
+
+				expect(outcome).toEqual({ kind: "failed", reason: "Tracker field not found: mood" });
+				expect(after).toBe(content);
+			},
+		);
 	});
 });

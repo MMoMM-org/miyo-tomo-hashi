@@ -51,7 +51,8 @@ import type { ReplaceSectionAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 import { matchLineEndings, replaceLines } from "./blockInsert.js";
-import { EXPECTATIONS, guard, locateSectionBody } from "./guards/expectations.js";
+import { EXPECTATIONS, guard } from "./guards/expectations.js";
+import { locateSectionBody } from "./guards/locators.js";
 
 type ReplaceOutcome = EditOutcome;
 
@@ -96,7 +97,8 @@ function replaceBody(
 	}
 
 	// The registry finds the section through `locateSectionBody` as well, so it
-	// observes the lines located above.
+	// observes the lines located above; `null` is unreachable while the handler
+	// and the registry share the locator.
 	const observed = EXPECTATIONS.replace_section.observe(content, action);
 	if (observed === null) return { kind: "failed", reason: `anchor not found: ${value}` };
 	const refusal = guard(action, observed);

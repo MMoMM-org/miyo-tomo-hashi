@@ -1,5 +1,6 @@
 /**
- * locators — where in a note an action's line, tracker or marker block is.
+ * locators — where in a note an action's line, tracker, marker block or
+ * section body is.
  *
  * Why this file exists: a handler, the stale-write guard and the Fixer must
  * agree on "the first matching line" (spec 009, ADR-3). The lookups used to
@@ -351,6 +352,52 @@ function scopeRange(
 	if (at === -1) return null;
 	const next = headings.slice(at + 1).find((h) => h.level <= scope.level);
 	return { heading: headings[at]!.line, endExclusive: next?.line ?? lines.length };
+}
+
+// ---------------------------------------------------------------------------
+// section body — replace_section
+// ---------------------------------------------------------------------------
+
+export type SectionBody =
+	| {
+			readonly found: true;
+			/** Index of the first body line: the line after the heading. */
+			readonly startLine: number;
+			/** Index of the last body line; `-1` when the section runs to the end of the note. */
+			readonly endLine: number;
+			/** The body lines, as split on `\n`. */
+			readonly lines: readonly string[];
+	  }
+	| { readonly found: false; readonly reason: string };
+
+/**
+ * The body of the one section headed `heading`: what `replace_section`
+ * overwrites and what its expectation hashes. The handler and `observe` both
+ * read it here, so they cannot disagree on where the section is. Not found
+ * when the heading is missing or occurs more than once; `reason` is the
+ * handler's failure text. `content` is the LF view of the note.
+ */
+export function locateSectionBody(content: string, heading: string): SectionBody {
+	const lines = content.split("\n");
+	const occurrences = parseHeadings(lines).filter((h) => h.heading === heading).length;
+	if (occurrences > 1) {
+		return { found: false, reason: `ambiguous anchor: heading '${heading}' occurs ${occurrences} times` };
+	}
+
+	const section = locateSection(content, heading);
+	if (section === null || section.kind !== "heading") {
+		return { found: false, reason: `anchor not found: ${heading}` };
+	}
+
+	// The empty string after a final line break is not a line of the note.
+	const body = content.endsWith("\n") ? lines.slice(0, -1) : lines;
+	const endInclusive = section.endLine === -1 ? body.length - 1 : section.endLine;
+	return {
+		found: true,
+		startLine: section.startLine,
+		endLine: section.endLine,
+		lines: body.slice(section.startLine, endInclusive + 1),
+	};
 }
 
 // ---------------------------------------------------------------------------

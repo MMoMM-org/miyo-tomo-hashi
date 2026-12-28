@@ -59,11 +59,13 @@ export function entryIndex(lines: readonly string[], section: HeadingSection): n
 	const nonBody = nonBodyLineMask(lines);
 	const firstLine = section.headingLine + 1;
 
+	// Sub-headings as `parseHeadings` reads them: the heading rule lives there.
+	const headingLines = new Set(parseHeadings(lines).map((h) => h.line));
+
 	let textEnd = section.end;
 	for (let i = firstLine; i < section.end; i++) {
 		if (nonBody[i]) continue;
-		const line = lines[i] ?? "";
-		if (line.startsWith(">") || /^#{1,6}\s/.test(line)) {
+		if ((lines[i] ?? "").startsWith(">") || headingLines.has(i)) {
 			textEnd = i;
 			break;
 		}

@@ -87,7 +87,11 @@ function rewriteMarkerLine(content: string, action: AddRelationshipAction): Reso
 			return { kind: "skipped-already" };
 		}
 		const observed = EXPECTATIONS.add_relationship.observe(content, action);
-		const refusal = observed === null ? null : guard(action, observed);
+		// Unreachable while the handler and the registry share the locator.
+		if (observed === null) {
+			return { kind: "failed", reason: `Marker not found: ${marker}` };
+		}
+		const refusal = guard(action, observed);
 		if (refusal !== null) {
 			return refusal;
 		}

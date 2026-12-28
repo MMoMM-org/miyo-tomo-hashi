@@ -48,8 +48,9 @@ export async function deleteSource(
 		} catch {
 			return unreadable(action);
 		}
-		// A whole body is always there to observe; `null` is the registry's
-		// shared signature, kept on the safe side here.
+		// A whole body is always there to observe: `null` is unreachable while
+		// the handler and the registry share the locator (here: the whole body).
+		// It is the registry's shared signature, kept on the safe side.
 		const observed = EXPECTATIONS.delete_source.observe(content, action);
 		if (observed === null) return unreadable(action);
 		const refusal = guard(action, observed);

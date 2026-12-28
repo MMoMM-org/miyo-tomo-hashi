@@ -13,10 +13,11 @@
  * [ref: PRD/F4 add_relationship; Tomo docs/instructions-json.md § add_relationship]
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { changedUnderneath } from "./changedUnderneath.js";
 import { addRelationship } from "../../../src/actions/addRelationship.js";
+import { EXPECTATIONS } from "../../../src/actions/guards/expectations.js";
 import { parseRefusalReason } from "../../../src/actions/guards/refusal.js";
 import type { AddRelationshipAction } from "../../../src/schema/types.js";
 
@@ -478,5 +479,21 @@ describe("addRelationship — expected_line guard (v5)", () => {
 
 		expect(outcome).toEqual({ kind: "failed", reason: "Marker not found: up::" });
 		expect(after).toBe(doc);
+	});
+
+	// Unreachable while handler and registry share the locator; pinned so a
+	// registry that cannot observe never lets the write through unguarded.
+	describe("registry cannot observe the line", () => {
+		afterEach(() => vi.restoreAllMocks());
+
+		it("fails closed: no write, no refusal", async () => {
+			vi.spyOn(EXPECTATIONS.add_relationship, "observe").mockReturnValue(null);
+			const doc = "# MOC\nup:: [[Old]]\nbody\n";
+
+			const { outcome, after } = await run(doc, { expected_line: "up:: [[Old]]" });
+
+			expect(outcome).toEqual({ kind: "failed", reason: "Marker not found: up::" });
+			expect(after).toBe(doc);
+		});
 	});
 });
