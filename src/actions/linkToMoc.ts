@@ -40,6 +40,8 @@
  *   - placement=inside on non-callout anchor     → "placement: inside requires callout anchor"
  *   - new_section heading missing, placement=inside → "new_section: heading not found and
  *     placement: inside cannot hold a new heading"
+ *   With `new_section` the anchor/placement failures apply only when the
+ *   heading is missing; an existing heading makes them irrelevant.
  *
  * Anchor resolution and the duplicate check run on the content vault.process
  * hands over, NOT the async metadataCache — see anchorResolver. This keeps
@@ -72,24 +74,33 @@ export async function linkToMoc(
 		return { kind: "failed", reason: "MOC target missing" };
 	}
 
+	// With `new_section` the anchor only matters once the heading turns out to
+	// be missing, which is known only on the content — checked there instead.
+	const sectionText = sectionTextOf(action);
+	if (sectionText === "") {
+		const unusable = unusableAnchor(action);
+		if (unusable !== null) return unusable;
+	}
+
+	return processResolved(vault, mocPath, (current) =>
+		sectionText === "" ? insertAtAnchor(current, action) : insertIntoSection(current, action, sectionText),
+	);
+}
+
+/** The heading text of `new_section`; "" when the action has none. */
+function sectionTextOf(action: LinkToMocAction): string {
+	return action.new_section?.trim() ?? "";
+}
+
+/** The failure for an anchor/placement pair no note content could satisfy, else null. */
+function unusableAnchor(action: LinkToMocAction): { kind: "failed"; reason: string } | null {
 	if (action.anchor.value === null) {
 		return { kind: "failed", reason: "anchor not found (null value)" };
 	}
-
 	if (action.placement === "inside" && action.anchor.type !== "callout") {
-		return {
-			kind: "failed",
-			reason: "placement: inside requires callout anchor",
-		};
+		return { kind: "failed", reason: "placement: inside requires callout anchor" };
 	}
-
-	return processResolved(vault, mocPath, (current) => insertLine(current, action));
-}
-
-/** `content` with the block inserted, or the outcome to report without writing. */
-function insertLine(content: string, action: LinkToMocAction): ResolvedEdit {
-	const sectionText = action.new_section?.trim() ?? "";
-	return sectionText === "" ? insertAtAnchor(content, action) : insertIntoSection(content, action, sectionText);
+	return null;
 }
 
 /**
@@ -112,6 +123,10 @@ function insertIntoSection(content: string, action: LinkToMocAction, sectionText
 		}
 		return spliceLines(content, entryIndex(lines, section), entryLines);
 	}
+
+	// Heading not found: from here on `anchor` and `placement` decide.
+	const unusable = unusableAnchor(action);
+	if (unusable !== null) return unusable;
 
 	const match = resolveAnchor(content, action.anchor);
 	if (match === null) {

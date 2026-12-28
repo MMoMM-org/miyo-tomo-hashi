@@ -666,6 +666,32 @@ describe("linkToMoc — new_section, heading exists (F5-AC6)", () => {
 		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]]\n- [[One]]\n");
 	});
 
+	it("a null anchor value does not matter when the heading exists", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]]\n");
+
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "heading", value: null } }),
+			makeCtx(vault),
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]]\n- [[One]]\n");
+	});
+
+	it("placement inside on a non-callout anchor does not matter when the heading exists", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "# MOC\n## Topics\n- [[A]]\n");
+
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "heading", value: "MOC" }, placement: "inside" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe("# MOC\n## Topics\n- [[A]]\n- [[One]]\n");
+	});
+
 	it("entry already in that section → skipped-already, nothing written", async () => {
 		const vault = new FakeVaultFS();
 		const doc = "## Topics\n- [[A]]\n### Sub\n- [[One]]\n## Other\n";
@@ -756,6 +782,32 @@ describe("linkToMoc — new_section, heading missing", () => {
 
 		expect(outcome).toEqual({ kind: "failed", reason: "anchor not found: [!info] Footer" });
 		expect(await vault.read(MOC_PATH)).toBe(doc);
+	});
+
+	it("null anchor value → failed with today's text, nothing written", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, footerMoc);
+
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "heading", value: null } }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "failed", reason: "anchor not found (null value)" });
+		expect(await vault.read(MOC_PATH)).toBe(footerMoc);
+	});
+
+	it("placement inside on a non-callout anchor → failed with today's text, nothing written", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, footerMoc);
+
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "heading", value: "MOC" }, placement: "inside" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "failed", reason: "placement: inside requires callout anchor" });
+		expect(await vault.read(MOC_PATH)).toBe(footerMoc);
 	});
 
 	it("placement inside a callout → failed, nothing written: a section cannot start in a callout", async () => {
