@@ -274,7 +274,7 @@ src/schema/
 src/actions/guards/
 ├── canonical.ts                  # NEW: sha256Hex, canonicalBlock, canonicalBody, normalizeLinkTargets
 ├── expectations.ts               # NEW: EXPECTATIONS registry (observe / holds / patch per kind)
-├── locators.ts                   # NEW: locateMarkerLine, locateTracker, locateMarkerBlock, findAbsentMarker (moved out of handlers)
+├── locators.ts                   # NEW: locateMarkerLine, locateTracker, locateMarkerBlock (moved out of handlers); the expected_absent_marker check reuses locateMarkerLine
 └── refusal.ts                    # NEW: refusalReason / parseRefusalReason
 ```
 
@@ -416,6 +416,8 @@ ENTITY: ActionBase (MODIFIED)       // src/schema/types.ts
 ENTITY: ExpectationSpec (NEW)       // src/actions/guards/expectations.ts
   field: "expected_line" | "expected_value" | "expected_block_sha256"
        | "expected_body_sha256" | "expected_section_sha256"
+  kind: the guarded action kind
+  expected(action): string | undefined      // the action's expectation in compared form; undefined = unguarded (field absent, checkbox, non-Markdown source)
   path(action): string                       // the note the expectation is about
   observe(content, action): Observed | null  // null = locate failure
   holds(action, observed): boolean

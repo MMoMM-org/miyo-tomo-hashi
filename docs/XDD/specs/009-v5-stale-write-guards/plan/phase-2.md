@@ -1,6 +1,6 @@
 ---
 title: "Phase 2: Guard foundations"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 2
 ---
@@ -62,6 +62,6 @@ Establishes the shared, vector-tested building blocks every guard uses.
   4. Validate: unit tests, build, lint
   5. Success: one place decides hold or refuse per kind `[ref: PRD/F1-AC5, F2-AC6]`
 
-- [ ] **T2.5 Phase Validation** `[activity: validate]`
+- [x] **T2.5 Phase Validation** `[activity: validate]`
 
   - Full suite, build, lint. All 233 vector cases pass. No handler behaviour changed yet.

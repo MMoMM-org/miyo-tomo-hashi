@@ -50,7 +50,7 @@ Every guarded kind refuses a stale write and still applies an unchanged one. Eac
 
   1. Prime: `replaceBetweenMarkers.ts` (:55-91), `replaceSection.ts` (:79-121)
   2. Test: unchanged block → replaced, rest of note intact `[ref: PRD/F3-AC1]`; edited block → refused, other blocks of the note still replaced in the same set `[ref: PRD/F3-AC2]`; CRLF block → unchanged `[ref: PRD/F3-AC3]`; replace_section: already-done now checked before the hash, refusal text replaces the old message
-  3. Implement: block-hash guard; reorder replace_section; the handler takes its section body from the registry (`EXPECTATIONS.replace_section`, T2.4) so the two section locations cannot drift
+  3. Implement: block-hash guard; reorder replace_section; the handler takes its section body from the registry (`EXPECTATIONS.replace_section`, T2.4) so the two section locations cannot drift; the texts.json `section_of` vectors also run through `EXPECTATIONS.replace_section.observe` (`value === sha256`)
   4. Validate: handler tests
   5. Success: F3-AC1 to F3-AC3
 
