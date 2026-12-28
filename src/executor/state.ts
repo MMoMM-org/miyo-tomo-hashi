@@ -28,7 +28,17 @@ export type ActionOutcome =
 	| { readonly kind: "skipped-already" }
 	| { readonly kind: "skipped-dependency"; readonly dependsOn: string }
 	| { readonly kind: "skipped-cancelled" }
-	| { readonly kind: "failed"; readonly reason: string };
+	| { readonly kind: "failed"; readonly reason: string; readonly refusal?: Refusal };
+
+/**
+ * Marks a `failed` outcome as a guard refusal: the guarded field that no
+ * longer matches and the note it was checked in. Never carries a value. The
+ * run log keeps only the reason; `parseRefusalReason` rebuilds the marker.
+ */
+export interface Refusal {
+	readonly field: string;
+	readonly path: string;
+}
 
 // ---------------------------------------------------------------------------
 // ActionRecord — executor-internal row (wraps an Action from InstructionSet)
