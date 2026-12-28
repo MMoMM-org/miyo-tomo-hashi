@@ -605,3 +605,270 @@ describe("linkToMoc — CRLF notes", () => {
 		expect((await vault.read(MOC_PATH)).replace(/\r\n/g, "")).not.toContain("\n");
 	});
 });
+
+// ---------------------------------------------------------------------------
+// new_section (spec 009 ADR-9, Tomo SDD 052 ADR-4)
+// ---------------------------------------------------------------------------
+
+const FOOTER = { type: "callout", value: "[!info] Footer" } as const;
+
+const sectionEntry = (id: string, name: string, overrides?: Partial<LinkToMocAction>): LinkToMocAction =>
+	makeAction({
+		id,
+		line_to_add: `- [[${name}]]`,
+		anchor: FOOTER,
+		placement: "before",
+		new_section: "Topics",
+		...overrides,
+	});
+
+const footerMoc = ["# MOC", "- [[Old]]", "", "> [!info] Footer", "> up:: [[Home]]", ""].join("\n");
+
+describe("linkToMoc — new_section, heading exists (F5-AC6)", () => {
+	it("puts the entry after the last list item of that section, not at the anchor", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "# MOC\n### topics\n- [[A]]\n\n## Other\n\n> [!info] Footer\n");
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe(
+			"# MOC\n### topics\n- [[A]]\n- [[One]]\n\n## Other\n\n> [!info] Footer\n",
+		);
+	});
+
+	it("writes no second heading for a heading in another case and level", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "# TOPICS\ntext\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe("# TOPICS\n- [[One]]\ntext\n\n> [!info] Footer\n");
+	});
+
+	it("writes the entry verbatim even when placement is inside a callout", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]]\n\n> [!info] Footer\n> x\n");
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One", { placement: "inside" }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> x\n");
+	});
+
+	it("does not need the anchor when the heading exists", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]]\n");
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]]\n- [[One]]\n");
+	});
+
+	it("entry already in that section → skipped-already, nothing written", async () => {
+		const vault = new FakeVaultFS();
+		const doc = "## Topics\n- [[A]]\n### Sub\n- [[One]]\n## Other\n";
+		await vault.create(MOC_PATH, doc);
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome.kind).toBe("skipped-already");
+		expect(await vault.read(MOC_PATH)).toBe(doc);
+	});
+
+	it("the same entry elsewhere in the note does not count as already done", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "- [[One]]\n## Topics\n- [[A]]\n## Other\n- [[One]]\n");
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe(
+			"- [[One]]\n## Topics\n- [[A]]\n- [[One]]\n## Other\n- [[One]]\n",
+		);
+	});
+
+	it("Straße matches straße; STRASSE does not and gets its own heading", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Straße\n- [[A]]\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One", { new_section: "straße" }), makeCtx(vault));
+		await linkToMoc(sectionEntry("I02", "Two", { new_section: "STRASSE" }), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe(
+			"## Straße\n- [[A]]\n- [[One]]\n\n## STRASSE\n\n- [[Two]]\n\n> [!info] Footer\n",
+		);
+	});
+});
+
+describe("linkToMoc — new_section, heading missing", () => {
+	it("placement before: writes ## heading, blank, entry, blank before the anchor", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, footerMoc);
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe(
+			["# MOC", "- [[Old]]", "", "## Topics", "", "- [[One]]", "", "> [!info] Footer", "> up:: [[Home]]", ""].join("\n"),
+		);
+	});
+
+	it("placement after: writes the same block after the anchor", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "# MOC\n## Projects\n- [[P]]\n");
+
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "line", value: "- [[P]]" }, placement: "after" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe("# MOC\n## Projects\n- [[P]]\n## Topics\n\n- [[One]]\n\n");
+	});
+
+	it("a new heading is always ## and carries the trimmed text", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "#### Deep\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One", { new_section: "  New Topics " }), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toContain("\n## New Topics\n\n- [[One]]\n\n> [!info] Footer\n");
+	});
+
+	it("the same entry elsewhere in the note does not stop the new section", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "# MOC\n- [[One]]\n\n> [!info] Footer\n");
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe("# MOC\n- [[One]]\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n");
+	});
+
+	it("anchor not found → failed with today's text, nothing written", async () => {
+		const vault = new FakeVaultFS();
+		const doc = "# MOC\n- [[Old]]\n";
+		await vault.create(MOC_PATH, doc);
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "failed", reason: "anchor not found: [!info] Footer" });
+		expect(await vault.read(MOC_PATH)).toBe(doc);
+	});
+
+	it("placement inside a callout → failed, nothing written: a section cannot start in a callout", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, footerMoc);
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One", { placement: "inside" }), makeCtx(vault));
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: "new_section: heading not found and placement: inside cannot hold a new heading",
+		});
+		expect(await vault.read(MOC_PATH)).toBe(footerMoc);
+	});
+});
+
+describe("linkToMoc — entries sharing a new_section, applied in id order", () => {
+	const headingCount = (text: string): number => text.split("\n").filter((l) => l === "## Topics").length;
+
+	it("Tomo ADR-4 footer example: the first creates the section before the footer, the second goes after the first entry", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, footerMoc);
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+		const second = await linkToMoc(sectionEntry("I02", "Two"), makeCtx(vault));
+
+		expect(second.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe(
+			["# MOC", "- [[Old]]", "", "## Topics", "", "- [[One]]", "- [[Two]]", "", "> [!info] Footer", "> up:: [[Home]]", ""].join("\n"),
+		);
+	});
+
+	it("three entries → the heading once, the entries in id order", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, footerMoc);
+
+		for (const [id, name] of [["I01", "One"], ["I02", "Two"], ["I03", "Three"]] as const) {
+			await linkToMoc(sectionEntry(id, name), makeCtx(vault));
+		}
+
+		const after = await vault.read(MOC_PATH);
+		expect(headingCount(after)).toBe(1);
+		expect(after).toContain("## Topics\n\n- [[One]]\n- [[Two]]\n- [[Three]]\n\n> [!info] Footer");
+	});
+
+	it("F5-AC4: the first entry never runs → the next one writes the heading, once, with two entries", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, footerMoc);
+
+		// I01 is withheld by the executor (its dependency failed), so its handler never runs.
+		await linkToMoc(sectionEntry("I02", "Two"), makeCtx(vault));
+		await linkToMoc(sectionEntry("I03", "Three"), makeCtx(vault));
+
+		const after = await vault.read(MOC_PATH);
+		expect(headingCount(after)).toBe(1);
+		expect(after).toContain("## Topics\n\n- [[Two]]\n- [[Three]]\n\n> [!info] Footer");
+		expect(after).not.toContain("[[One]]");
+	});
+
+	it("F5-AC5: an entry that fails writes no heading", async () => {
+		const vault = new FakeVaultFS();
+		const doc = "# MOC\n- [[Old]]\n";
+		await vault.create(MOC_PATH, doc);
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome.kind).toBe("failed");
+		expect(await vault.read(MOC_PATH)).toBe(doc);
+	});
+
+	it("a re-run of applied entries writes nothing", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, footerMoc);
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+		await linkToMoc(sectionEntry("I02", "Two"), makeCtx(vault));
+		const once = await vault.read(MOC_PATH);
+
+		const first = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+		const second = await linkToMoc(sectionEntry("I02", "Two"), makeCtx(vault));
+
+		expect(first.kind).toBe("skipped-already");
+		expect(second.kind).toBe("skipped-already");
+		expect(await vault.read(MOC_PATH)).toBe(once);
+	});
+});
+
+describe("linkToMoc — without new_section", () => {
+	it("an existing heading named like the entry's old target changes nothing: anchor and placement decide", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]]\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One", { new_section: undefined }), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]]\n\n- [[One]]\n> [!info] Footer\n");
+	});
+
+	it("a blank new_section counts as not set", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]]\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One", { new_section: "  " }), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]]\n\n- [[One]]\n> [!info] Footer\n");
+	});
+
+	it("the whole-note duplicate check still applies", async () => {
+		const vault = new FakeVaultFS();
+		const doc = "- [[One]]\n## Topics\n\n> [!info] Footer\n";
+		await vault.create(MOC_PATH, doc);
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One", { new_section: undefined }), makeCtx(vault));
+
+		expect(outcome.kind).toBe("skipped-already");
+		expect(await vault.read(MOC_PATH)).toBe(doc);
+	});
+});

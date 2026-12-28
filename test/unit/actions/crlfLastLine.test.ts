@@ -45,10 +45,19 @@ const noBareLf = (text: string): boolean => !/(^|[^\r])\n/.test(text);
 
 const ENTRY = "- [[New]]";
 
-const link = (anchor: LinkToMocAction["anchor"], placement: LinkToMocAction["placement"]): Run =>
+const link = (anchor: LinkToMocAction["anchor"], placement: LinkToMocAction["placement"], newSection?: string): Run =>
 	(ctx) =>
 		linkToMoc(
-			{ action: "link_to_moc", id: "I01", target_moc: PATH, target_moc_path: PATH, line_to_add: ENTRY, anchor, placement },
+			{
+				action: "link_to_moc",
+				id: "I01",
+				target_moc: PATH,
+				target_moc_path: PATH,
+				line_to_add: ENTRY,
+				anchor,
+				placement,
+				...(newSection === undefined ? {} : { new_section: newSection }),
+			},
 			ctx,
 		);
 
@@ -81,6 +90,9 @@ describe("CRLF note, last line without a line break — writes keep CRLF", () =>
 		["link_to_moc inside a callout", "> [!note] Projects\r\n> - [[A]]", link(CALLOUT, "inside"), "> - [[New]]"],
 		["link_to_moc after a heading", "# Projects\r\n- [[A]]", link(HEADING, "after"), ENTRY],
 		["link_to_moc before a heading", "intro\r\n# Projects", link(HEADING, "before"), ENTRY],
+		["link_to_moc new_section, heading exists", "intro\r\n## Topics\r\n- [[A]]", link(HEADING, "after", "topics"), "- [[A]]\r\n- [[New]]"],
+		["link_to_moc new_section, heading on the last line", "intro\r\n## Topics", link(HEADING, "after", "Topics"), "## Topics\r\n- [[New]]"],
+		["link_to_moc new_section, heading missing", "intro\r\n# Projects", link(HEADING, "after", "Topics"), "# Projects\r\n## Topics\r\n\r\n- [[New]]\r\n"],
 		["insert_under_marker inside a heading", "# Projects\r\ntext", insert(HEADING, "inside"), ENTRY],
 		["insert_under_marker after a heading", "# Projects\r\ntext", insert(HEADING, "after"), ENTRY],
 		["insert_under_marker inside a callout", "> [!note] Projects\r\n> text", insert(CALLOUT, "inside"), "> - [[New]]"],
@@ -134,6 +146,7 @@ describe("CRLF note, last line without a line break — an entry already there i
 	const cases: ReadonlyArray<readonly [string, string, Run]> = [
 		["link_to_moc inside a callout", "> [!note] Projects\r\n> - [[New]]", link(CALLOUT, "inside")],
 		["link_to_moc after a heading", "# Projects\r\n- [[New]]", link(HEADING, "after")],
+		["link_to_moc new_section", "# Projects\r\n## Topics\r\n- [[New]]", link(HEADING, "after", "Topics")],
 		["insert_under_marker inside a heading", "# Projects\r\n- [[New]]", insert(HEADING, "inside")],
 		["update_log_entry, heading", "## Log\r\n- Done", logEntry("Log", "after_last_line")],
 		["update_log_link, heading", "## Log\r\n- [[New]]", logLink("Log", "after_last_line")],
@@ -154,6 +167,7 @@ describe("mixed line endings — an entry already there is skipped", () => {
 		["update_log_entry, last line LF-terminated", "## Log\r\n- a\n- Done\n", logEntry("Log", "after_last_line")],
 		["update_log_entry, last line unterminated", "## Log\n- a\r\n- Done", logEntry("Log", "after_last_line")],
 		["link_to_moc after a heading", "# Projects\r\n- [[A]]\n- [[New]]", link(HEADING, "after")],
+		["link_to_moc new_section", "# Projects\n## Topics\r\n- [[A]]\n- [[New]]", link(HEADING, "after", "Topics")],
 		["insert_under_marker inside a heading", "# Projects\n- a\r\n- [[New]]", insert(HEADING, "inside")],
 	];
 
