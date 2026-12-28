@@ -381,7 +381,7 @@ export interface DeleteSourceAction extends ActionBase {
 	readonly depends_on: readonly string[];
 	/**
 	 * SHA-256 (lowercase hex) of the canonical body Tomo read. Required from
-	 * schema_version 5 when `source_path` ends in `.md`, case-sensitive (Tomo
+	 * schema_version 5 when `source_path` ends in `.md` in any case (Tomo
 	 * spec 052); absent on v3/v4 sets and on other sources.
 	 */
 	readonly expected_body_sha256?: string;

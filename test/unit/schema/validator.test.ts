@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import schema from "../../../src/schema/instructions.schema.json";
 import { validate } from "../../../src/schema/validator.js";
 import type { InstructionSet } from "../../../src/schema/types.js";
+import { isMarkdown } from "../../../src/util/paths.js";
 
 // ---------------------------------------------------------------------------
 // Minimum valid fixture — all required top-level fields per schema
@@ -1149,12 +1151,39 @@ describe("schema_version 5 — stale-write guard fields (spec 009)", () => {
 			expectMissing(deleteSource("100 Inbox/a.md"), "expected_body_sha256");
 		});
 
-		it.each(["100 Inbox/a.MD", "100 Inbox/memo.m4a", "100 Inbox/a.md.bak", "100 Inbox/amd"])(
-			"does not require it for %s (.md is matched case-sensitively, at the end)",
+		it.each(["100 Inbox/a.MD", "100 Inbox/a.Md", "100 Inbox/a.mD"])(
+			"rejects a v5 delete of %s without it (.md is matched in any case)",
+			(sourcePath) => {
+				expectMissing(deleteSource(sourcePath), "expected_body_sha256");
+			},
+		);
+
+		it.each(["100 Inbox/memo.m4a", "100 Inbox/a.md.bak", "100 Inbox/amd"])(
+			"does not require it for %s (.md is matched at the end, with its dot)",
 			(sourcePath) => {
 				accepts("5", deleteSource(sourcePath));
 			},
 		);
+
+		// The schema decides whether the fingerprint is required, isMarkdown
+		// decides whether the handler checks it: the two must not drift apart.
+		it.each([
+			"100 Inbox/a.md",
+			"100 Inbox/a.MD",
+			"100 Inbox/a.Md",
+			"100 Inbox/a.mD",
+			"100 Inbox/memo.m4a",
+			"100 Inbox/a.md.bak",
+			"100 Inbox/amd",
+		])("the schema pattern and isMarkdown agree on %s", (sourcePath) => {
+			const rule = schema.then.properties.actions.items.allOf.find(
+				(entry) => entry.if.properties.action.const === "delete_source",
+			);
+			const pattern = (rule?.if.properties as { source_path?: { pattern: string } }).source_path
+				?.pattern;
+			expect(pattern).toBeTypeOf("string");
+			expect(new RegExp(pattern ?? "").test(sourcePath)).toBe(isMarkdown(sourcePath));
+		});
 
 		it("accepts it on a non-.md source", () => {
 			accepts("5", deleteSource("100 Inbox/memo.m4a", { expected_body_sha256: SHA }));

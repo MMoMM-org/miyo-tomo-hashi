@@ -30,8 +30,8 @@
               "then": {"required": ["expected_block_sha256"]}
             },
             {
-              "$comment": "Only a note has a body to fingerprint. The extension is matched case-sensitively: 'a.MD' and 'memo.m4a' need no fingerprint.",
-              "if": {"properties": {"action": {"const": "delete_source"}, "source_path": {"pattern": "\\.md$"}}, "required": ["action", "source_path"]},
+              "$comment": "Only a note has a body to fingerprint. The extension is matched case-insensitively, like Hashi's isMarkdown: 'a.md' and 'a.MD' need the fingerprint, 'memo.m4a' needs none.",
+              "if": {"properties": {"action": {"const": "delete_source"}, "source_path": {"pattern": "\\.[mM][dD]$"}}, "required": ["action", "source_path"]},
               "then": {"required": ["expected_body_sha256"]}
             }
           ]
@@ -299,7 +299,7 @@
           "items": {"type": "string"},
           "description": "Action ids this delete must not outlive — Hashi withholds the delete unless every id here is applied or already in place (AND semantics). The ids name whichever actions captured this source's content: move_note for a filed atomic and move_asset for each attachment that atomic embeds, update_tracker/update_log_entry/update_log_link for a daily-only origin, insert_under_marker for a tag-handler consolidation. Empty array for a user-requested deletion with no partner action (spec 036 F5-AC2); absent is not the same as empty and must be rejected."
         },
-        "expected_body_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Fingerprint of the note body Tomo read: SHA-256, lowercase hex, of the canonical body (Tomo spec 052, \"Canonical texts\"). Required in schema_version 5 when source_path ends in '.md' (case-sensitive); other sources carry none. Hashi checks it before deleting; on a mismatch the action is refused and the file stays. Hashi may replace the value in place when the user decides to apply the change anyway."},
+        "expected_body_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Fingerprint of the note body Tomo read: SHA-256, lowercase hex, of the canonical body (Tomo spec 052, \"Canonical texts\"). Required in schema_version 5 when source_path ends in '.md' in any case ('.MD'); other sources carry none. Hashi checks it before deleting; on a mismatch the action is refused and the file stays. Hashi may replace the value in place when the user decides to apply the change anyway."},
         "applied": {"$ref": "#/$defs/applied_field"},
         "dropped": {"$ref": "#/$defs/dropped_field"}
       }
