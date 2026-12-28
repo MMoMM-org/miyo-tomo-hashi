@@ -43,6 +43,8 @@
 | 2026-12-28 | Bundle ceiling raised to 1030 KB | Owner: T1.1's schema text pushed build/main.js to 982.18 KB (cap 980 KB); 1030 KB leaves ~5% for the rest of the spec. Recorded in spec 002 CON-7; spec 001's 1000 KB marked superseded. |
 | 2026-12-28 | Schema text sent to Tomo | Handoff `_outbox/for-tomo/2026-12-28_hashi-to-tomo_spec-052-schema-text.md` carries the files of commit b0efdb7 byte-identical, with five interpretation points to confirm. |
 | 2026-12-28 | Phase 1 drift resolved by updating the spec | Owner: the new fields are schema-optional in v3/v4 (as expected_section_sha256 already is; guards run only for v5), and dropped+applied is rejected in every version. SDD Data Storage Changes reworded; code unchanged. |
+| 2026-12-28 | PR #234-#237 merged in from main (06028ef) | Merge commit instead of a rebase (force-push is an owner action). New suite baseline on 06028ef: npm test 4000 passed, 0 failing. |
+| 2026-12-28 | Deviation: Tomo's answer to the schema text accepted | Owner accepted all three. (3) `delete_source` needs `expected_body_sha256` when `source_path` matches `\.[mM][dD]$`: Tomo and `isMarkdown` treat `.MD` as a note; schema pattern and handler change, one-line schema text resent before release. (4) `create_moc` renames too: the link-target rule applies after `move_note`, `move_asset` and `create_moc` (ADR-4, reconcile, EARS). (open case) a refusal for `expected_absent_marker` offers Drop only in the Fixer (ADR-7, F6-AC8, T5.3). Points 1, 2, 5 confirmed. |
 
 ## Context
 

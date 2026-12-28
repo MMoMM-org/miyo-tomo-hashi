@@ -162,7 +162,7 @@ Criteria are traced to Tomo spec 052 in brackets, e.g. `[052 F1-AC1]`. Criteria 
   - [ ] F6-AC5 Given the user drops a refused change, When the set is applied again, Then it is not attempted again, and changes that depend on it are skipped [052 F6-AC5]
   - [ ] F6-AC6 Given a set is applied again, When some changes were done before, Then they are not made twice, and undecided refusals are checked anew [052 F6-AC6]
   - [ ] F6-AC7 Given any refusal, including one of a frontmatter edit, When it is reported or logged, Then the message names note, kind and field, and contains no value and no note text [052 F6-AC7]
-  - [ ] F6-AC8 Given a change failed for another reason, such as its line or heading not found, When the user opens it in the Instruction Fixer, Then "Apply anyway" is not offered for it
+  - [ ] F6-AC8 Given a change failed for another reason, such as its line or heading not found, or was refused because the marker it would add already has a line, When the user opens it in the Instruction Fixer, Then "Apply anyway" is not offered for it (for that refusal "Drop" still is)
   - [ ] F6-AC9 Given every change of a set is applied, already done, dropped, or withheld because of a dropped change, When the run ends, Then the set counts as fully handled
 
 #### Feature 7: A safe change-over
@@ -296,9 +296,9 @@ MiYo has no telemetry (constitution L1). Every metric comes from tests, or from 
 
 - [x] Scope of this spec: everything Hashi does for 052, Instruction Fixer and Suggestions Editor included (owner, 2026-12-27).
 - [x] Is a refusal a new outcome? No: it is a failed change with a fixed reason; "dropped" is the user's decision, written into the set (contract, 2026-12-27).
-- [ ] For Tomo, sent with the format text: does the "no such line yet" check (F1-AC3) look at the whole note, callouts and frontmatter included, the way the line itself is found?
-- [ ] For Tomo: when Hashi records a new expectation (F5-AC7, F6-AC3), it replaces the one in the set. Is that acceptable for Tomo's tools?
-- [ ] For Tomo: is the Markdown condition for source deletions case-sensitive (`.md` only)?
+- [x] For Tomo, sent with the format text: does the "no such line yet" check (F1-AC3) look at the whole note, callouts and frontmatter included, the way the line itself is found? Yes (Tomo, 2026-12-28).
+- [x] For Tomo: when Hashi records a new expectation (F5-AC7, F6-AC3), it replaces the one in the set. Is that acceptable for Tomo's tools? Yes (Tomo, 2026-12-28).
+- [x] For Tomo: is the Markdown condition for source deletions case-sensitive (`.md` only)? No: it ignores case, `.MD` is a note too (Tomo, 2026-12-28; owner accepted).
 
 None of these blocks the design; the SDD takes the stricter reading and the format text states it.
 

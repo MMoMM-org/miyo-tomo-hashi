@@ -1,6 +1,6 @@
 ---
 title: "Phase 2: Guard foundations"
-status: pending
+status: in_progress
 version: "1.0"
 phase: 2
 ---
@@ -57,7 +57,7 @@ Establishes the shared, vector-tested building blocks every guard uses.
 - [ ] **T2.4 Expectation registry** `[activity: domain-modeling]`
 
   1. Prime: `[ref: SDD/Application Data Models; ExpectationSpec]`; depends on T2.1-T2.3
-  2. Test: `expectations.test.ts` per guarded kind (`add_relationship`, `update_tracker` non-checkbox, `replace_between_markers`, `replace_section`, `delete_source` `.md`): observe on sample content, holds true / false, `patch` returns the right field; `trimEnd` semantics for the line (NBSP), `""` for blank / unticked, `0` and `false` as values; v3/v4 actions have no spec; `guard()` returns `null` or a `failed` with refusal
+  2. Test: `expectations.test.ts` per guarded kind (`add_relationship`, `update_tracker` non-checkbox, `replace_between_markers`, `replace_section`, `delete_source` `.md` in any case, via `isMarkdown`): observe on sample content, holds true / false, `patch` returns the right field; `trimEnd` semantics for the line (NBSP), `""` for blank / unticked, `0` and `false` as values; v3/v4 actions have no spec; `guard()` returns `null` or a `failed` with refusal
   3. Implement: `src/actions/guards/expectations.ts` with `EXPECTATIONS` and `guard(action, observed)`
   4. Validate: unit tests, build, lint
   5. Success: one place decides hold or refuse per kind `[ref: PRD/F1-AC5, F2-AC6]`

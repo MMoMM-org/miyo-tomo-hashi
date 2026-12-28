@@ -48,7 +48,7 @@ Lets the user see every refusal and decide it in Hashi.
 - [ ] **T5.3 Refusal panel: Apply anyway and Drop** `[activity: frontend-ui]` `[model: frontier]`
 
   1. Prime: `renderFixerBody.ts`, `cards/renderActionCard.ts`, `InstructionFixerView.ts` (`handleRerun` :526), `src/ui/ConfirmModal.ts`, `src/main.ts` (:713-719); depends on T5.2
-  2. Test: panel shows live current text and proposal for each guarded kind (source body for deletions) `[ref: PRD/F6-AC2]`; Apply anyway confirm → patch then `executeAction` → card applied `[ref: PRD/F6-AC3]`; note changed between show and confirm → nothing written, new text shown `[ref: PRD/F6-AC4]`; Drop → `dropped: true` saved, card muted, dependents shown skipped `[ref: PRD/F6-AC5]`; no buttons for a locate failure `[ref: PRD/F6-AC8]`; disabled while running, saving or dirty; reference-identity check after each await
+  2. Test: panel shows live current text and proposal for each guarded kind (source body for deletions) `[ref: PRD/F6-AC2]`; Apply anyway confirm → patch then `executeAction` → card applied `[ref: PRD/F6-AC3]`; note changed between show and confirm → nothing written, new text shown `[ref: PRD/F6-AC4]`; Drop → `dropped: true` saved, card muted, dependents shown skipped `[ref: PRD/F6-AC5]`; no buttons for a locate failure, Drop only for an `expected_absent_marker` refusal `[ref: PRD/F6-AC8]`; disabled while running, saving or dirty; reference-identity check after each await
   3. Implement: `src/ui/instruction-fixer/refusalPanel.ts`, view handlers, `main.ts` wiring, CSS
   4. Validate: Fixer tests; manual check in the QA vault
   5. Success: F6-AC2, F6-AC3, F6-AC4, F6-AC5 (UI), F6-AC8

@@ -19,7 +19,7 @@ phase: 4
 - `[ref: SDD/Error Handling]`
 
 **Key Decisions**:
-- Ledger reads after the before-hook and before the after-hook; rename rule only after `move_note` / `move_asset`.
+- Ledger reads after the before-hook and before the after-hook; rename rule only after `move_note` / `move_asset` / `create_moc` (Tomo, 2026-12-28).
 - Dropped ids are seeded as permanently unsatisfied; handled = applied, already done, dropped, or withheld by a dropped dependency.
 
 **Dependencies**:

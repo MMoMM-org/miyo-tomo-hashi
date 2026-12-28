@@ -368,7 +368,7 @@ expected_section_sha256 already is; "required in v5" applies to "5" only, and gu
   ADD add_relationship.expected_line: string, required in v5
   ADD update_tracker.expected_value: string, required in v5 when syntax != "checkbox"
   ADD replace_between_markers.expected_block_sha256: ^[0-9a-f]{64}$, required in v5
-  ADD delete_source.expected_body_sha256: ^[0-9a-f]{64}$, required in v5 when source_path matches \.md$ (case-sensitive)
+  ADD delete_source.expected_body_sha256: ^[0-9a-f]{64}$, required in v5 when source_path matches \.[mM][dD]$ (case-insensitive, Tomo 2026-12-28; the handler uses isMarkdown)
   ADD insert_under_marker.expected_absent_marker: string, optional
   ADD link_to_moc.new_section: string, optional
   ADD depends_on (array of action ids) on link_to_moc, add_relationship, insert_under_marker, edit_frontmatter: optional
@@ -579,6 +579,7 @@ sequenceDiagram
 | `depends_on` on a later action | Set refused whole: `/actions/i: I05 depends on I09, which runs later` |
 | Expectation does not hold | `failed` + refusal, fixed reason, nothing written; dependents skipped |
 | Guarded place not found | `failed` with today's text, no refusal, no Apply anyway |
+| Refused for `expected_absent_marker` | Panel shows the user's line beside the proposal; Drop only, no Apply anyway |
 | `delete_source` read fails | `failed` (no refusal), source kept |
 | Apply anyway: text changed again | Nothing written; the panel shows the new current text and "The note changed again — review the new text." |
 | Apply anyway: own dependency pending | `skipped-dependency`; panel says "Run its dependencies first by applying the set" |
@@ -599,7 +600,7 @@ OUTPUT: replaced expectations, patches
      FOR each entry e on path with e.key in S:
         obs = content == MISSING ? null : e.spec.observe(content, e.action)
         IF obs != null AND NOT e.spec.holds(e.action, obs):
-           IF A.kind in {move_note, move_asset}
+           IF A.kind in {move_note, move_asset, create_moc}
               AND normalizeLinkTargets(S[e.key].text) != normalizeLinkTargets(obs.text): SKIP   // a real edit
            e.expected = obs.value; patches[e.file][e.actionId] = e.spec.patch(obs)
 3. Entries for expected_absent_marker are never registered.
@@ -709,8 +710,8 @@ stateDiagram-v2
   - Rationale: handler, ledger and Fixer must agree on "first matching line"; one locator, tested against Tomo's vectors, guarantees it. "Already done" is handler-specific, so the check stays in the handler. `replace_section` is reordered to match.
   - Trade-offs: locators move out of four handlers; slightly larger diff.
   - User confirmed: yes (2026-12-27)
-- [x] ADR-4 **ExpectationLedger in the executor around each handler; rename rule only for `move_note`/`move_asset`; replaced expectations patched in place with the `applied` flags.**
-  - Rationale: implements Tomo ADR-3; placing the reads after the before-hook and before the after-hook makes hook edits count as user edits, as the contract says. One atomic `processJSON` per set file keeps flags and expectations consistent.
+- [x] ADR-4 **ExpectationLedger in the executor around each handler; rename rule only for `move_note`/`move_asset`/`create_moc`; replaced expectations patched in place with the `applied` flags.**
+  - Rationale: implements Tomo ADR-3; placing the reads after the before-hook and before the after-hook makes hook edits count as user edits, as the contract says. One atomic `processJSON` per set file keeps flags and expectations consistent. Amended 2026-12-28 (Tomo answer, owner accepted): `create_moc` calls `vault.rename`, so Obsidian may rewrite links after it too.
   - Trade-offs: two extra reads per touched guarded note per action; Tomo's tools see Hashi-written expectations (confirmed with Tomo in the schema handoff).
   - User confirmed: yes (2026-12-27)
 - [x] ADR-5 **`dropped` is excluded by the planner, seeded as permanently unsatisfied, and counts as handled with its dependents; clean-up deletes only sources of applied deletions.**
@@ -722,7 +723,7 @@ stateDiagram-v2
   - Trade-offs: a new Invocation variant and planner option.
   - User confirmed: yes (2026-12-27)
 - [x] ADR-7 **Decisions live in the Instruction Fixer: side-by-side panel, Apply anyway with confirmation, Drop without confirmation and without undo.**
-  - Rationale: Tomo ADR-6; the Fixer already edits a set's actions. No undo keeps the decision model to two states (owner).
+  - Rationale: Tomo ADR-6; the Fixer already edits a set's actions. No undo keeps the decision model to two states (owner). Amended 2026-12-28 (Tomo proposal, owner accepted): a refusal for `expected_absent_marker` offers Drop only; there is no shown text to accept, and a second marker line would break F1-AC3 and never be found (first match wins).
   - Trade-offs: an accidental Drop needs a manual edit of the set or a rebuild.
   - User confirmed: yes (2026-12-27)
 - [x] ADR-8 **Synchronous SHA-256 (`node:crypto`) and one canonical-text module; `replace_section` reuses it.**
@@ -775,7 +776,7 @@ stateDiagram-v2
 - [ ] WHEN `link_to_moc` entries share a `new_section`, THE SYSTEM SHALL write the heading once with the entries in id order, and not at all when no entry is applied (F5-AC4, F5-AC5)
 - [ ] WHEN a heading matching `new_section` exists at any level in any case, THE SYSTEM SHALL insert into that section and check "already done" only there (F5-AC6)
 - [ ] WHEN an earlier action of the same set changes a guarded place that held before, THE SYSTEM SHALL replace the expectation with the value found after and persist it (F5-AC7)
-- [ ] WHILE the earlier action is `move_note` or `move_asset`, THE SYSTEM SHALL replace only when the texts are equal after `normalizeLinkTargets` (F5-AC8)
+- [ ] WHILE the earlier action is `move_note`, `move_asset` or `create_moc`, THE SYSTEM SHALL replace only when the texts are equal after `normalizeLinkTargets` (F5-AC8)
 - [ ] IF the expectation did not hold before the earlier action, or a hook changed it, THEN THE SYSTEM SHALL keep the original expectation (F5-AC9)
 
 **Decisions [PRD F6]**
@@ -786,7 +787,7 @@ stateDiagram-v2
 - [ ] WHEN the user drops an action, THE SYSTEM SHALL write `dropped: true`, never attempt it again and skip its dependents (F6-AC5)
 - [ ] WHEN a set runs again, THE SYSTEM SHALL skip applied and dropped actions and re-check undecided refusals (F6-AC6)
 - [ ] THE SYSTEM SHALL build every refusal text from note path, kind and field only, also for `edit_frontmatter` (F6-AC7)
-- [ ] IF a failure has no refusal marker, THEN THE SYSTEM SHALL not offer Apply anyway (F6-AC8)
+- [ ] IF a failure has no refusal marker, or the refusal is for `expected_absent_marker`, THEN THE SYSTEM SHALL not offer Apply anyway; Drop stays available for that refusal (F6-AC8)
 - [ ] WHEN every action is applied, already done, dropped or withheld by a dropped dependency, THE SYSTEM SHALL treat the set as fully handled (F6-AC9)
 
 **Change-over [PRD F7]**
