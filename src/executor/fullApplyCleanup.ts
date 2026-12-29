@@ -35,6 +35,8 @@
  *
  * Best-effort and never throws: everything that goes wrong lands in
  * `warnings`, which the run log records as paths only (Constitution L2).
+ * `stopped` tells the two kinds of warning apart: the clean-up ended before
+ * the set was removed, or it removed the set and only left a source behind.
  *
  * No import 'obsidian' at this layer — runs on the VaultFS port.
  */
@@ -53,6 +55,13 @@ export interface CleanupReport {
 	/** Paths actually trashed, in trash order. */
 	readonly trashed: readonly string[];
 	readonly warnings: readonly string[];
+	/**
+	 * True when the clean-up ended before the set was removed: no instructions
+	 * doc, no `tomo.sources`, a failed trash, or an unexpected error. A source
+	 * that was left on purpose or was already gone only warns; the set is
+	 * removed all the same, so that is not a stop.
+	 */
+	readonly stopped: boolean;
 }
 
 /**
@@ -90,12 +99,12 @@ export async function cleanupFullyAppliedSet(
 	const mdPath = derivePeerPath(jsonPath);
 	const trashed: string[] = [];
 	const warnings: string[] = [];
-	const report = (): CleanupReport => ({ fileId: jsonPath, trashed, warnings });
+	const stoppedReport = (): CleanupReport => ({ fileId: jsonPath, trashed, warnings, stopped: true });
 
 	try {
 		if (!(await vault.exists(mdPath))) {
 			warnings.push(`no cleanup: instructions doc missing: ${mdPath}`);
-			return report();
+			return stoppedReport();
 		}
 
 		// Sources are read inside processFrontMatter, which parses the file
@@ -116,7 +125,7 @@ export async function cleanupFullyAppliedSet(
 		const sources = read.sources;
 		if (sources === null) {
 			warnings.push(`no cleanup: no tomo.sources on ${mdPath}`);
-			return report();
+			return stoppedReport();
 		}
 
 		const seen = new Set<string>([mdPath, jsonPath]);
@@ -142,17 +151,18 @@ export async function cleanupFullyAppliedSet(
 				warnings.push(`source already gone: ${path}`);
 				continue;
 			}
-			if (!(await tryTrash(vault, path, trashed, warnings))) return report();
+			if (!(await tryTrash(vault, path, trashed, warnings))) return stoppedReport();
 		}
 
 		// Doc last: .md (carries the tomo block) before the .json, so a failed
 		// .md trash never leaves Tomo's record without its executable twin.
-		if (!(await tryTrash(vault, mdPath, trashed, warnings))) return report();
-		await tryTrash(vault, jsonPath, trashed, warnings);
+		if (!(await tryTrash(vault, mdPath, trashed, warnings))) return stoppedReport();
+		if (!(await tryTrash(vault, jsonPath, trashed, warnings))) return stoppedReport();
 	} catch (err) {
 		warnings.push(`cleanup aborted: ${errorMessage(err)}`);
+		return stoppedReport();
 	}
-	return report();
+	return { fileId: jsonPath, trashed, warnings, stopped: false };
 }
 
 async function tryTrash(

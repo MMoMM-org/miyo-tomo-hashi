@@ -82,6 +82,7 @@ describe("cleanupFullyAppliedSet", () => {
 			fileId: JSON_PATH,
 			trashed: [SUGGESTIONS, PROPOSAL, MD_PATH, JSON_PATH],
 			warnings: [],
+			stopped: false,
 		});
 	});
 
@@ -190,7 +191,7 @@ describe("cleanupFullyAppliedSet", () => {
 
 		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, NONE);
 
-		expect(report).toEqual({ fileId: JSON_PATH, trashed: [MD_PATH, JSON_PATH], warnings: [] });
+		expect(report).toEqual({ fileId: JSON_PATH, trashed: [MD_PATH, JSON_PATH], warnings: [], stopped: false });
 		expect(await vault.exists(MD_PATH)).toBe(false);
 		expect(await vault.exists(JSON_PATH)).toBe(false);
 	});
@@ -238,6 +239,92 @@ describe("cleanupFullyAppliedSet", () => {
 		expect(await vault.exists(JSON_PATH)).toBe(true);
 	});
 
+	// `stopped` is what the run-end Notice reports. A warning alone says
+	// nothing: a clean-up that removed the set may still have left a source.
+	describe("says whether it stopped before the set was removed", () => {
+		it("did not stop when sources were kept, already gone, unsafe or outside the inbox", async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(PROPOSAL, "p");
+			await vault.create("Notes/Filed.md", "filed");
+			await seedSet(vault, [
+				{ path: PROPOSAL },
+				{ path: SUGGESTIONS },
+				{ path: "../outside.md" },
+				{ path: "Notes/Filed.md" },
+			]);
+
+			const report = await cleanupFullyAppliedSet(
+				vault, JSON_PATH, clock, HOOKS_DIR, INBOX, withheld(PROPOSAL),
+			);
+
+			expect(report.warnings).toEqual([
+				`source kept: deletion not applied: ${PROPOSAL}`,
+				`source already gone: ${SUGGESTIONS}`,
+				"unsafe source path skipped: ../outside.md",
+				"source outside the inbox skipped: Notes/Filed.md",
+			]);
+			expect(report.trashed).toEqual([MD_PATH, JSON_PATH]);
+			expect(report.stopped).toBe(false);
+		});
+
+		it("stopped when the .md peer is missing", async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(JSON_PATH, "{}");
+
+			const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, NONE);
+
+			expect(report.stopped).toBe(true);
+		});
+
+		it("stopped when the .md peer has no tomo.sources", async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(JSON_PATH, "{}");
+			await vault.create(MD_PATH, "# Instructions");
+			vault.seedFrontMatter(MD_PATH, { tomo: { doc_type: "instructions" } });
+
+			const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, NONE);
+
+			expect(report.stopped).toBe(true);
+		});
+
+		it.each([
+			["a source", 1],
+			["the .md", 2],
+			["the .json", 3],
+		])("stopped when trashing %s throws", async (_what, failingCall) => {
+			const vault = new FakeVaultFS();
+			await vault.create(SUGGESTIONS, "s");
+			await seedSet(vault, [{ path: SUGGESTIONS }]);
+			const realTrash = vault.trash.bind(vault);
+			let call = 0;
+			vi.spyOn(vault, "trash").mockImplementation(async (path) => {
+				call += 1;
+				if (call === failingCall) throw new Error("EACCES");
+				await realTrash(path);
+			});
+
+			const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, NONE);
+
+			expect(report.trashed).toHaveLength(failingCall - 1);
+			expect(report.warnings).toHaveLength(1);
+			expect(report.warnings[0]).toContain("trash failed: ");
+			expect(report.stopped).toBe(true);
+			expect(await vault.exists(JSON_PATH)).toBe(true);
+		});
+
+		it("stopped when the clean-up aborts on an unexpected error", async () => {
+			const vault = new FakeVaultFS();
+			await seedSet(vault, []);
+			vi.spyOn(vault, "processFrontMatter").mockRejectedValue(new Error("disk"));
+
+			const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, NONE);
+
+			expect(report.trashed).toEqual([]);
+			expect(report.warnings).toEqual(["cleanup aborted: disk"]);
+			expect(report.stopped).toBe(true);
+		});
+	});
+
 	// Spec 009 F4-AC6: a set counts as fully handled although one deletion was
 	// dropped, refused earlier or withheld. Its source is not ours to remove;
 	// every other source goes as before.
@@ -276,6 +363,7 @@ describe("cleanupFullyAppliedSet", () => {
 				fileId: JSON_PATH,
 				trashed: [SUGGESTIONS, MD_PATH, JSON_PATH],
 				warnings: [],
+				stopped: false,
 			});
 		});
 

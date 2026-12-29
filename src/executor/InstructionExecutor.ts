@@ -500,7 +500,7 @@ export class InstructionExecutor {
 				const blockers = unsatisfiedDependencies(recordKey(record), depMap, unsatisfiedIds);
 				const firstBlocker = blockers[0];
 				if (firstBlocker !== undefined) {
-					record.outcome = { kind: "skipped-dependency", dependsOn: bareId(firstBlocker) };
+					record.outcome = { kind: "skipped-dependency", dependsOn: refOfKey(firstBlocker).id };
 					if (isWithheldByDrop(blockers, droppedRooted)) droppedRooted.add(recordKey(record));
 					// A skipped action's end-state is absent too, so it must
 					// propagate. Pre-fix only outright FAILURES entered the set,
@@ -713,8 +713,9 @@ export class InstructionExecutor {
 						console.warn(`[hashi:exec] cleanup ${source.sourcePath}: ${warning}`);
 					}
 					// #212: a cleanup that stopped short is otherwise only visible
-					// in the console — the run-end Notice names it.
-					if (report.warnings.length > 0) cleanupIncomplete++;
+					// in the console — the run-end Notice names it. A set that
+					// was removed with a source kept or already gone only warns.
+					if (report.stopped) cleanupIncomplete++;
 					logWriter.appendCleanup(report);
 				}
 			}
@@ -880,12 +881,6 @@ function buildDepMap(
 /** `fileId::id` — the key both the dependency graph and the action lookup use. */
 function recordKey(record: ActionRecord): string {
 	return actionKey(record.fileId, record.id);
-}
-
-/** Strip the `fileId::` prefix for display — the run log reports bare `I##`. */
-function bareId(key: string): string {
-	const sep = key.indexOf("::");
-	return sep === -1 ? key : key.slice(sep + 2);
 }
 
 function tallyCounts(

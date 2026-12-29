@@ -15,6 +15,7 @@
  */
 
 import type { Action } from "../schema/types.js";
+import { actionKey } from "./planner.js";
 
 /**
  * The dependencies of `key` whose end-state is absent, in declared order.
@@ -56,6 +57,6 @@ export function isHandled(
 		(action) =>
 			action.applied === true ||
 			completed.has(action.id) ||
-			droppedRooted.has(`${source.fileId}::${action.id}`),
+			droppedRooted.has(actionKey(source.fileId, action.id)),
 	);
 }

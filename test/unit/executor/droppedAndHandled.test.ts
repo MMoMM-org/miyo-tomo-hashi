@@ -63,6 +63,8 @@ interface Harness {
 	readonly md: string;
 	readonly suggestions: string;
 	readonly hookRun: Mock;
+	/** The run-end Notices, in order. */
+	readonly notices: string[];
 	/** One run; returns the counts and the outcome of every planned record. */
 	run(): Promise<{ counts: RunCounts; outcomes: Map<string, ActionOutcome | null> }>;
 	action(id: string): Promise<Action | undefined>;
@@ -74,13 +76,20 @@ interface Harness {
  */
 async function harness(
 	actions: Action[],
-	options: { schemaVersion?: string; settings?: Partial<PluginSettings>; extraSources?: readonly string[] } = {},
+	options: {
+		schemaVersion?: string;
+		settings?: Partial<PluginSettings>;
+		extraSources?: readonly string[];
+		/** File stem of the set; a path may hold `::`, an action id never does. */
+		stem?: string;
+	} = {},
 ): Promise<Harness> {
 	const vault = new FakeVaultFS();
 	for (const folder of [INBOX, "inbox", "notes", "daily"]) await vault.createFolder(folder);
-	const json = `${INBOX}/2026-12-29_a_instructions.json`;
-	const md = `${INBOX}/2026-12-29_a_instructions.md`;
-	const suggestions = `${INBOX}/2026-12-29_a_suggestions.md`;
+	const stem = options.stem ?? "2026-12-29_a";
+	const json = `${INBOX}/${stem}_instructions.json`;
+	const md = `${INBOX}/${stem}_instructions.md`;
+	const suggestions = `${INBOX}/${stem}_suggestions.md`;
 	const set = {
 		schema_version: options.schemaVersion ?? "5",
 		type: "tomo-instructions",
@@ -100,6 +109,7 @@ async function harness(
 	});
 
 	const hookRun = vi.fn().mockResolvedValue({ kind: "ok" });
+	const notices: string[] = [];
 	const executor = new InstructionExecutor({
 		vault,
 		validator: { validate: (raw: unknown): ValidationOutcome => ({ ok: true, data: raw as InstructionSet }) },
@@ -107,6 +117,7 @@ async function harness(
 		settings: { ...DEFAULT_SETTINGS, tomoInboxFolder: INBOX, executionMode: "silent", ...options.settings },
 		clock: fixedClock,
 		store: new Store<RunState>({ kind: "idle" }),
+		notify: (msg) => notices.push(msg),
 	});
 
 	return {
@@ -115,6 +126,7 @@ async function harness(
 		md,
 		suggestions,
 		hookRun,
+		notices,
 		async run() {
 			const outcomes = new Map<string, ActionOutcome | null>();
 			const unsubscribe = executor.state.subscribe((state) => {
@@ -222,6 +234,21 @@ describe("InstructionExecutor — dropped actions", () => {
 // ---------------------------------------------------------------------------
 
 describe("InstructionExecutor — refusals and failures withhold dependents", () => {
+	it("names the bare id of the blocking action when the set's path holds `::`", async () => {
+		const h = await harness(
+			[move("I01", "inbox/a.md", "notes/a.md", { dropped: true }), deletion("D01", "inbox/origin.md", ["I01"])],
+			{ stem: "2026-12-29_a::b" },
+		);
+		await h.vault.create("inbox/origin.md", "origin");
+
+		const { outcomes } = await h.run();
+
+		expect(outcomes.get("D01")).toEqual({ kind: "skipped-dependency", dependsOn: "I01" });
+		const logs = (await h.vault.list(INBOX)).filter((p) => p.includes("tomo-hashi-run-log"));
+		expect(logs).toHaveLength(1);
+		expect(await h.vault.read(logs[0] as string)).toContain("skipped-dependency (dependsOn: I01)");
+	});
+
 	it("F5-AC1: one of three changes to a note collides → the other two are applied", async () => {
 		const h = await harness([
 			tracker("T01", "mood", "good", "ok"),
@@ -463,6 +490,69 @@ describe("InstructionExecutor — a fully handled set is cleaned up", () => {
 		const log = await h.vault.read(logs[0] as string);
 		expect(log).toContain(`source kept: deletion not applied: ${A}`);
 		expect(log).toContain(`- trashed: ${h.suggestions}`);
+	});
+
+	it("F6-AC9: an action whose change is already there counts as handled → cleaned up", async () => {
+		// I01's note already sits at its destination: the run reports it as
+		// already done. Everything else applies.
+		const h = await harness(
+			[
+				move("I01", "inbox/done.md", "notes/done.md"),
+				move("I02", "inbox/n.md", "notes/n.md"),
+				deletion("D01", A, ["I01", "I02"]),
+			],
+			{ settings: { cleanupAfterFullApply: true }, extraSources: [A] },
+		);
+		await h.vault.create("notes/done.md", "done");
+		await h.vault.create("inbox/n.md", "n");
+		await h.vault.create(A, "a");
+
+		let result: Awaited<ReturnType<Harness["run"]>> | undefined;
+		const warned = await warningsOf(async () => {
+			result = await h.run();
+		});
+
+		expect(result?.outcomes.get("I01")).toEqual({ kind: "skipped-already" });
+		expect(result?.outcomes.get("I02")).toEqual({ kind: "applied" });
+		expect(result?.outcomes.get("D01")).toEqual({ kind: "applied" });
+		expect(result?.counts).toMatchObject({ applied: 2, "skipped-already": 1, failed: 0 });
+		expect(await h.vault.read("notes/done.md")).toBe("done");
+		for (const p of [h.json, h.md, h.suggestions, A]) expect(await h.vault.exists(p)).toBe(false);
+		// `a.md` went with its applied deletion, so the clean-up only notes it.
+		expect(warned.filter((line) => line.includes("cleanup"))).toEqual([
+			`[hashi:exec] cleanup ${h.json}: source already gone: ${A}`,
+		]);
+		expect(h.notices).toEqual(["Hashi run complete — 2 applied, 0 failed"]);
+	});
+
+	it("a clean-up that kept a source on purpose is not named as skipped in the Notice", async () => {
+		const h = await traced({ dropped: true });
+
+		await quiet(() => h.run());
+
+		for (const p of [h.json, h.md, h.suggestions]) expect(await h.vault.exists(p)).toBe(false);
+		expect(await h.vault.exists(B)).toBe(true);
+		expect(h.notices).toEqual(["Hashi run complete — 2 applied, 0 failed"]);
+	});
+
+	it("a clean-up stopped by a trash failure is named in the Notice and the set stays", async () => {
+		const h = await traced({ dropped: true });
+		const trash = h.vault.trash.bind(h.vault);
+		// I03's own deletion goes through; the clean-up's first trash does not.
+		vi.spyOn(h.vault, "trash").mockImplementation(async (path) => {
+			if (path === h.suggestions) throw new Error("EACCES");
+			await trash(path);
+		});
+
+		const warned = await warningsOf(() => h.run());
+
+		for (const p of [h.json, h.md, h.suggestions, B]) expect(await h.vault.exists(p)).toBe(true);
+		expect(warned).toContain(
+			`[hashi:exec] cleanup ${h.json}: trash failed: ${h.suggestions}: EACCES — instructions doc kept`,
+		);
+		expect(h.notices).toEqual([
+			"Hashi run complete — 2 applied, 0 failed · cleanup skipped for 1 set(s), see the developer console",
+		]);
 	});
 
 	it("withheld transitively by a dropped action is handled too", async () => {

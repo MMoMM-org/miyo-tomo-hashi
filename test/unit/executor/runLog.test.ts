@@ -797,6 +797,7 @@ describe("RunLogWriter — cleanup section (#146)", () => {
 			fileId: SRC,
 			trashed: ["tomo-inbox/s.md", "tomo-inbox/2026-04-29_1432_instructions.md", SRC],
 			warnings: ["source already gone: tomo-inbox/p.md"],
+			stopped: false,
 		});
 		await writer.finalize(FIXED_END, "always");
 		const content = await vault.read(path);
@@ -832,7 +833,7 @@ describe("RunLogWriter — cleanup section (#146)", () => {
 		const writer2 = new RunLogWriter(vault2);
 		const path2 = await writer2.start(makeStartMeta({ sources: [SRC] }));
 		writer2.appendRecord(makeRecord(SRC, "I01", "create_moc", "a → b", { kind: "applied" }));
-		writer2.appendCleanup({ fileId: SRC, trashed: [], warnings: ["trash failed: x"] });
+		writer2.appendCleanup({ fileId: SRC, trashed: [], warnings: ["trash failed: x"], stopped: true });
 		await writer2.finalize(FIXED_END, "only-after-failed");
 		expect(await vault2.exists(path2)).toBe(false);
 	});

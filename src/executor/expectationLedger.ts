@@ -40,6 +40,7 @@ import { normalizeLinkTargets } from "../actions/guards/canonical.js";
 import { lfView } from "../actions/processResolved.js";
 import type { Action, ActionKind, InstructionSet } from "../schema/types.js";
 import type { VaultFS } from "../vault/VaultFS.js";
+import { actionKey } from "./planner.js";
 import type { ActionOutcome } from "./state.js";
 
 /** The schema_version from which a set carries expectations (F7-AC3). */
@@ -267,7 +268,7 @@ function warnLedgerFailure(step: "snapshot" | "reconcile"): void {
 }
 
 function keyOf(ref: LedgerRef): string {
-	return `${ref.fileId}::${ref.id}`;
+	return actionKey(ref.fileId, ref.id);
 }
 
 /**

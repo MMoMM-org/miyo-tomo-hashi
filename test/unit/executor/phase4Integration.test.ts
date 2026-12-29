@@ -131,6 +131,7 @@ describe("spec 009 Phase 4 — one set through the whole executor", () => {
 		let tick = 0;
 		const clock: Clock = { now: () => new Date(Date.UTC(2026, 11, 29, 10, 0, tick++)) };
 		const hookRun = vi.fn().mockResolvedValue({ kind: "ok" });
+		const notices: string[] = [];
 		const executor = new InstructionExecutor({
 			vault,
 			validator: { validate },
@@ -144,6 +145,7 @@ describe("spec 009 Phase 4 — one set through the whole executor", () => {
 			},
 			clock,
 			store: new Store<RunState>({ kind: "idle" }),
+			notify: (msg) => notices.push(msg),
 		});
 
 		const run = async (): Promise<RunResult> => {
@@ -231,6 +233,7 @@ describe("spec 009 Phase 4 — one set through the whole executor", () => {
 		expect(firstLog).toContain("  failed: 1\n");
 		expect(firstLog).toContain("  refused: 1\n");
 		expect(firstLog).not.toContain("cleanup");
+		expect(notices).toEqual(["Hashi run complete — 3 applied, 1 failed"]);
 
 		// =====================================================================
 		// The user answers the refusal with Drop
@@ -261,6 +264,9 @@ describe("spec 009 Phase 4 — one set through the whole executor", () => {
 			`[hashi:exec] cleanup ${JSON_PATH}: source already gone: ${SOURCE_A}`,
 			`[hashi:exec] cleanup ${JSON_PATH}: source kept: deletion not applied: ${SOURCE_B}`,
 		]);
+
+		// The set is gone, so the Notice does not call its clean-up skipped.
+		expect(notices.slice(1)).toEqual(["Hashi run complete — 0 applied, 0 failed"]);
 
 		const logsAfterSecond = await runLogs();
 		expect(logsAfterSecond).toHaveLength(2);
