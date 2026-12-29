@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Executor, planner and schema gate"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 4
 ---
@@ -87,6 +87,6 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
   4. Validate: run-log tests
   5. Success: F6-AC1 (log side)
 
-- [ ] **T4.8 Phase Validation** `[activity: validate]`
+- [x] **T4.8 Phase Validation** `[activity: validate]`
 
   - Full suite, build, lint. Executor integration test: a set with a rename, a guarded line on the renamed note's referrer, one user edit, one drop and two deletions ends with exactly the traced outcomes of the SDD.
