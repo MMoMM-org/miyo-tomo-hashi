@@ -706,7 +706,7 @@ stateDiagram-v2
 - **Error Handling:** failures stay local to one action; set-level refusals only at SchemaGate.
 - **Performance:** ledger reads only notes with pending expectations; nothing is read when a set has none (v3/v4 sets).
 - **i18n/L10n:** none (English, sentence case).
-- **Logging/Auditing:** run log rows unchanged in format; an optional top-level frontmatter field `refused` (the subset of `totals.failed` that are refusals, always written, `0` too) — not a `totals` key, so `log_format_version` stays 1 under Kokoro ADR-014; retention keeps refusal runs.
+- **Logging/Auditing:** run log rows unchanged in format; an optional top-level frontmatter field `refused` (the subset of `totals.failed` that are refusals, always written, `0` too) — not a `totals` key, so `log_format_version` stays 1 under Kokoro ADR-014; a single-action run (Apply anyway) also writes the optional top-level field `single_action: <id>`, and the Fixer lays such a log over the newest full run of the set instead of reading it alone; retention keeps refusal runs.
 
 ## Architecture Decisions
 
