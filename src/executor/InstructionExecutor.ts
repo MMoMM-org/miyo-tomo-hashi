@@ -46,6 +46,8 @@ import {
 	resolveSingle,
 	resolveBatch,
 	computeRemaining,
+	actionKey,
+	outcomeWithoutRun,
 	type DependencyEdge,
 } from "./planner.js";
 import { markActionsApplied } from "./jsonAppliedWriter.js";
@@ -66,7 +68,15 @@ import { HANDLERS, type Handler } from "../actions/index.js";
 
 export type Invocation =
 	| { kind: "single-file"; sourcePath: string }
-	| { kind: "batch" };
+	| { kind: "batch" }
+	// One action of one set (spec 009 ADR-6, "Apply anyway"); see executeAction.
+	| { kind: "single-action"; sourcePath: string; actionId: string };
+
+/** What a run hands back: the counts, and the action's outcome for a single-action run. */
+interface RunResult {
+	readonly counts: RunCounts;
+	readonly outcome?: ActionOutcome;
+}
 
 export interface InstructionExecutorDeps {
 	readonly vault: VaultFS;
@@ -184,16 +194,40 @@ export class InstructionExecutor {
 	}
 
 	async execute(invocation: Invocation): Promise<RunCounts> {
+		return (await this.locked(invocation)).counts;
+	}
+
+	/**
+	 * Run one action of a set and return its outcome (spec 009 ADR-6, "Apply
+	 * anyway"; F6-AC3). Always silent, whatever the execution mode setting
+	 * says. Every other pending action of the set is held back: a dependent
+	 * waits for the next run of the set, and a pending dependency withholds
+	 * the action itself (`skipped-dependency`). Hooks, the expectation ledger,
+	 * the run log and the clean-up gate work as in any run.
+	 *
+	 * Answered without a run, and without touching the vault:
+	 *   - a run is active → `failed`, "Execution already in progress";
+	 *   - the set cannot be read or fails validation → `failed` with that message;
+	 *   - unknown id → `failed`; dropped → `failed`; applied → `skipped-already`.
+	 */
+	async executeAction(sourcePath: string, actionId: string): Promise<ActionOutcome> {
+		const result = await this.locked({ kind: "single-action", sourcePath, actionId });
+		return result.outcome ?? outcomeWithoutRun(undefined, actionId);
+	}
+
+	private async locked(invocation: Invocation): Promise<RunResult> {
 		// Step 1: acquire single-run lock atomically
 		if (this.running) {
-			this.notify("Execution already in progress");
-			return buildCounts({}, 0);
+			const reason = "Execution already in progress";
+			this.notify(reason);
+			return { counts: buildCounts({}, 0), outcome: { kind: "failed", reason } };
 		}
 		this.running = true;
 		this.cancelled = false;
 
 		const startedAt = this.clock.now();
-		const mode: ExecutionMode = this.settings.executionMode;
+		const mode: ExecutionMode =
+			invocation.kind === "single-action" ? "silent" : this.settings.executionMode;
 
 		try {
 			return await this.run(invocation, startedAt, mode);
@@ -206,7 +240,7 @@ export class InstructionExecutor {
 		invocation: Invocation,
 		startedAt: Date,
 		mode: ExecutionMode,
-	): Promise<RunCounts> {
+	): Promise<RunResult> {
 		// `vault` is a stable construction-time reference. `settings` is read
 		// through `this.settings` on every site below — destructuring it would
 		// snapshot the object and defeat the live-getter introduced by M4
@@ -244,7 +278,11 @@ export class InstructionExecutor {
 			if (mode === "silent") {
 				this.state.set({ kind: "idle" });
 			}
-			return buildCounts({}, 0);
+			const [message] = perFileFailures.values();
+			return {
+				counts: buildCounts({}, 0),
+				outcome: { kind: "failed", reason: message ?? "Instruction set not valid" },
+			};
 		}
 
 		// Build ResolvedSource array
@@ -259,9 +297,23 @@ export class InstructionExecutor {
 
 		// Step 4: compute remaining records + dependency graph
 		// Cast to mutable array — ActionRecord.outcome is intentionally mutable per state.ts
-		const { records: readonlyRecords, dependencies, danglingIds, droppedKeys } =
-			computeRemaining(resolvedSources);
+		// A single-action run plans that action alone; the rest of the set's
+		// pending records come back as `deferredKeys` (spec 009 ADR-6).
+		const only =
+			invocation.kind === "single-action"
+				? actionKey(resolvedSources[0]?.fileId ?? invocation.sourcePath, invocation.actionId)
+				: undefined;
+		const { records: readonlyRecords, dependencies, danglingIds, droppedKeys, deferredKeys } =
+			computeRemaining(resolvedSources, { only });
 		const records = readonlyRecords as ActionRecord[];
+		// The one action is not pending (unknown, applied, dropped): answer
+		// before anything starts — no state change, no hook, no log, no clean-up.
+		if (invocation.kind === "single-action" && only !== undefined && records.length === 0) {
+			return {
+				counts: buildCounts({}, 0),
+				outcome: outcomeWithoutRun(actionLookup.get(only), invocation.actionId),
+			};
+		}
 		// M6: index dependencies once (O(E)) so the dependency check does
 		// O(d_record) lookup per record instead of O(E) scan. Pre-fix was
 		// O(N*E); now O(N+E).
@@ -305,7 +357,7 @@ export class InstructionExecutor {
 				// Cancel-during-preview can only happen in confirm mode (modal open),
 				// so the summary view stays visible until the modal's Close handler
 				// drives idle. No auto-idle here.
-				return counts;
+				return { counts };
 			}
 		}
 
@@ -368,7 +420,12 @@ export class InstructionExecutor {
 		// DROPPED ids are seeded too (spec 009 F6-AC5, contract §4): a dropped
 		// action is never a record and is not dangling, so nothing else would
 		// withhold its dependents — in this and every later run.
-		const unsatisfiedIds = new Set<string>([...danglingIds, ...droppedKeys]);
+		//
+		// DEFERRED keys are seeded for a single-action run (ADR-6): the other
+		// pending actions of the set do not run, so their end-state is absent.
+		// The one action's own pending dependency then withholds it. They are
+		// not dropped-rooted, so the set does not count as handled.
+		const unsatisfiedIds = new Set<string>([...danglingIds, ...droppedKeys, ...deferredKeys]);
 		// Keys of dropped actions and of the actions withheld by them alone.
 		// These count as handled for the clean-up gate (F6-AC9).
 		const droppedRooted = new Set<string>(droppedKeys);
@@ -382,7 +439,12 @@ export class InstructionExecutor {
 		// Spec 009 ADR-4: the pending expectations of the v5 sets, kept true
 		// to the set's own changes around each handler. Empty (and free of
 		// reads) for v3/v4 sets and for sets without guarded actions.
-		const ledger = ExpectationLedger.build(vault, resolvedSources, records);
+		// A single-action run keeps the deferred actions in it: what the one
+		// action changes must not make them refuse in the next run.
+		const ledger = ExpectationLedger.build(vault, resolvedSources, [
+			...records,
+			...deferredKeys.map(refOfKey),
+		]);
 		let cleanupIncomplete = 0;
 
 		// The action loop and post-loop flush perform vault mutations and hook
@@ -705,8 +767,10 @@ export class InstructionExecutor {
 				: "";
 		this.notify(`Hashi run complete — ${counts.applied} applied, ${counts.failed} failed${cleanupNote}`);
 
-		// Steps 12 & 13 handled by execute() finally block
-		return counts;
+		// Steps 12 & 13 handled by locked()'s finally block
+		return invocation.kind === "single-action"
+			? { counts, outcome: records[0]?.outcome ?? undefined }
+			: { counts };
 	}
 
 	/**
@@ -753,7 +817,7 @@ export class InstructionExecutor {
 	}
 
 	private async resolveSources(invocation: Invocation): Promise<string[]> {
-		if (invocation.kind === "single-file") {
+		if (invocation.kind === "single-file" || invocation.kind === "single-action") {
 			const resolved = await resolveSingle(this.vault, invocation.sourcePath);
 			if (resolved === null) return [invocation.sourcePath];
 			return [resolved];
@@ -812,7 +876,13 @@ function buildDepMap(
 
 /** `fileId::id` — the key both the dependency graph and the action lookup use. */
 function recordKey(record: ActionRecord): string {
-	return `${record.fileId}::${record.id}`;
+	return actionKey(record.fileId, record.id);
+}
+
+/** The set file and action id of a `fileId::id` key. An id holds no `::`; a path may. */
+function refOfKey(key: string): { fileId: string; id: string } {
+	const sep = key.lastIndexOf("::");
+	return { fileId: key.slice(0, sep), id: key.slice(sep + 2) };
 }
 
 /** Strip the `fileId::` prefix for display — the run log reports bare `I##`. */

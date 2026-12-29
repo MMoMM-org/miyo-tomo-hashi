@@ -19,7 +19,7 @@ import type {
 	LinkToMocAction,
 } from "../schema/types.js";
 import { compareId, KIND_ORDER } from "../schema/kindOrder.js";
-import type { ActionRecord, ResolvedSource } from "./state.js";
+import type { ActionOutcome, ActionRecord, ResolvedSource } from "./state.js";
 import type { VaultFS } from "../vault/VaultFS.js";
 
 // ---------------------------------------------------------------------------
@@ -56,6 +56,22 @@ export class InboxNotFoundError extends Error {
 export interface DependencyEdge {
 	readonly dependent: string; // `fileId::id` of the action that waits
 	readonly dependsOn: string; // `fileId::id` of the action it waits for
+}
+
+// ---------------------------------------------------------------------------
+// RemainingPlan
+// ---------------------------------------------------------------------------
+
+export interface RemainingPlan {
+	/** The actions to run, in execution order. */
+	readonly records: readonly ActionRecord[];
+	readonly dependencies: readonly DependencyEdge[];
+	/** `fileId::id` of every `depends_on` entry naming an action absent from its set. */
+	readonly danglingIds: readonly string[];
+	/** `fileId::id` of the dropped actions. */
+	readonly droppedKeys: readonly string[];
+	/** `fileId::id` of the pending actions a single-action plan holds back; empty otherwise. */
+	readonly deferredKeys: readonly string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -138,31 +154,61 @@ export async function resolveBatch(
  *   returned as `droppedKeys` so the executor can withhold their dependents;
  *   the edges that name them stay in `dependencies`.
  * - DependencyEdge built in-set only (same fileId); cross-set NOT supported in v0.1.
+ * - `options.only` (a `fileId::id` key) restricts the plan to that one action
+ *   (spec 009 ADR-6, "Apply anyway"). Every other pending record is returned
+ *   as `deferredKeys` instead of being planned; the executor seeds them as
+ *   unsatisfied, so no dependent runs and the action's own pending dependency
+ *   withholds it. The graph, dangling ids and dropped keys stay those of the
+ *   whole set. A key that names no pending action plans nothing.
  */
-export function computeRemaining(sources: readonly ResolvedSource[]): {
-	records: readonly ActionRecord[];
-	dependencies: readonly DependencyEdge[];
-	danglingIds: readonly string[];
-	droppedKeys: readonly string[];
-} {
+export function computeRemaining(
+	sources: readonly ResolvedSource[],
+	options: { readonly only?: string } = {},
+): RemainingPlan {
 	const sorted = [...sources].sort((a, b) => a.fileId.localeCompare(b.fileId));
 
-	const records: ActionRecord[] = [];
+	const pending: ActionRecord[] = [];
 	const dependencies: DependencyEdge[] = [];
 	const danglingIds: string[] = [];
 	const droppedKeys: string[] = [];
 
 	for (const source of sorted) {
-		const fileRecords = buildFileRecords(source);
-		records.push(...fileRecords);
+		pending.push(...buildFileRecords(source));
 		dependencies.push(...buildDependencies(source));
 		danglingIds.push(...findDanglingDependencies(source));
 		for (const action of source.instructionSet.actions) {
-			if (action.dropped === true) droppedKeys.push(`${source.fileId}::${action.id}`);
+			if (action.dropped === true) droppedKeys.push(actionKey(source.fileId, action.id));
 		}
 	}
 
-	return { records, dependencies, danglingIds, droppedKeys };
+	const { only } = options;
+	if (only === undefined) {
+		return { records: pending, dependencies, danglingIds, droppedKeys, deferredKeys: [] };
+	}
+	const isTarget = (record: ActionRecord): boolean => actionKey(record.fileId, record.id) === only;
+	return {
+		records: pending.filter(isTarget),
+		dependencies,
+		danglingIds,
+		droppedKeys,
+		deferredKeys: pending.filter((r) => !isTarget(r)).map((r) => actionKey(r.fileId, r.id)),
+	};
+}
+
+/** `fileId::id` — the key of one action across the sets of a run. */
+export function actionKey(fileId: string, id: string): string {
+	return `${fileId}::${id}`;
+}
+
+/**
+ * The answer for a single action that the plan does not hold, so that it is
+ * never run: unknown in its set, applied before, or dropped by the user.
+ */
+export function outcomeWithoutRun(action: Action | undefined, id: string): ActionOutcome {
+	if (action === undefined) return { kind: "failed", reason: `Action ${id} not found in source` };
+	if (action.applied === true) return { kind: "skipped-already" };
+	if (action.dropped === true) return { kind: "failed", reason: `Action ${id} is dropped` };
+	return { kind: "failed", reason: `Action ${id} was not planned` };
 }
 
 // ---------------------------------------------------------------------------

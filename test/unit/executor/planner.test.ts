@@ -16,6 +16,7 @@ import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import {
 	InboxNotFoundError,
 	computeRemaining,
+	outcomeWithoutRun,
 	resolveBatch,
 	resolveSingle,
 } from "../../../src/executor/planner.js";
@@ -977,5 +978,82 @@ describe("computeRemaining — dropped actions", () => {
 		]);
 
 		expect(droppedKeys).toEqual(["b.json::I01"]);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// computeRemaining — restricted to one action (spec 009 F6-AC3, ADR-6)
+// ---------------------------------------------------------------------------
+
+describe("computeRemaining — only one action", () => {
+	const dropped = (action: Action): Action => ({ ...action, dropped: true });
+	const set = (): ResolvedSource =>
+		makeResolvedSource("file.json", "inbox/file.json", [
+			makeMoveNote("I01", "in/a.md", "out/a.md"),
+			makeMoveNote("I02", "in/b.md", "out/b.md"),
+			makeMoveNote("I03", "in/c.md", "out/c.md", true),
+			dropped(makeMoveNote("I04", "in/d.md", "out/d.md")),
+			{ action: "delete_source", id: "I05", source_path: "in/a.md", reason: "approved", depends_on: ["I02"] },
+		]);
+
+	it("F6-AC3: plans the target alone and defers every other pending record", () => {
+		const plan = computeRemaining([set()], { only: "file.json::I02" });
+
+		expect(plan.records.map((r) => r.id)).toEqual(["I02"]);
+		expect(plan.deferredKeys).toEqual(["file.json::I01", "file.json::I05"]);
+	});
+
+	it("keeps the dependency edges and the dropped keys of the whole set", () => {
+		const plan = computeRemaining([set()], { only: "file.json::I05" });
+
+		expect(plan.records.map((r) => r.id)).toEqual(["I05"]);
+		expect(plan.dependencies).toEqual([{ dependent: "file.json::I05", dependsOn: "file.json::I02" }]);
+		expect(plan.droppedKeys).toEqual(["file.json::I04"]);
+		expect(plan.deferredKeys).toEqual(["file.json::I01", "file.json::I02"]);
+	});
+
+	it.each([
+		["an applied action", "file.json::I03"],
+		["a dropped action", "file.json::I04"],
+		["an unknown id", "file.json::I99"],
+		["the id in another set", "other.json::I01"],
+	])("plans nothing for %s and defers every pending record", (_name, only) => {
+		const plan = computeRemaining([set()], { only });
+
+		expect(plan.records).toEqual([]);
+		expect(plan.deferredKeys).toEqual(["file.json::I01", "file.json::I02", "file.json::I05"]);
+	});
+
+	it("a run of the whole set defers nothing", () => {
+		const plan = computeRemaining([set()]);
+
+		expect(plan.records.map((r) => r.id)).toEqual(["I01", "I02", "I05"]);
+		expect(plan.deferredKeys).toEqual([]);
+	});
+});
+
+describe("outcomeWithoutRun — a single action that is not planned", () => {
+	it("an unknown action → failed", () => {
+		expect(outcomeWithoutRun(undefined, "I99")).toEqual({ kind: "failed", reason: "Action I99 not found in source" });
+	});
+
+	it("an applied action → skipped-already", () => {
+		expect(outcomeWithoutRun(makeMoveNote("I01", "in/a.md", "out/a.md", true), "I01")).toEqual({
+			kind: "skipped-already",
+		});
+	});
+
+	it("a dropped action → failed", () => {
+		expect(outcomeWithoutRun({ ...makeMoveNote("I01", "in/a.md", "out/a.md"), dropped: true }, "I01")).toEqual({
+			kind: "failed",
+			reason: "Action I01 is dropped",
+		});
+	});
+
+	it("a pending action that was not planned → failed", () => {
+		expect(outcomeWithoutRun(makeMoveNote("I01", "in/a.md", "out/a.md"), "I01")).toEqual({
+			kind: "failed",
+			reason: "Action I01 was not planned",
+		});
 	});
 });
