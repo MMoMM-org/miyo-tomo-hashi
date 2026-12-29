@@ -5,7 +5,8 @@
  * One schema_version 5 set holds one action per guard field; every note was
  * changed since Tomo read it, so each action is refused. The test then looks
  * at every place a refusal is reported outside the Instruction Fixer — the
- * notice, the console, the summary and progress views, the status bar — and
+ * notice, the console, the summary and progress views, the status bar and the
+ * run log (of the whole run, and of an Apply anyway single-action run) — and
  * asserts that none of them holds an expected, observed or proposed value or
  * any note text: note, kind and field only (F6-AC7). Every value and every
  * note in the fixture carries the marker `ZZ`, which no path, kind or field
@@ -238,6 +239,80 @@ describe("refusal reporting — every guarded kind through the executor", () => 
 		for (const [id, field, path] of REFUSALS) {
 			expect(listed.some((line) => line.startsWith(`${id} `) && line.endsWith(`— ${path} · ${field}`))).toBe(true);
 			expect(consoleText).toContain(`${field} in ${path} changed since Tomo read it`);
+		}
+	});
+});
+
+/** The run logs in the inbox, oldest first. */
+async function runLogs(vault: FakeVaultFS): Promise<string[]> {
+	const paths = (await vault.list(INBOX)).filter((p) => p.includes("tomo-hashi-run-log")).sort();
+	return Promise.all(paths.map((p) => vault.read(p)));
+}
+
+/** The action rows of a run log: `| id | kind | summary | outcome | error |`. */
+function logRows(log: string): string[][] {
+	return log
+		.split("\n")
+		.filter((line) => /^\| I\d+ \|/.test(line))
+		.map((line) => line.split(" | ").map((cell) => cell.replace(/^\| | \|$/g, "")));
+}
+
+function expectNoValue(text: string, place: string): void {
+	expect(text, place).not.toBe("");
+	expect(text, place).not.toContain("ZZ");
+	expect(text, place).not.toContain(HASH);
+}
+
+describe("refusal reporting — the run log", () => {
+	it("names note, kind and field of every guarded kind and never a value or note text (F6-AC7)", async () => {
+		const vault = await vaultWith(ACTIONS);
+		const { executor } = executorFor(vault, "silent");
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "debug").mockImplementation(() => {});
+
+		await executor.execute({ kind: "single-file", sourcePath: JSON_PATH });
+
+		const logs = await runLogs(vault);
+		expect(logs).toHaveLength(1);
+		const log = logs[0] ?? "";
+		expectNoValue(log, "run log");
+
+		// Not vacuous: one refusal row per action, with the fixed reason only.
+		expect(log).toContain("\nrefused: 8\n");
+		expect(log).not.toContain("single_action:");
+		const rows = logRows(log);
+		expect(rows.map((row) => row[0]).sort()).toEqual(REFUSALS.map(([id]) => id));
+		for (const [id, field, path] of REFUSALS) {
+			const row = rows.find((r) => r[0] === id) ?? [];
+			const kind = String(ACTIONS.find((a) => a["id"] === id)?.["action"]);
+			expect(row[1]).toBe(kind);
+			expect(row[3]).toBe("failed");
+			expect(row[4]).toBe(
+				`${kind} refused: ${field} in ${path} changed since Tomo read it — decide in the Instruction Fixer`,
+			);
+		}
+	});
+
+	it("keeps the log of every single-action run (Apply anyway) free of values too", async () => {
+		const vault = await vaultWith(ACTIONS);
+		const { executor } = executorFor(vault, "confirm");
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "debug").mockImplementation(() => {});
+
+		for (const [id] of REFUSALS) {
+			expect(isRefusal(await executor.executeAction(JSON_PATH, id)), id).toBe(true);
+		}
+
+		const logs = await runLogs(vault);
+		expect(logs).toHaveLength(REFUSALS.length);
+		for (const [index, [id, field, path]] of REFUSALS.entries()) {
+			const log = logs[index] ?? "";
+			expectNoValue(log, `run log of ${id}`);
+			expect(log).toContain(`\nsingle_action: ${id}\n`);
+			expect(log).toContain("\nrefused: 1\n");
+			const refusedRows = logRows(log).filter((row) => row[3] === "failed");
+			expect(refusedRows.map((row) => row[0])).toEqual([id]);
+			expect(refusedRows[0]?.[4]).toContain(`refused: ${field} in ${path} changed since Tomo read it`);
 		}
 	});
 });
