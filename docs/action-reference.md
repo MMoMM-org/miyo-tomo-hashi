@@ -45,7 +45,7 @@ From instructions wire `schema_version` 5 on, the kinds that overwrite or delete
 | [`update_tracker`](#update_tracker) | `expected_value` | yes, unless `syntax` is `checkbox` | the tracker's current value, as a string | Apply anyway / Drop |
 | [`replace_section`](#replace_section) | `expected_section_sha256` | yes | SHA-256 of the section body | Apply anyway / Drop |
 | [`replace_between_markers`](#replace_between_markers) | `expected_block_sha256` | yes | SHA-256 of the lines between the markers | Apply anyway / Drop |
-| [`delete_source`](#delete_source) | `expected_body_sha256` | yes, when `source_path` ends in `.md` | SHA-256 of the note body | Apply anyway / Drop |
+| [`delete_source`](#delete_source) | `expected_body_sha256` | yes, when `source_path` ends in `.md` (any letter case) | SHA-256 of the note body | Apply anyway / Drop |
 | [`insert_under_marker`](#insert_under_marker) | `expected_absent_marker` | no, optional | no line for that marker anywhere in the note | Drop only |
 | [`edit_frontmatter`](#edit_frontmatter) | `expected` / `expected_absent` | exactly one, in every version | the property's parsed value, or its absence | Drop only, plus the repair fields |
 

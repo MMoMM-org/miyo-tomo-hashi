@@ -58,7 +58,7 @@ A shot that fails keeps its previous image, is named with its reason in the term
 Two images are staged or composed:
 
 - `status-bar-tomo.png` (友): the disconnected state is real; connected and reconnecting are staged with the status bar's CSS classes, because no Tomo container is attached.
-- `status-bar-bridge.png` (橋): idle, running and error are real executor states, composed into one strip.
+- `status-bar-bridge.png` (橋): idle, running and error are real executor states, composed into one strip. The attention state (a run that ended with refusals only) is not captured yet.
 
 Images that need a real Tomo container (a populated instance picker, the session view, the active file in Claude) and the other hand-made images in `assets/` are not generated.
 

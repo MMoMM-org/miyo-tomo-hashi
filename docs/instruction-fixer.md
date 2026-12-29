@@ -120,7 +120,7 @@ mismatch — "what this points at isn't there anymore" — is the realistic fail
 | `remove_up_link` | Note (path), Link (stem) |
 | `resolve_dead_link` | Note (path), Dead link (stem), Replace |
 
-Every other kind — `create_moc`, `move_note`, `update_tracker`, `update_log_entry`,
+Every other kind — `create_moc`, `move_note`, `move_asset`, `update_tracker`, `update_log_entry`,
 `update_log_link`, `delete_source`, `skip` — renders view-only, regardless of gate. There
 is no free-form or per-field override for these; if one of them fails, the fix path is
 still a Tomo regeneration. A **refusal** is the exception: a refused `update_tracker` or
@@ -220,7 +220,13 @@ last open action and *Clean up after full apply* is on, the set is cleaned up an
 says so. If the action depends on another one that is still open, it is not applied and the
 card says *"Run its dependencies first by applying the set"*.
 
-**Drop only.** Two refusals have no Apply anyway:
+**Apply anyway needs the current text.** The button is disabled until Hashi shows what
+the guarded place holds now, because that text becomes the action's new expectation. It
+stays disabled while the note is being read (*Reading the note…*), when the place is gone
+(*(no longer in the note)*) and when the note cannot be read (*(the note could not be
+read)*). **Drop** stays available in all three, and **Refresh** reads again.
+
+**Drop only.** These refusals have no Apply anyway button:
 
 - `insert_under_marker` refused on `expected_absent_marker` — the headline reads
   `The marker already has a line — <note> · <marker>`. Inserting anyway would add a second
@@ -229,9 +235,14 @@ card says *"Run its dependencies first by applying the set"*.
   shown here"*. Its repair fields stay on the card: to carry the change out after all, press
   **Read from note** on *Expected current value*, check that the action still makes sense,
   **Save** and **Re-run**.
+- Any other refusal Hashi cannot match to a guard on the action — for example the action
+  no longer carries the field it was refused on. The headline names that field
+  (`Changed since Tomo read it — <note> · <field>`), nothing is read from the note, and the
+  panel says *"The current value is not shown here"*.
 
 Both buttons are disabled, with the reason beside them, while a run is in progress
-(*"A run is in progress"*) and while you have unsaved repairs (*"Save your repairs first"*).
+(*"A run is in progress"*), while a save is running (*"Saving your repairs"*) and while you
+have unsaved repairs (*"Save your repairs first"*).
 
 ## Saving — JSON only, `.md` peer untouched
 

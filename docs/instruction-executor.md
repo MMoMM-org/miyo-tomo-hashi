@@ -159,7 +159,7 @@ Tomo builds an instruction set from what your notes held when it read them. You 
 
 Not protected:
 
-- **Audio files and other attachments are not checked** when a `delete_source` trashes them. Only a Markdown note (`.md`) has a body to compare; any other file goes to the trash unread.
+- **Audio files and other attachments are not checked** when a `delete_source` trashes them. Only a Markdown note (`.md`, any letter case) has a body to compare; any other file goes to the trash unread.
 - Checkbox trackers. A checkbox is ticked or not, so there is no earlier value to lose.
 - The kinds not listed. They add text or change only the text they name, and do not overwrite what you wrote.
 - Version 3 and 4 sets. They carry none of the fields in the first five rows and run as before.

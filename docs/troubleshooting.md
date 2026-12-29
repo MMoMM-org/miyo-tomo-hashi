@@ -283,8 +283,9 @@ Run through this checklist before escalating:
    Settings → Community plugins.
 2. **Session View not connecting?** Confirm Docker is running and a Tomo container
    exists, then click **Force reconnect**.
-3. **Executor problem?** Open the run log in your inbox folder and read the
-   *Counts* and *Validation failures* tables.
+3. **Executor problem?** Open the [run log](run-log.md) in your inbox folder and read the
+   frontmatter (`totals` and `refused`), the table under each source file's heading, and
+   any section whose heading ends in `(validation failed)`.
 4. **Hook not firing?** Confirm the Hooks setting isn't *Disabled*, the file is `.cjs`,
    and the filename matches `before-`/`after-<action>`.
 5. Open the **developer console** and look for errors at plugin load or during the run.
