@@ -36,7 +36,7 @@ Proves the whole flow, documents it and ships it in the agreed order.
   4. Validate: full suite, build, lint
   5. Success: every PRD journey passes end to end
 
-- [ ] **T6.2 Live walk in the QA vault** `[activity: validate]`
+- [x] **T6.2 Live walk in the QA vault** `[activity: validate]`
 
   1. Prime: `test/Hashi/SETUP.md`; a real Tomo set built on Tomo's feature branch
   2. Test: owner runs the walk on the host: one edit per guarded kind, one rename, no-edit run (0 needless refusals), Apply anyway, Drop
@@ -97,7 +97,22 @@ Proves the whole flow, documents it and ships it in the agreed order.
   #### If no v5 set can be built yet
   Say so. T6.2 then gets an accepted-gap note. The release waits, or proceeds on your call.
 
-  **Results:** _(pending: owner)_
+  **Results (2026-12-29, owner's macOS host, Obsidian 1.15.0, automated walk `npm run test:obsidian:guards`, suite d730db7/51c937c/97636bb):** 8 passed, 0 failed, 1 skipped. Isolation OK.
+
+  | Walk | What | Result | Counts | Notes |
+  |---|---|---|---|---|
+  | A | no edits | PASS | 10 applied · 0 refused · 0 failed · 0 skipped | run log refused: 0 |
+  | B | one edit per guarded kind | PASS | 2 applied · 7 refused · 0 failed · 1 skipped | run log refused: 7 |
+  | D.1 | Fixer cards of the refused changes | PASS | — | 7 refused cards; Drop only on I03, I06 |
+  | D.2 | Apply anyway | PASS | — | I07 applied; the other edited notes unchanged |
+  | D.3 | note changed again | PASS | — | I04: "The note changed again — review the new text." |
+  | D.4 | Drop | PASS | — | I08 dropped; I10 withheld |
+  | D.5 | the set applied again | PASS | 0 applied · 5 refused · 0 failed · 1 skipped | run log refused: 5 |
+  | C | one target note renamed | PASS | 8 applied · 0 refused · 1 failed · 1 skipped | I02 failed without a refusal marker; run log refused: 0 |
+
+  KPIs on the seeded v5 set: 0 user edits overwritten (walk B and D: every edited note byte-identical), 0 needless refusals (walk A). Run logs, notices and summaries carried no seeded value.
+
+  Accepted gap: walk E (a real Tomo-built v5 set, `HASHI_LIVE_SET`) not run: Tomo's spec-052 branch has no committed v5 set and Tomo vendors the schema only after this release. The seeded set's guard fields are computed by Hashi's guard code, which passes Tomo's shared vectors; Tomo-Hashi drift on real sets is checked when Tomo runs walk E after vendoring.
 
   </details>
 
