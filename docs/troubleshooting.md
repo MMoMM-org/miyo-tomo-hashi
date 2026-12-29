@@ -271,7 +271,9 @@ want the move, delete the empty folder by hand.
 
 > The run log records **metadata only** — paths, action kinds, outcomes — never
 > note content or credentials. Excerpts are safe to share, with one caveat: a hook
-> that writes a secret via `ctx.logger` will have that line recorded verbatim.
+> that puts a secret into a string it returns (`info`, `warnings`, `errors`) or into
+> an error it throws will have that text recorded verbatim. Lines written with
+> `ctx.logger` go to the developer console, not to the run log.
 
 ## Diagnostic steps
 
@@ -299,7 +301,7 @@ Include enough to reproduce:
 - Which surface is affected — **Session View** (also note your Docker runtime and
   version), the **instruction executor**, or **hooks**.
 - The relevant **run log excerpt** (metadata only — scrub any secret a hook may
-  have logged).
+  have returned).
 - Any **developer console** errors.
 - Your **Hashi version** (Settings → Community plugins, or `manifest.json`).
 
