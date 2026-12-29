@@ -1,6 +1,6 @@
 ---
 title: "Phase 5: Reporting, Fixer decisions and tracker display"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 5
 ---
@@ -61,6 +61,6 @@ Lets the user see every refusal and decide it in Hashi.
   4. Validate: Suggestions Editor tests
   5. Success: F2-AC1 to F2-AC3
 
-- [ ] **T5.5 Phase Validation** `[activity: validate]`
+- [x] **T5.5 Phase Validation** `[activity: validate]`
 
   - Full suite, build, lint. Privacy test across summary, notice, status bar, console and run log for every guarded kind.

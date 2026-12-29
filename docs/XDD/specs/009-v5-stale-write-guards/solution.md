@@ -296,27 +296,31 @@ src/actions/
 ```
 src/executor/
 ├── expectationLedger.ts          # NEW: build, snapshot, reconcile, patches
-├── planner.ts                    # MODIFY: skip dropped, droppedKeys, only: actionId
+├── planner.ts                    # MODIFY: skip dropped, droppedKeys, droppedRecords(), only: actionId
 ├── InstructionExecutor.ts        # MODIFY: ledger hooks, dropped seeding, droppedRooted, handled, single-action
-├── state.ts                      # MODIFY: failed.refusal?
+├── state.ts                      # MODIFY: failed.refusal?, isRefusal(), countRefusals(), splitFailures() (UI failed = failed − refused, clamped)
+├── runEndNotice.ts               # NEW: run-end notice text (refusal count, one-refusal variant, clean-up note)
 ├── jsonAppliedWriter.ts          # MODIFY: patches with markActionsApplied; markActionDropped
 ├── fullApplyCleanup.ts           # MODIFY: withheldSources param + withheldDeletionSources
-└── runLog.ts                     # MODIFY: retention keeps logs with refusals; refusal count in frontmatter
+└── runLog.ts                     # MODIFY: retention keeps logs with refusals; top-level `refused`; `single_action` on Apply anyway logs
 ```
 
 **Component**: OutcomeReporting, FixerDecision, TrackerDisplay
 ```
 src/ui/
-├── modalContent/summaryView.ts   # MODIFY: refused count, hint line, Fixer button for refusals
+├── modalContent/summaryView.ts   # MODIFY: refused count, hint line, one line per refusal (id kind — path · field), Fixer button for refusals
 ├── modalContent/progressView.ts  # MODIFY: polite "N refused" banner, is-refused rows
-├── modalContent/previewView.ts   # MODIFY: dropped rows, banner wording
-├── modalContent/shared.ts        # MODIFY: GLYPH_REFUSED ⚠, isRefusal()
+├── modalContent/previewView.ts   # MODIFY: dropped rows, banner "N remaining · M dropped, not attempted"
+├── modalContent/shared.ts        # MODIFY: GLYPH_REFUSED ⚠ (isRefusal lives in executor/state.ts)
 ├── statusBar.ts                  # MODIFY: is-attention for refusals
 ├── instruction-fixer/
-│   ├── refusalPanel.ts           # NEW: side-by-side panel, Apply anyway, Drop
+│   ├── refusalPanel.ts           # NEW: side-by-side panel, Apply anyway, Drop; Drop-only variant
+│   ├── refusalDecisions.ts       # NEW: Apply anyway and Drop flows (FixerDecisionDeps, DecisionHost), reference checks after each await
 │   ├── renderFixerBody.ts        # MODIFY: refusal card branch
-│   ├── sections.ts               # MODIFY: badge "refused" / "dropped"
-│   ├── outcomeSource.ts          # MODIFY: parseRefusalReason on failed rows
+│   ├── sections.ts               # MODIFY: badge "refused" / "dropped", "Dropped" section, withheldByDrop()
+│   ├── fixerContract.ts          # MODIFY: FixerCardContext.refusal, .note, .withheldBy
+│   ├── cards/renderActionCard.ts # MODIFY: refusal card, dropped and withheld-by-drop texts
+│   ├── outcomeSource.ts          # MODIFY: parseRefusalReason on failed rows; overlay of single-action logs; EditGateResult "dropped"
 │   └── InstructionFixerView.ts   # MODIFY: handleApplyAnyway, handleDrop
 ├── suggestions-view/tabs/DailyTab.ts  # MODIFY: current → new
 src/types/suggestions.ts          # MODIFY: DailyTrackerWire.current_value
@@ -400,9 +404,21 @@ executor.executeAction(sourcePath, actionId): Promise<ActionOutcome>
     set unusable    → { kind: "failed", reason: <validator or read message> }
   a `failed` outcome is a refusal only when it carries `refusal`; the Fixer branches on that marker
 
-writer.markActionsApplied(vault, path, ids, patches?)
+writer.markActionsApplied(vault, path, ids, patches?): Promise<string[]>
   + patches: ReadonlyMap<actionId, Partial<Action>> applied in the same processJSON;
     never patches an action that is already applied
+  never sets applied on an action that is dropped on disk; returns the ids that carry
+    applied: true after the write (file order); the executor ticks peer checkboxes only for these
+
+executor.busy: boolean                      // true for the whole locked run, single-action included
+executor deps.notify(msg, { sticky? })      // main.ts: Notice, timeout 0 when sticky
+RunLogStartMeta.singleAction?: actionId     // written as top-level `single_action: <id>`
+RunState.previewing.dropped?: ActionRecord[] // preview shows them, not counted as remaining
+
+InstructionFixerViewDeps.decisions: FixerDecisionDeps
+  readNote, patchAction (markActionFields), executeAction, dropAction (markActionDropped),
+  docExists, runActive (executor.busy) — Apply anyway and Drop check runActive() right
+  before their write, with no await in between
 
 writer.markActionDropped(vault, path, actionId)
   sets dropped: true; refuses when the action is applied (returns false)
@@ -676,15 +692,18 @@ Changed since Tomo read it — Daily/2026-03-01.md · mood
  Read just now  · Refresh        [Apply anyway]  [Drop]   → Open note
 ```
 
-- Current text per kind: `add_relationship` the found marker line (also inside a callout); `update_tracker` the value or `(empty)`; `replace_between_markers` the block (scrollable `<pre>`, `tabindex=0`); `delete_source` the source body, proposal `(delete this note)`; `insert_under_marker` the existing marker line, proposal the content.
+- Current text per kind: `add_relationship` the found marker line (also inside a callout); `update_tracker` the value or `(empty)`; `replace_between_markers` and `replace_section` the block (scrollable `<pre>`, `tabindex=0`); `delete_source` the source body, proposal `(delete this note)`; `insert_under_marker` the existing marker line, proposal the content.
 - Narrow width: panels stacked, "Current in note" first.
 - Apply anyway: secondary button with warning border, not `mod-cta`; `ConfirmModal` "Overwrite the current text in <note> with Tomo's proposal? Only this change is made. Changes that depend on it wait for the next run." The panel re-reads on confirm; a change shows the new text with a polite live region.
 - Drop: secondary button, no confirmation, no undo (owner, 2026-12-27); card turns muted with "You dropped this change. It will not be attempted again."
-- Disabled while running or saving, and while the Fixer has unsaved edits ("Save your repairs first").
-- Modal: stats `✓ 5 · ⊘ 2 · ✗ 1 · ⚠ 2 (3.2s)` (⚠ omitted at 0), aria "5 applied, 2 skipped, 1 failed, 2 refused, 3.2 seconds"; hint line; the Fixer button also for refusals, "Open instruction fixer (2 refused)". View errors stays for non-refusal failures. Progress: `aria-live="polite"` "N refused" banner; failures keep the assertive banner.
+- Disabled while this leaf runs ("A run is in progress") or saves ("Saving your repairs"), and while the Fixer has unsaved edits ("Save your repairs first"). A run started elsewhere does not disable the buttons; pressing them then writes nothing and says "A run is in progress — nothing was applied / dropped. Try again when it is done." Apply anyway is also disabled while the current text is loading, not found or unreadable (the pane says why).
+- Apply anyway keeps the other cards' outcomes across its reload; when the clean-up removes the set after the last open change, the leaf shows "Applied. That was the last open change, so Hashi cleaned up this instruction set."
+- A refusal the guard registry cannot show (today `edit_frontmatter`) gets a Drop-only panel: head line, "Tomo proposes" (`property: value` or `(remove this property)`), "The current value is not shown here", Drop; its repair fields stay.
+- Fixer grouping: a dropped action is read-only in a last "Dropped" section; its badge "dropped" outranks "refused".
+- Modal: stats `✓ 5 · ⊘ 2 · ✗ 1 · ⚠ 2 (3.2s)` (⚠ omitted at 0; ✗ counts failures that are not refusals), aria "5 applied, 2 skipped, 1 failed, 2 refused, 3.2 seconds"; hint line; one line per refusal `I07 update_tracker — <path> · <field>`; the Fixer button also for refusals, "Open instruction fixer (2 refused)". View errors stays for non-refusal failures. Progress: `aria-live="polite"` "N refused" banner; failures keep the assertive banner.
 - Preview: dropped actions shown with `⊘ dropped`, not counted as remaining.
 - Notice: `Hashi run complete — 5 applied, 1 failed, 2 refused — decide in the Instruction Fixer`; with exactly one refusal it names kind and note. Sticky (timeout 0) in silent mode when refusals > 0.
-- Status bar: `is-attention` with tooltip "N changes need a decision"; `is-error` stays for failures.
+- Status bar: `is-attention` with tooltip "N changes need a decision"; `is-error` stays for failures. Both return to idle after the same 10 s.
 - Tracker row: `7 → 6` (arrow `aria-hidden`, span `aria-label="Current value 7, new value 6"`), `current unknown → 6`, `(empty) → 6`, absent field = today's `6`.
 
 ```mermaid

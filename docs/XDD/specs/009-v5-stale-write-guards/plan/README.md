@@ -105,7 +105,7 @@ Each phase is defined in a separate file. Tasks follow red-green-refactor: **Pri
 - [x] [Phase 2: Guard foundations](phase-2.md)
 - [x] [Phase 3: Guarded handlers](phase-3.md)
 - [x] [Phase 4: Executor, planner and schema gate](phase-4.md)
-- [ ] [Phase 5: Reporting, Fixer decisions and tracker display](phase-5.md)
+- [x] [Phase 5: Reporting, Fixer decisions and tracker display](phase-5.md)
 - [ ] [Phase 6: Integration, docs and release](phase-6.md)
 
 **Phase dependencies**: 1 → 2 (and PR #234 on `main`, rebased in) → 3 → 4 → 5 → 6. Within phases, `[parallel: true]` tasks touch disjoint files.
