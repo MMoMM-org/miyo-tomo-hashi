@@ -1579,15 +1579,6 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		});
 	}
 
-	/**
-	 * The deletion of a set's suggestions doc, applied by an earlier run. Spec
-	 * 009 F4-AC6: cleanup trashes a `tomo.sources` path only when an applied
-	 * `delete_source` names it.
-	 */
-	function appliedSuggestionsDeletion(stem: string): Action {
-		return makeDeleteSource("D00", `${INBOX}/${stem}_suggestions.md`, true);
-	}
-
 	async function freshVault(): Promise<FakeVaultFS> {
 		const vault = new FakeVaultFS();
 		await vault.createFolder(INBOX);
@@ -1614,7 +1605,6 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		const set = await seedSet(vault, "2026-10-23_a", [
 			makeMoveNote("I01", "inbox/a.md", "notes/a.md"),
 			makeMoveNote("I02", "inbox/gone.md", "notes/gone.md", true),
-			appliedSuggestionsDeletion("2026-10-23_a"),
 		]);
 
 		await makeExecutor(vault, { cleanupAfterFullApply: true }).execute({
@@ -1655,10 +1645,7 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 	it("keeps the run-end Notice plain when cleanup succeeded", async () => {
 		const vault = await freshVault();
 		await vault.create("inbox/a.md", "a");
-		const set = await seedSet(vault, "2026-12-19_a", [
-			makeMoveNote("I01", "inbox/a.md", "notes/a.md"),
-			appliedSuggestionsDeletion("2026-12-19_a"),
-		]);
+		const set = await seedSet(vault, "2026-12-19_a", [makeMoveNote("I01", "inbox/a.md", "notes/a.md")]);
 		const notify = vi.fn();
 
 		await makeExecutor(vault, { cleanupAfterFullApply: true }, undefined, notify).execute({
@@ -1692,10 +1679,7 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 	it("in a batch, cleans up only the fully applied set", async () => {
 		const vault = await freshVault();
 		await vault.create("inbox/a.md", "a");
-		const good = await seedSet(vault, "2026-10-23_a", [
-			makeMoveNote("I01", "inbox/a.md", "notes/a.md"),
-			appliedSuggestionsDeletion("2026-10-23_a"),
-		]);
+		const good = await seedSet(vault, "2026-10-23_a", [makeMoveNote("I01", "inbox/a.md", "notes/a.md")]);
 		const bad = await seedSet(vault, "2026-10-23_b", [
 			makeMoveNote("I01", "inbox/missing.md", "notes/missing.md"),
 		]);
@@ -1706,11 +1690,20 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		for (const p of [bad.json, bad.md, bad.suggestions]) expect(await vault.exists(p)).toBe(true);
 	});
 
-	// Spec 009 F4-AC6: only sources named by applied deletions go.
-	it("keeps a source no applied deletion names, and warns with the path only", async () => {
+	// Spec 009 F4-AC6: only a source named by a deletion that is not applied
+	// stays. Real sets list the suggestions doc in tomo.sources and no
+	// delete_source names it; if it stayed while the instructions doc went,
+	// Tomo would build the set again.
+	it("trashes a source no deletion names (the suggestions doc), then the .md, then the .json", async () => {
 		const vault = await freshVault();
 		await vault.create("inbox/a.md", "a");
 		const set = await seedSet(vault, "2026-12-28_a", [makeMoveNote("I01", "inbox/a.md", "notes/a.md")]);
+		const order: string[] = [];
+		const realTrash = vault.trash.bind(vault);
+		vi.spyOn(vault, "trash").mockImplementation(async (path) => {
+			order.push(path);
+			await realTrash(path);
+		});
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
 		await makeExecutor(vault, { cleanupAfterFullApply: true }).execute({
@@ -1720,11 +1713,9 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		const warned = warn.mock.calls.map((args) => args.join(" "));
 		warn.mockRestore();
 
-		expect(await vault.read(set.suggestions)).toBe("# Suggestions");
-		for (const p of [set.json, set.md]) expect(await vault.exists(p)).toBe(false);
-		expect(warned).toEqual([
-			`[hashi:exec] cleanup ${set.json}: source kept: no applied deletion: ${set.suggestions}`,
-		]);
+		expect(order).toEqual([set.suggestions, set.md, set.json]);
+		for (const p of [set.suggestions, set.md, set.json]) expect(await vault.exists(p)).toBe(false);
+		expect(warned.filter((line) => line.includes("cleanup"))).toEqual([]);
 	});
 
 	it("counts a deletion applied in this run: its source is gone and the set is cleaned up", async () => {
@@ -1744,7 +1735,7 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		warn.mockRestore();
 
 		for (const p of [set.suggestions, set.md, set.json]) expect(await vault.exists(p)).toBe(false);
-		expect(warned.some((line) => line.includes("no applied deletion"))).toBe(false);
+		expect(warned.some((line) => line.includes("source kept"))).toBe(false);
 	});
 
 	it("does not clean up a set with a refused action, and keeps the refused deletion's source", async () => {

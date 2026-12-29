@@ -55,7 +55,7 @@ import {
 	maybeWarnPermanentDelete,
 	type PermanentDeleteWarningDeps,
 } from "./permanentDeleteWarning.js";
-import { appliedDeletionSources, cleanupFullyAppliedSet } from "./fullApplyCleanup.js";
+import { cleanupFullyAppliedSet, withheldDeletionSources } from "./fullApplyCleanup.js";
 import { HANDLERS, type Handler } from "../actions/index.js";
 
 // ---------------------------------------------------------------------------
@@ -610,8 +610,8 @@ export class InstructionExecutor {
 						this.clock,
 						this.settings.hooksDir,
 						this.settings.tomoInboxFolder,
-						// Spec 009 F4-AC6: only sources of applied deletions go.
-						appliedDeletionSources(source.instructionSet.actions, completedIds),
+						// Spec 009 F4-AC6: the source of a deletion that is not applied stays.
+						withheldDeletionSources(source.instructionSet.actions, completedIds),
 					);
 					this.debug(
 						`cleanup ${source.sourcePath} — trashed=${report.trashed.length}, warnings=${report.warnings.length}`,

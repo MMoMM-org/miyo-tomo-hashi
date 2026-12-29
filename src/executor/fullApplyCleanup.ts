@@ -17,10 +17,14 @@
  * e.g. the target of an amend set) is never an upstream doc, so it is skipped
  * with a warning rather than trusted (Tomo handoff 2026-12-21, Ask 2.1).
  *
- * Of those, only a source named by an APPLIED `delete_source` is trashed
- * (spec 009 F4-AC6). A set can be fully handled while a deletion was dropped
- * or withheld; that source is the user's to keep, so it is left with a
- * warning. The executor builds the set with `appliedDeletionSources`.
+ * Of those, a source named by a `delete_source` that is NOT applied stays
+ * (spec 009 F4-AC6). A set can be fully handled while a deletion was refused,
+ * dropped or withheld; that source is the user's to keep, so it is left with
+ * a warning. The executor builds that set with `withheldDeletionSources`.
+ * Every other source goes as before, including one no deletion names: real
+ * sets list the suggestions doc in `sources[]` without a `delete_source` for
+ * it, and keeping it while the instructions doc goes would make Tomo
+ * synthesise the set again (see the next paragraph).
  *
  * The order is load-bearing: the instructions doc's `sources[]` is Tomo's only
  * record that the work is done. If the doc disappears while an approved
@@ -51,11 +55,11 @@ export interface CleanupReport {
 }
 
 /**
- * Vault-relative paths of the `delete_source` actions that are applied: flagged
- * `applied` in the set, or completed in this run. A path that does not
- * normalize into the vault names nothing.
+ * Vault-relative paths of the `delete_source` actions that are not applied:
+ * neither flagged `applied` in the set nor completed in this run. A path that
+ * does not normalize into the vault names nothing.
  */
-export function appliedDeletionSources(
+export function withheldDeletionSources(
 	actions: readonly Action[],
 	completedThisRun: readonly string[] | undefined,
 ): ReadonlySet<string> {
@@ -63,7 +67,7 @@ export function appliedDeletionSources(
 	const paths = new Set<string>();
 	for (const action of actions) {
 		if (action.action !== "delete_source") continue;
-		if (action.applied !== true && !completed.has(action.id)) continue;
+		if (action.applied === true || completed.has(action.id)) continue;
 		const safe = normalizeAndContain(action.source_path);
 		if (safe.ok && safe.vaultRelativePath !== "") paths.add(safe.vaultRelativePath);
 	}
@@ -71,8 +75,8 @@ export function appliedDeletionSources(
 }
 
 /**
- * @param allowedSources normalized vault-relative paths the clean-up may
- *   trash; every other `tomo.sources` path is kept (see `appliedDeletionSources`).
+ * @param withheldSources normalized vault-relative paths the clean-up must
+ *   keep; every other `tomo.sources` path is trashed (see `withheldDeletionSources`).
  */
 export async function cleanupFullyAppliedSet(
 	vault: VaultFS,
@@ -80,7 +84,7 @@ export async function cleanupFullyAppliedSet(
 	clock: Clock,
 	hooksDir: string,
 	inboxFolder: string,
-	allowedSources: ReadonlySet<string>,
+	withheldSources: ReadonlySet<string>,
 ): Promise<CleanupReport> {
 	const mdPath = derivePeerPath(jsonPath);
 	const trashed: string[] = [];
@@ -129,8 +133,8 @@ export async function cleanupFullyAppliedSet(
 			if (seen.has(path)) continue;
 			seen.add(path);
 
-			if (!allowedSources.has(path)) {
-				warnings.push(`source kept: no applied deletion: ${path}`);
+			if (withheldSources.has(path)) {
+				warnings.push(`source kept: deletion not applied: ${path}`);
 				continue;
 			}
 			if (!(await vault.exists(path))) {
