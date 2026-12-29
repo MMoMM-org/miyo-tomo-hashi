@@ -39,7 +39,7 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
   4. Validate: validator and planner tests, KIND_ORDER regression guards
   5. Success: F7-AC1; forward dependencies cannot pass silently `[ref: SDD/ADR-1]`
 
-- [ ] **T4.2 Dropped actions and the handled definition** `[activity: backend-api]`
+- [x] **T4.2 Dropped actions and the handled definition** `[activity: backend-api]`
 
   1. Prime: `planner.ts` (`buildFileRecords` :~165, `computeRemaining`), `InstructionExecutor.ts` (:353-438, `isFullyApplied` :799-805)
   2. Test: dropped action not planned, not run on a re-run `[ref: PRD/F6-AC5]`; its dependents `skipped-dependency`; applied and dropped skipped, undecided refusals planned again `[ref: PRD/F6-AC6]`; refused or failed dependency of a deletion → deletion skipped `[ref: PRD/F5-AC2]`; failed `move_note` / `create_moc` → all dependents skipped, derived and declared `[ref: PRD/F5-AC3]`; one refusal leaves the rest applied `[ref: PRD/F5-AC1]`; handled per the traced table `[ref: PRD/F6-AC9]`
