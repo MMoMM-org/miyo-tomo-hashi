@@ -71,7 +71,7 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
   4. Validate: clean-up tests
   5. Success: F4-AC6
 
-- [ ] **T4.6 Single-action invocation** `[activity: backend-api]`
+- [x] **T4.6 Single-action invocation** `[activity: backend-api]`
 
   1. Prime: `InstructionExecutor.ts` (`Invocation` :65-67, `execute`), `planner.ts`; depends on T4.2, T4.4
   2. Test: `executeAction` runs only the target; dependents not run `[ref: PRD/F6-AC3]`; own pending dependency → `skipped-dependency`; mode forced silent; returns the outcome; refused when a run is active; the ledger runs around the one action
