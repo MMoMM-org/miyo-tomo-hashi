@@ -1,10 +1,10 @@
 # Run Log
 
-Every executor run produces a markdown file in your configured **Tomo inbox folder**, alongside the `_instructions.json` it ran. The log captures every action's outcome, every hook line, and every error — it's the audit trail you can read in Obsidian without leaving your vault.
+Every executor run produces a markdown file in your configured **Tomo inbox folder**, alongside the `_instructions.json` it ran. The log captures every action's outcome, every error, and the notes and failures of your hooks — it's the audit trail you can read in Obsidian without leaving your vault.
 
-> Screenshot — generated run log rendered in Obsidian: header (start/end, mode, source files), per-bucket counts, and the per-action table with ID / kind / summary / outcome columns.
+> Screenshot — generated run log rendered in Obsidian: the frontmatter as Properties (format version, Tomo skip flag, start/end, mode, sources, totals), the `# Hashi run log` heading with the Instruction Fixer pointer, and one section for the source file with its `I##` / kind / summary / outcome / error table.
 <p align="center">
-  <img src="../assets/run-log.png" alt="Run log markdown rendered in Obsidian — header table, per-bucket counts, per-action breakdown with outcomes" width="800" />
+  <img src="../assets/run-log.png" alt="Run log markdown rendered in Obsidian — frontmatter properties, the Instruction Fixer pointer line, and one table of actions with their outcomes for the source file" width="800" />
 </p>
 
 ## Filename
@@ -21,46 +21,37 @@ Because the log lands in the same inbox folder Tomo's `/inbox` scans, its frontm
 
 ## Structure
 
+A log has three parts, in this order: the YAML [frontmatter](#frontmatter) with the run's times, mode, sources and totals; the `# Hashi run log` heading with the [Instruction Fixer pointer](#instruction-fixer-pointer); then **one section per source file**, headed by the file's vault path, with one table row per action. The body below belongs to the frontmatter example in the next section (rows I10–I25 left out):
+
 ```markdown
 # Hashi run log
 
 Errors can be viewed and repaired in the Instruction Fixer (command: 'Open instruction fixer').
 
-| Field | Value |
-|---|---|
-| Started | 2026-04-30 14:07:12 |
-| Ended | 2026-04-30 14:07:16 |
-| Duration | 4.3 s |
-| Mode | confirm |
-| Source files | `100 Inbox/2026-04-23_1405_instructions.json` |
-| Total actions | 25 |
+## 100 Inbox/2026-12-28_1405_instructions.json
 
-## Counts
-
-| Outcome | Count |
-|---|---:|
-| ✓ Applied | 18 |
-| ⊘ Skipped (already) | 4 |
-| ⊘ Skipped (dependency) | 1 |
-| ⊘ Skipped (cancelled) | 0 |
-| ✗ Failed | 2 |
-
-## Actions
-
-| ID | Kind | Summary | Outcome | Detail |
-|---|---|---|:-:|---|
-| I01 | create_moc | `Atlas/200 Maps/Topic.md` | ✓ | created |
-| I02 | move_note | `100 Inbox/note.md → Atlas/100 Notes/note.md` | ✓ | moved |
-| I03 | link_to_moc | `Atlas/200 Maps/Topic.md ← note.md (Key Concepts)` | ✓ | bullet appended |
-| I04 | link_to_moc | `Atlas/200 Maps/Topic.md ← other.md (Key Concepts)` | ⊘ | already in section |
-| I05 | update_tracker | `Atlas/300 Trackers/Tracker.md status=stable` | ⊘ | already at value |
-| I06 | edit_frontmatter | `Atlas/100 Notes/note.md :: up (set)` | ✓ | property written |
-| I07 | delete_source | `100 Inbox/note.md` | ✓ | trashed |
-| I08 | link_to_moc | `Atlas/200 Maps/MissingMoc.md ← x.md (Key Concepts)` | ⊘ | dependency I00 (failed) |
-…
+| I##  | kind | summary | outcome | error |
+|------|------|---------|---------|-------|
+| I01 | create_moc | 100 Inbox/2026-12-28_1402_moc-proposal.md → Atlas/200 Maps/Sourdough.md | applied |  |
+| I02 | move_note | 100 Inbox/Starter feeding.md → Atlas/100 Notes/Starter feeding.md | applied |  |
+| I03 | link_to_moc | Sourdough (MOC) | applied |  |
+| I04 | link_to_moc | Baking (MOC) | skipped-already |  |
+| I05 | create_moc | 100 Inbox/2026-12-28_1403_moc-proposal.md → Atlas/200 Maps/Rye.md | failed | destination already exists: Atlas/200 Maps/Rye.md |
+| I06 | link_to_moc | Rye (MOC) | skipped-dependency (dependsOn: I05) |  |
+| I07 | update_tracker | Calendar/2026-12-28.md :: mood | failed | update_tracker refused: expected_value in Calendar/2026-12-28.md changed since Tomo read it — decide in the Instruction Fixer |
+| I08 | edit_frontmatter | Atlas/100 Notes/Starter feeding.md :: up (set) | applied |  |
+| I09 | delete_source | 100 Inbox/Starter feeding.md | applied |  |
 ```
 
-The exact column set is stable across versions — additions go to the right, no rename or removal. A `Detail` cell may carry extra context (path-safety reason, hook IDs, dependency reference).
+- **`I##`** — the action's id from the instruction set, as plain text.
+- **`kind`** — the action kind (see the [Action reference](action-reference.md)).
+- **`summary`** — paths, keys and markers that say what the action targets. Never a value or note text.
+- **`outcome`** — the outcome as a word: `applied`, `skipped-already`, `skipped-dependency`, `skipped-cancelled` or `failed`. A `skipped-dependency` row adds the id of the action it waited for: `skipped-dependency (dependsOn: I05)`. The writer would put `pending` for a row that has no outcome; a finished run has none.
+- **`error`** — empty unless the action failed (then it holds the reason) or a hook added something (see [Hook output](#hook-output)).
+
+A batch run over several files has one such section per file, in the order of `sources`. There are no count tables in the body: the per-outcome counts are the `totals` of the frontmatter.
+
+The five columns are stable across versions — additions go to the right, no rename or removal. Extra context goes into the `error` cell (the failure or refusal reason, hook notes) and into the `outcome` cell (the dependency reference).
 
 ## Frontmatter
 
@@ -105,8 +96,8 @@ The note was protected because it changed after Tomo read it; nothing was writte
 Every log carries one informational line right below the `# Hashi run log` heading:
 *"Errors can be viewed and repaired in the Instruction Fixer (command: 'Open instruction
 fixer')."* It's a pointer, not a link — the log stays a plain-text artifact, and there's no
-click-to-open into the [Instruction Fixer](instruction-fixer.md) from here or from any `ID`
-cell in the Actions table. Open the Fixer from the command palette, or from the execute
+click-to-open into the [Instruction Fixer](instruction-fixer.md) from here or from any `I##`
+cell in the per-source tables. Open the Fixer from the command palette, or from the execute
 modal's **Open instruction fixer** button while the run summary is still on screen.
 
 ## Retention
@@ -116,39 +107,42 @@ Settings → **Run log retention** controls when log files are kept:
 | Mode | Behaviour |
 |---|---|
 | **Always keep** *(default)* | Every run leaves a log file in the inbox folder. |
-| **Only after failed runs** | Zero-failure runs delete their log at the end. Inbox folder stays clean for routine sweeps; you only get a log file when something needs attention. |
+| **Only after failed runs** | A run without a failure writes no log file. Inbox folder stays clean for routine sweeps; you only get a log file when something needs attention. |
 
-The retention check runs at the very end of a run, after the summary has been computed. A refusal is a failure here: a run whose only failures are refused changes keeps its log. A cancelled run is treated as a failure for retention purposes (so you can always inspect what was cancelled mid-flight).
+The log is written once, at the very end of a run, and the retention check decides whether it is written at all: with **Only after failed runs** it is kept when `totals.failed` is above zero. A refusal is a failure here: a run whose only failures are refused changes keeps its log. A file that failed validation counts as one failure too. Skipped and cancelled actions are not failures: a run you cancelled, in which nothing failed, leaves no log in this mode.
 
 ## Hook output
 
-When hooks run, their output is recorded inline:
+Hooks get no rows of their own. What a hook reports goes into the `error` cell of the action's row, and the `outcome` stays the handler's:
 
 ```markdown
-| I02 | move_note | `100 Inbox/note.md → Atlas/100 Notes/note.md` | ✓ | moved |
-|     | hook | `after-move_note.cjs` | i | moved → Atlas/100 Notes/note.md; outgoing links: 3 |
+| I02 | move_note | 100 Inbox/Starter feeding.md → Atlas/100 Notes/Starter feeding.md | applied | hook note: after-info: alias added |
+| I03 | link_to_moc | Sourdough (MOC) | applied | after-hook failed: hook returned errors: index note is missing |
+| I04 | move_note | 100 Inbox/Oven log.md → Atlas/100 Notes/Oven log.md | failed | hook returned errors: destination folder is archived |
 ```
 
-Each hook line carries:
-- The hook filename (relative to the hooks directory)
-- One of `i` / `w` / `e` (info / warning / error) for the line's severity
-- The line itself, truncated to 200 characters with `…` if longer
+- **Notes** — the `info` and `warnings` strings a hook returns appear as `hook note: `, followed by `before-warn: …`, `before-info: …`, `after-warn: …` or `after-info: …`. Several strings of one group are joined with ` | ` (written `\|` in the raw file, because it is inside a table cell), the groups with `; `.
+- **After-hook failure** — `after-hook failed: <reason>`. The row keeps its outcome (`applied` above): the change was already written when the hook ran.
+- **Before-hook failure** — a `before-` hook that returns `errors`, throws or runs into the timeout stops the action. The row is an ordinary `failed` row with the hook's reason: `hook returned errors: …`, `before-hook threw: …`.
+- If one cell holds several of these, they are joined with `; `. Line breaks in a hook's text become spaces. The text is not shortened.
 
-If a `before-` hook short-circuits the action (returns `errors: [...]`), the action row shows `✗` and the next row is the hook's error line.
+Only the strings a hook **returns** reach the log. Lines written with `ctx.logger` go to the developer console.
 
 ## Validation failures
 
-If a file fails schema validation, no actions run. The log records:
+If a file fails schema validation, none of its actions run. In a batch, the other files run normally, and the log gets a section for the failed file, marked in its heading, with one row in the usual five columns:
 
 ```markdown
-## Validation failures
+## 100 Inbox/2026-12-28_1109_instructions.json (validation failed)
 
-| File | Error |
-|---|---|
-| `100 Inbox/2026-04-23_1109_instructions.json` | unexpected discriminant value at /actions/3/action |
+| I##  | kind | summary | outcome | error |
+|------|------|---------|---------|-------|
+| — | — | (validation failure) | failed | /actions/3: update_tracker lacks expected_value. This set predates the guard update — have Tomo rebuild it |
 ```
 
-Other valid files in a batch run normally; their actions appear in the **Actions** section as usual.
+The row counts as one failure in `totals.failed`. The failed file is not listed under `sources` in the frontmatter, and its section comes after the sections of the files that ran. When **no** file of a run is valid, nothing runs and no log is written — the message is shown in the execution modal (or returned to the caller) instead.
+
+The same row shape records a run that broke off with an unexpected error: a section `## (run error) (validation failed)` whose error cell reads `run aborted: <reason>`.
 
 ## Cleanup
 
@@ -182,7 +176,7 @@ By [constitution rule L2](../README.md#part-of-miyo) (audit logs record metadata
 - **No hook return-value contents** beyond the explicitly-logged `info` / `warnings` / `errors` strings the hook itself emits
 - **No environment variables**, API tokens, or credentials
 
-If a hook accidentally puts secret values into a log line via `ctx.logger`, those are recorded — Hashi can't introspect strings to redact them. Treat hook log output as you would any debug log.
+If a hook accidentally puts secret values into a string it returns, those are recorded — Hashi can't introspect strings to redact them. Treat hook output as you would any debug log.
 
 ## Inspecting via the modal
 
@@ -193,6 +187,6 @@ You can also open the file from the file explorer or via Obsidian's quick-switch
 ## See also
 
 - [Instruction Executor / Modal stages](instruction-executor.md#modal-stages) — where View errors is wired
-- [Hooks](hooks.md) — what `ctx.logger` lines look like
+- [Hooks](hooks.md) — what a hook can return, and how it is written
 - [Action reference](action-reference.md) — outcome semantics for each kind
 - [Instruction Fixer](instruction-fixer.md) — repair a failed/skipped action, decide a refused one; parses this log's table when no in-session run summary is available

@@ -47,7 +47,7 @@ The header row and the individual list entries are not searchable.
 
 Two more values are persisted but not shown in this tab:
 
-- **`chosenInstanceName`** — the last instance you picked. Used for [auto-reconnect](chat.md#auto-reconnect-on-load) when the plugin loads. Survives Obsidian Sync — see the [Sync warning](chat.md#sync-warning). Default `null`.
+- **`chosenInstanceName`** — the last instance you picked. Used for [auto-reconnect](chat.md#auto-reconnect-on-load) when the plugin loads. Survives Obsidian Sync — see the [Sync warning](chat.md#obsidian-sync-warning). Default `null`.
 - **`zoomLevel`** — terminal zoom (0.5× / 1× / 1.5×), set in the chat-view header. Default `1`.
 
 The connection state itself is **not** persisted. A plugin reload always re-attaches via the [auto-reconnect](chat.md#auto-reconnect-on-load) path.
@@ -127,7 +127,7 @@ Each change is saved immediately. A folder that no longer exists in the vault st
 
 ## Where it's stored
 
-All settings live in `<vault>/.obsidian/plugins/miyo-tomo-hashi/data.json`, including the Tomo context **Auth token**. Obsidian Sync replicates this file across devices — the executor settings are device-agnostic, but the persisted `chosenInstanceName` may not match a container that exists on every device. See [Chat / Sync warning](chat.md#sync-warning) for the implication.
+All settings live in `<vault>/.obsidian/plugins/miyo-tomo-hashi/data.json`, including the Tomo context **Auth token**. Obsidian Sync replicates this file across devices — the executor settings are device-agnostic, but the persisted `chosenInstanceName` may not match a container that exists on every device. See [Chat / Sync warning](chat.md#obsidian-sync-warning) for the implication.
 
 ## Feature compatibility
 
