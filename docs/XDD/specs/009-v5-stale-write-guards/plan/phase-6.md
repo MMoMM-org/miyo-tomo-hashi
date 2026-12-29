@@ -28,7 +28,7 @@ phase: 6
 
 Proves the whole flow, documents it and ships it in the agreed order.
 
-- [ ] **T6.1 End-to-end tests** `[activity: test-strategy]`
+- [x] **T6.1 End-to-end tests** `[activity: test-strategy]`
 
   1. Prime: `[ref: PRD/User Journey Maps]`
   2. Test: one integration test per PRD journey on `FakeVaultFS`: edited `up::` refused and applied anyway; tracker 7 stays; extended inbox note kept; taken destination → no MOC entry, source kept; re-run after Drop; pre-update v5 set refused whole; silent mode notice. Two-run test: replaced expectation survives the flush. v3 and v4 fixtures run unchanged `[ref: PRD/F7-AC3]`
