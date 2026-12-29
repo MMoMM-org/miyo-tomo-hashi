@@ -302,6 +302,7 @@ src/executor/
 ├── runEndNotice.ts               # NEW: run-end notice text (refusal count, one-refusal variant, clean-up note)
 ├── jsonAppliedWriter.ts          # MODIFY: patches with markActionsApplied; markActionDropped
 ├── fullApplyCleanup.ts           # MODIFY: withheldSources param + withheldDeletionSources
+├── handled.ts                    # NEW: isHandled, isWithheldByDrop, unsatisfiedDependencies (contract §4)
 └── runLog.ts                     # MODIFY: retention keeps logs with refusals; top-level `refused`; `single_action` on Apply anyway logs
 ```
 
@@ -358,7 +359,7 @@ interfaces:
   - name: "Run log"
     doc: docs/run-log.md
     relevance: MEDIUM
-    sections: [Actions, Counts, Retention]
+    sections: [Frontmatter, Refused changes, Retention]
     why: "Refusal rows and retention"
 ```
 
@@ -368,7 +369,8 @@ No database. Two vault files change shape, additively:
 
 ```yaml
 Instruction set JSON (per action; every field is schema-optional in "3" and "4", as
-expected_section_sha256 already is; "required in v5" applies to "5" only, and guards run only for "5"):
+expected_section_sha256 already is; "required in v5" applies to "5" only, and the ledger tracks them only in "5"; a handler
+guards whenever the field is present, which in "3" and "4" sets it never is):
   ADD add_relationship.expected_line: string, required in v5
   ADD update_tracker.expected_value: string, required in v5 when syntax != "checkbox"
   ADD replace_between_markers.expected_block_sha256: ^[0-9a-f]{64}$, required in v5
@@ -613,7 +615,7 @@ sequenceDiagram
 | Apply anyway: own dependency pending | `skipped-dependency`; panel says "Run its dependencies first by applying the set" |
 | Apply anyway / Drop while a run is active or the Fixer has unsaved edits | Buttons disabled with the reason as hint |
 | Writer cannot patch (file changed shape, action applied meanwhile) | `markActionDropped` returns false; `markActionFields` throws on an unknown id or a malformed file and the Fixer catches it; an action applied meanwhile answers `skipped-already` from `executeAction`. In each case the Fixer reloads and shows the current state (T5.3) |
-| Clean-up finds a source named by a deletion that was not applied | Kept, console warning `source kept: deletion not applied` (path only) |
+| Clean-up finds a source named by a deletion that was not applied | Kept, warning `source kept: deletion not applied: <path>` in the run log's Cleanup section (path only) |
 
 ### Complex Logic
 
