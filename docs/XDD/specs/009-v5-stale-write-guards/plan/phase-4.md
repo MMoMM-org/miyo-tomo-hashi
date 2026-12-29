@@ -63,7 +63,7 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
   4. Validate: ledger and executor tests; read counts asserted
   5. Success: F5-AC7, F5-AC8, F5-AC9
 
-- [ ] **T4.5 Clean-up keeps withheld deletions' sources** `[activity: backend-api]` `[parallel: true]`
+- [x] **T4.5 Clean-up keeps withheld deletions' sources** `[activity: backend-api]` `[parallel: true]`
 
   1. Prime: `src/executor/fullApplyCleanup.ts` (:47-116), `InstructionExecutor.ts` (:599-624)
   2. Test: fully handled set with one dropped deletion → that source kept, the others trashed, warning names the path only `[ref: PRD/F4-AC6]`; a refusal blocks clean-up; md-then-json order and the inbox / deny-list checks unchanged

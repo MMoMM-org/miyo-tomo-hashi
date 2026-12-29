@@ -300,7 +300,7 @@ src/executor/
 ├── InstructionExecutor.ts        # MODIFY: ledger hooks, dropped seeding, droppedRooted, handled, single-action
 ├── state.ts                      # MODIFY: failed.refusal?
 ├── jsonAppliedWriter.ts          # MODIFY: patches with markActionsApplied; markActionDropped
-├── fullApplyCleanup.ts           # MODIFY: allowedSources
+├── fullApplyCleanup.ts           # MODIFY: withheldSources param + withheldDeletionSources
 └── runLog.ts                     # MODIFY: retention keeps logs with refusals; refusal count in frontmatter
 ```
 
