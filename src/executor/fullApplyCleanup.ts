@@ -4,8 +4,9 @@
  * ADR-018 §4 (amended 2026-10-11, Kokoro 76e0fba) makes cleanup after a full
  * apply OPTIONAL and default-off: applied docs stay in the inbox unless the
  * user enables `cleanupAfterFullApply`. When enabled, the executor calls this
- * once per instruction set that reached literal 100% success. The 100% gate
- * lives in the executor; this module only performs the ordered cleanup:
+ * once per instruction set whose every action is handled (applied, already
+ * done, dropped, or withheld by a dropped dependency). The handled gate lives
+ * in the executor; this module only performs the ordered cleanup:
  *
  *   1. read `tomo.sources[]` from the `.md` peer's frontmatter (ADR-018's
  *      source of truth) and, in the same write, flip `tomo.state=applied`

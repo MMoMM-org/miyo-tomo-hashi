@@ -57,6 +57,7 @@ import {
 } from "./permanentDeleteWarning.js";
 import { cleanupFullyAppliedSet, withheldDeletionSources } from "./fullApplyCleanup.js";
 import { isHandled, isWithheldByDrop, unsatisfiedDependencies } from "./handled.js";
+import { ExpectationLedger } from "./expectationLedger.js";
 import { HANDLERS, type Handler } from "../actions/index.js";
 
 // ---------------------------------------------------------------------------
@@ -356,7 +357,7 @@ export class InstructionExecutor {
 		// It is seeded with the planner's DANGLING ids (a `depends_on` naming an
 		// action absent from its own set) so the dependent skips rather than
 		// executes — our 2026-09-09 commitment to Tomo, Q5. Because the key is
-		// already the shape `findDependencyFailure` looks up, a dangling id needs
+		// already the shape `unsatisfiedDependencies` looks up, a dangling id needs
 		// no special outcome kind: the run log reports it through the normal
 		// `skipped-dependency (needs I99)` path.
 		//
@@ -378,6 +379,10 @@ export class InstructionExecutor {
 		// be filtered out of future runs. (Pre-fix only `applied` graduated, so
 		// already-correct notes returned skipped-already every run forever.)
 		const completedByFile = new Map<string, string[]>();
+		// Spec 009 ADR-4: the pending expectations of the v5 sets, kept true
+		// to the set's own changes around each handler. Empty (and free of
+		// reads) for v3/v4 sets and for sets without guarded actions.
+		const ledger = ExpectationLedger.build(vault, resolvedSources, records);
 		let cleanupIncomplete = 0;
 
 		// The action loop and post-loop flush perform vault mutations and hook
@@ -447,8 +452,10 @@ export class InstructionExecutor {
 					continue;
 				}
 
-				// Look up the actual Action object for handler dispatch + hooks
-				const action = actionLookup.get(`${record.fileId}::${record.id}`);
+				// Look up the actual Action object for handler dispatch + hooks.
+				// The ledger's copy wins: it carries an expectation that an
+				// earlier action of this set replaced.
+				const action = ledger.current(record) ?? actionLookup.get(recordKey(record));
 				if (action === undefined) {
 					record.outcome = { kind: "failed", reason: `Action ${record.id} not found in source` };
 					unsatisfiedIds.add(recordKey(record));
@@ -486,6 +493,8 @@ export class InstructionExecutor {
 				// before-hook-failed branches above. The outer try/catch stays
 				// the backstop for truly-unexpected (non-handler) failures.
 				const handler = HANDLERS[record.kind] as Handler<Action>;
+				// After the before-hook, so a hook's edit counts as the user's.
+				const heldBefore = await ledger.snapshot(record, action);
 				let handlerOutcome: ActionOutcome;
 				try {
 					handlerOutcome = await handler(action, { vault, clock: this.clock });
@@ -498,6 +507,8 @@ export class InstructionExecutor {
 					continue;
 				}
 				record.outcome = handlerOutcome;
+				// Before the after-hook, for the same reason.
+				await ledger.reconcile(record, action, handlerOutcome, heldBefore);
 
 				if (handlerOutcome.kind === "failed") {
 					unsatisfiedIds.add(recordKey(record));
@@ -598,8 +609,13 @@ export class InstructionExecutor {
 			// throws, peer ticks for that file are skipped (the throw
 			// propagates to the catch below); peer .md being slightly stale
 			// is recoverable, peer .md being ahead of truth is not.
-			for (const [fileId, ids] of completedByFile) {
-				await markActionsApplied(vault, fileId, ids);
+			//
+			// The ledger's replaced expectations go into the same write
+			// (spec 009 ADR-4), also for a set that completed nothing.
+			const patchesByFile = ledger.patchesByFile();
+			for (const fileId of new Set([...completedByFile.keys(), ...patchesByFile.keys()])) {
+				const ids = completedByFile.get(fileId) ?? [];
+				await markActionsApplied(vault, fileId, ids, patchesByFile.get(fileId));
 				for (const id of ids) {
 					await tickPeerCheckbox(vault, fileId, id);
 				}
