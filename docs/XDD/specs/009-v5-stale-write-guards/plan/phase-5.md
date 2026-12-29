@@ -37,7 +37,7 @@ Lets the user see every refusal and decide it in Hashi.
   4. Validate: UI unit tests, lint (stylelint)
   5. Success: F6-AC1
 
-- [ ] **T5.2 Fixer outcome source** `[activity: frontend-ui]` `[parallel: true]`
+- [x] **T5.2 Fixer outcome source** `[activity: frontend-ui]` `[parallel: true]`
 
   1. Prime: `src/ui/instruction-fixer/{outcomeSource,sections,fixerContract}.ts`
   2. Test: run-log `failed` row with a refusal reason parses to a refusal; other failures do not; badges `refused` / `dropped`; edit gate unchanged for failed
