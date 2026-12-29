@@ -1,3 +1,9 @@
+## [0.36.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.35.2...0.36.0) (2026-12-29)
+
+### Features
+
+* **executor:** refuse stale writes in v5 instruction sets (spec 009) ([#240](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/240)) ([bd029b2](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/bd029b2620f3583596352122c6b864eccda6eb41)), references [MMoMM-org/miyo-tomo#300](https://github.com/MMoMM-org/miyo-tomo/issues/300) [#239](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/239)
+
 ## [0.35.2](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.35.1...0.35.2) (2026-12-28)
 
 ### Bug Fixes
