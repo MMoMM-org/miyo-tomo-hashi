@@ -1738,7 +1738,7 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		expect(warned.some((line) => line.includes("source kept"))).toBe(false);
 	});
 
-	it("does not clean up a set with a refused action, and keeps the refused deletion's source", async () => {
+	it("does not clean up a set with a refused action", async () => {
 		const vault = await freshVault();
 		await vault.create("inbox/a.md", "a");
 		const refusedDeletion = {

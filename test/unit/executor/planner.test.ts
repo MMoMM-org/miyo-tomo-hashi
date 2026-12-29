@@ -924,3 +924,58 @@ describe("computeRemaining — declared depends_on edges", () => {
 		).toBe(false);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// computeRemaining — dropped actions (spec 009 F6-AC5, F6-AC6)
+// ---------------------------------------------------------------------------
+
+describe("computeRemaining — dropped actions", () => {
+	const dropped = (action: Action): Action => ({ ...action, dropped: true });
+
+	it("F6-AC5: a dropped action is not planned and is reported in droppedKeys", () => {
+		const { records, droppedKeys } = computeRemaining([
+			makeResolvedSource("file.json", "inbox/file.json", [
+				makeMoveNote("I01", "in/a.md", "out/a.md"),
+				dropped(makeMoveNote("I02", "in/b.md", "out/b.md")),
+			]),
+		]);
+
+		expect(records.map((r) => r.id)).toEqual(["I01"]);
+		expect(droppedKeys).toEqual(["file.json::I02"]);
+	});
+
+	it("F6-AC6: applied and dropped are skipped, an undecided action is planned again", () => {
+		const { records, droppedKeys } = computeRemaining([
+			makeResolvedSource("file.json", "inbox/file.json", [
+				makeMoveNote("I01", "in/a.md", "out/a.md", true),
+				dropped(makeMoveNote("I02", "in/b.md", "out/b.md")),
+				makeMoveNote("I03", "in/c.md", "out/c.md", false),
+				makeMoveNote("I04", "in/d.md", "out/d.md"),
+			]),
+		]);
+
+		expect(records.map((r) => r.id)).toEqual(["I03", "I04"]);
+		expect(droppedKeys).toEqual(["file.json::I02"]);
+	});
+
+	it("keeps the edge to a dropped action, so its dependent can be withheld", () => {
+		const { dependencies, danglingIds } = computeRemaining([
+			makeResolvedSource("file.json", "inbox/file.json", [
+				dropped(makeMoveNote("I01", "in/a.md", "out/a.md")),
+				{ action: "delete_source", id: "I05", source_path: "in/origin.md", reason: "approved", depends_on: ["I01"] },
+			]),
+		]);
+
+		expect(dependencies).toEqual([{ dependent: "file.json::I05", dependsOn: "file.json::I01" }]);
+		expect(danglingIds).toEqual([]);
+	});
+
+	it("keys dropped actions per set, and reports none for a set without drops", () => {
+		const { droppedKeys } = computeRemaining([
+			makeResolvedSource("b.json", "inbox/b.json", [dropped(makeMoveNote("I01", "in/a.md", "out/a.md"))]),
+			makeResolvedSource("a.json", "inbox/a.json", [makeMoveNote("I01", "in/a.md", "out/a.md")]),
+		]);
+
+		expect(droppedKeys).toEqual(["b.json::I01"]);
+	});
+});

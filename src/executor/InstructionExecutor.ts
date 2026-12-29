@@ -56,6 +56,7 @@ import {
 	type PermanentDeleteWarningDeps,
 } from "./permanentDeleteWarning.js";
 import { cleanupFullyAppliedSet, withheldDeletionSources } from "./fullApplyCleanup.js";
+import { isHandled, isWithheldByDrop, unsatisfiedDependencies } from "./handled.js";
 import { HANDLERS, type Handler } from "../actions/index.js";
 
 // ---------------------------------------------------------------------------
@@ -257,10 +258,10 @@ export class InstructionExecutor {
 
 		// Step 4: compute remaining records + dependency graph
 		// Cast to mutable array — ActionRecord.outcome is intentionally mutable per state.ts
-		const { records: readonlyRecords, dependencies, danglingIds } =
+		const { records: readonlyRecords, dependencies, danglingIds, droppedKeys } =
 			computeRemaining(resolvedSources);
 		const records = readonlyRecords as ActionRecord[];
-		// M6: index dependencies once (O(E)) so findDependencyFailure does
+		// M6: index dependencies once (O(E)) so the dependency check does
 		// O(d_record) lookup per record instead of O(E) scan. Pre-fix was
 		// O(N*E); now O(N+E).
 		const depMap = buildDepMap(dependencies);
@@ -362,7 +363,14 @@ export class InstructionExecutor {
 		// Ids that were `applied: true` in the source file never become records,
 		// so they never enter this set and their dependents proceed — intended
 		// behaviour for a partial re-run (Q3).
-		const unsatisfiedIds = new Set<string>(danglingIds);
+		//
+		// DROPPED ids are seeded too (spec 009 F6-AC5, contract §4): a dropped
+		// action is never a record and is not dangling, so nothing else would
+		// withhold its dependents — in this and every later run.
+		const unsatisfiedIds = new Set<string>([...danglingIds, ...droppedKeys]);
+		// Keys of dropped actions and of the actions withheld by them alone.
+		// These count as handled for the clean-up gate (F6-AC9).
+		const droppedRooted = new Set<string>(droppedKeys);
 		// H5: accumulate completed ids per source so we can flush all writes
 		// in one processJSON call after the loop, instead of N per source.
 		// "Completed" = applied OR skipped-already: both mean the action's
@@ -419,9 +427,11 @@ export class InstructionExecutor {
 				}
 
 				// Step 8b: dependency check
-				const depFailure = findDependencyFailure(record, depMap, unsatisfiedIds);
-				if (depFailure !== null) {
-					record.outcome = { kind: "skipped-dependency", dependsOn: depFailure };
+				const blockers = unsatisfiedDependencies(recordKey(record), depMap, unsatisfiedIds);
+				const firstBlocker = blockers[0];
+				if (firstBlocker !== undefined) {
+					record.outcome = { kind: "skipped-dependency", dependsOn: bareId(firstBlocker) };
+					if (isWithheldByDrop(blockers, droppedRooted)) droppedRooted.add(recordKey(record));
 					// A skipped action's end-state is absent too, so it must
 					// propagate. Pre-fix only outright FAILURES entered the set,
 					// which broke the chain one link in:
@@ -596,12 +606,14 @@ export class InstructionExecutor {
 			}
 
 			// Step 8.6: opt-in cleanup after a full apply (#146, ADR-018 §4).
-			// Runs after the applied flush so "fully applied" is judged against
+			// Runs after the applied flush so "fully handled" is judged against
 			// the persisted truth, and before finalize so the log records it.
+			// The gate is "every action handled" (spec 009 F6-AC9), which a
+			// literal full apply satisfies as before.
 			if (this.settings.cleanupAfterFullApply) {
 				for (const source of resolvedSources) {
 					const completedIds = completedByFile.get(source.fileId);
-					if (!isFullyApplied(source.instructionSet, completedIds)) {
+					if (!isHandled(source, completedIds, droppedRooted)) {
 						continue;
 					}
 					const report = await cleanupFullyAppliedSet(
@@ -791,33 +803,6 @@ function recordKey(record: ActionRecord): string {
 function bareId(key: string): string {
 	const sep = key.indexOf("::");
 	return sep === -1 ? key : key.slice(sep + 2);
-}
-
-/**
- * ADR-018 §4's "literal 100% success": every action of the set is applied —
- * either already `applied: true` from an earlier run, or graduated in this
- * one (applied / skipped-already). A failed, skipped-dependency or
- * skipped-cancelled action never graduates, so it blocks cleanup.
- */
-function isFullyApplied(
-	set: { actions: readonly Action[] },
-	completedThisRun: readonly string[] | undefined,
-): boolean {
-	const completed = new Set(completedThisRun ?? []);
-	return set.actions.every((a) => a.applied === true || completed.has(a.id));
-}
-
-function findDependencyFailure(
-	record: ActionRecord,
-	depMap: ReadonlyMap<string, ReadonlyArray<string>>,
-	unsatisfiedIds: ReadonlySet<string>,
-): string | null {
-	const dependsOnIds = depMap.get(recordKey(record));
-	if (dependsOnIds === undefined) return null;
-	for (const dependsOn of dependsOnIds) {
-		if (unsatisfiedIds.has(dependsOn)) return bareId(dependsOn);
-	}
-	return null;
 }
 
 function tallyCounts(

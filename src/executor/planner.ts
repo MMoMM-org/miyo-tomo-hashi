@@ -133,27 +133,36 @@ export async function resolveBatch(
  * - Files processed in alphabetical order by fileId.
  * - Within each file: canonical order (KIND_ORDER), then monotonic I## within each kind.
  * - Actions with applied: true are filtered out of the execution list.
+ * - Actions with dropped: true are filtered out too, in every schema_version:
+ *   the user decided never to carry them out (spec 009 F6-AC5). Their keys are
+ *   returned as `droppedKeys` so the executor can withhold their dependents;
+ *   the edges that name them stay in `dependencies`.
  * - DependencyEdge built in-set only (same fileId); cross-set NOT supported in v0.1.
  */
 export function computeRemaining(sources: readonly ResolvedSource[]): {
 	records: readonly ActionRecord[];
 	dependencies: readonly DependencyEdge[];
 	danglingIds: readonly string[];
+	droppedKeys: readonly string[];
 } {
 	const sorted = [...sources].sort((a, b) => a.fileId.localeCompare(b.fileId));
 
 	const records: ActionRecord[] = [];
 	const dependencies: DependencyEdge[] = [];
 	const danglingIds: string[] = [];
+	const droppedKeys: string[] = [];
 
 	for (const source of sorted) {
 		const fileRecords = buildFileRecords(source);
 		records.push(...fileRecords);
 		dependencies.push(...buildDependencies(source));
 		danglingIds.push(...findDanglingDependencies(source));
+		for (const action of source.instructionSet.actions) {
+			if (action.dropped === true) droppedKeys.push(`${source.fileId}::${action.id}`);
+		}
 	}
 
-	return { records, dependencies, danglingIds };
+	return { records, dependencies, danglingIds, droppedKeys };
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +171,7 @@ export function computeRemaining(sources: readonly ResolvedSource[]): {
 
 function buildFileRecords(source: ResolvedSource): ActionRecord[] {
 	const remaining = source.instructionSet.actions.filter(
-		(a) => a.applied !== true,
+		(a) => a.applied !== true && a.dropped !== true,
 	);
 
 	const byKind = new Map<ActionKind, Action[]>();
