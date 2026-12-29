@@ -290,6 +290,12 @@ function decisionButton(
 	btn.addEventListener("click", options.onClick);
 }
 
+// Element ids are document-wide, an action id is not: two Fixer leaves can show
+// sets that both hold an `I01`, or the same set twice. Each rendered panel
+// therefore takes its own number, so `aria-labelledby` / `aria-describedby`
+// always point into the panel they are in.
+let panelSeq = 0;
+
 /**
  * The panel: what changed and where, the current text beside Tomo's proposal
  * (current first, so it is on top when the panes stack), and the decisions.
@@ -300,7 +306,7 @@ export function renderRefusalPanel(parent: HTMLElement, action: Action, ctx: Ref
 	panel.createDiv({ cls: "hashi-if-refusal-head", text: headline(action, decision) });
 
 	const block = isBlock(decision);
-	const idBase = `hashi-if-refusal-${action.id}`;
+	const idBase = `hashi-if-refusal-${++panelSeq}-${action.id}`;
 	// A Drop-only decision has read nothing: no current text, and so neither
 	// a "Current in note" pane nor a Refresh.
 	const reads = decision.kind !== "drop-only";

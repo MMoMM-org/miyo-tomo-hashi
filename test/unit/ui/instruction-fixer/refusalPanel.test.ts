@@ -428,6 +428,32 @@ describe("renderRefusalPanel", () => {
 		expect(root.querySelector(`[id="${labelId}"]`)?.textContent).toBe("Current in note");
 	});
 
+	it("gives the panels of two documents with the same action id distinct element ids", () => {
+		// Two Fixer leaves, each showing a set whose refused action is I01.
+		const blocked = { blocked: "Save your repairs first" };
+		const first = renderPanel(RELATIONSHIP, relationship, blocked).root;
+		const second = renderPanel(RELATIONSHIP, relationship, blocked).root;
+		document.body.append(first, second);
+		try {
+			const ids = Array.from(document.querySelectorAll("[id]")).map((el) => el.id);
+			// Current, proposal and hint, per panel.
+			expect(ids).toHaveLength(6);
+			expect(new Set(ids).size).toBe(6);
+
+			// Every reference resolves inside its own panel.
+			for (const root of [first, second]) {
+				const refs = Array.from(root.querySelectorAll("[aria-labelledby], [aria-describedby]")).map(
+					(el) => el.getAttribute("aria-labelledby") ?? el.getAttribute("aria-describedby") ?? "",
+				);
+				expect(refs).toHaveLength(4);
+				for (const ref of refs) expect(root.contains(document.getElementById(ref))).toBe(true);
+			}
+		} finally {
+			first.remove();
+			second.remove();
+		}
+	});
+
 	it("shows a deletion as the source's text beside (delete this note)", () => {
 		const { root } = renderPanel(DELETION, decisionOf(DELETION, "expected_body_sha256", "inbox/Kanban.md"), {
 			reading: { status: "ready", observed: { text: "# Kanban\n\nedited by me", value: "h" }, readAt: Date.now() },
