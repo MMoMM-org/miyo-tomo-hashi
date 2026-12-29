@@ -65,6 +65,14 @@ export async function markActionApplied(
  * No-op when there are neither ids nor patches; a file with patches but no
  * newly applied ids is written.
  *
+ * Returns the ids from `actionIds` that carry `applied: true` in the file
+ * after the write, in file order: those this call flagged and those that
+ * were flagged before. An id that is dropped on disk, or that the file does
+ * not have, is left out. The caller mirrors exactly these ids into the peer
+ * .md, so the checkbox never says "applied" where the JSON says "dropped".
+ * An id that was applied already is included on purpose: its checkbox
+ * belongs ticked, and tickPeerCheckbox is a no-op where it already is.
+ *
  * [ref: spec 009 SDD/Internal API Changes; ADR-4]
  */
 export async function markActionsApplied(
@@ -72,19 +80,26 @@ export async function markActionsApplied(
 	sourcePath: string,
 	actionIds: ReadonlyArray<string>,
 	patches?: ReadonlyMap<string, Partial<Action>>,
-): Promise<void> {
+): Promise<string[]> {
 	if (actionIds.length === 0 && (patches === undefined || patches.size === 0)) {
-		return;
+		return [];
 	}
 	const ids = new Set(actionIds);
-	await vault.processJSON<InstructionSet>(sourcePath, (set) => ({
-		...set,
-		actions: set.actions.map((a) => {
+	let appliedOnDisk: string[] = [];
+	await vault.processJSON<InstructionSet>(sourcePath, (set) => {
+		// Collected per transform call, so a repeated call starts clean.
+		const flagged: string[] = [];
+		const actions = set.actions.map((a) => {
 			const patch = a.applied === true ? undefined : patches?.get(a.id);
 			const patched = patch === undefined ? a : withExpectations(a, patch);
-			return ids.has(a.id) && a.dropped !== true ? { ...patched, applied: true } : patched;
-		}),
-	}));
+			if (!ids.has(a.id) || a.dropped === true) return patched;
+			flagged.push(a.id);
+			return { ...patched, applied: true };
+		});
+		appliedOnDisk = flagged;
+		return { ...set, actions };
+	});
+	return appliedOnDisk;
 }
 
 /**

@@ -18,6 +18,7 @@ import type { Mock } from "vitest";
 
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { InstructionExecutor } from "../../../src/executor/InstructionExecutor.js";
+import { markActionDropped } from "../../../src/executor/jsonAppliedWriter.js";
 import { Store } from "../../../src/util/store.js";
 import type { Clock, RunState, ValidationOutcome } from "../../../src/executor/state.js";
 import type { Action, InstructionSet } from "../../../src/schema/types.js";
@@ -552,5 +553,49 @@ describe("executeAction — clean-up after the set is fully handled", () => {
 		expect(await h.executor.executeAction(h.json, "I01")).toEqual({ kind: "skipped-already" });
 
 		for (const p of [h.json, h.md, h.suggestions]) expect(await h.vault.exists(p)).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// A drop that lands while the run works
+// ---------------------------------------------------------------------------
+
+describe("a drop that lands between the run's read and its flush", () => {
+	const PEER = [
+		"# Instructions",
+		"",
+		"### I01",
+		"- [ ] Applied",
+		"",
+		"### I02",
+		"- [ ] Applied",
+		"",
+	].join("\n");
+
+	it("the dropped action gets no applied flag and no tick; the others get both", async () => {
+		const h = await harness(
+			[move("I01", "inbox/a.md", "notes/a.md"), move("I02", "inbox/b.md", "notes/b.md")],
+			{ settings: { executionMode: "silent" } },
+		);
+		await h.vault.create("inbox/a.md", "a");
+		await h.vault.create("inbox/b.md", "b");
+		await h.vault.process(h.md, () => PEER);
+		// The run has read the set by the time its first hook runs: the drop
+		// lands after the read and before the applied flush.
+		h.hookRun.mockImplementationOnce(async () => {
+			await markActionDropped(h.vault, h.json, "I01");
+			return { kind: "ok" };
+		});
+
+		await h.executor.execute({ kind: "single-file", sourcePath: h.json });
+
+		expect(await h.vault.exists("notes/a.md")).toBe(true); // the run did carry I01 out
+		const dropped = await h.action("I01");
+		expect(dropped?.dropped).toBe(true);
+		expect(dropped?.applied).toBeUndefined();
+		expect((await h.action("I02"))?.applied).toBe(true);
+		expect(await h.vault.read(h.md)).toBe(
+			PEER.replace("### I02\n- [ ] Applied", "### I02\n- [x] Applied"),
+		);
 	});
 });

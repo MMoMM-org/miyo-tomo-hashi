@@ -698,14 +698,17 @@ export class InstructionExecutor {
 			// throws, peer ticks for that file are skipped (the throw
 			// propagates to the catch below); peer .md being slightly stale
 			// is recoverable, peer .md being ahead of truth is not.
+			// For the same reason only the ids the writer reports as applied
+			// on disk are ticked: an action the user dropped while the run
+			// was working gets no flag (spec 009), so it gets no tick either.
 			//
 			// The ledger's replaced expectations go into the same write
 			// (spec 009 ADR-4), also for a set that completed nothing.
 			const patchesByFile = ledger.patchesByFile();
 			for (const fileId of new Set([...completedByFile.keys(), ...patchesByFile.keys()])) {
 				const ids = completedByFile.get(fileId) ?? [];
-				await markActionsApplied(vault, fileId, ids, patchesByFile.get(fileId));
-				for (const id of ids) {
+				const appliedOnDisk = await markActionsApplied(vault, fileId, ids, patchesByFile.get(fileId));
+				for (const id of appliedOnDisk) {
 					await tickPeerCheckbox(vault, fileId, id);
 				}
 			}

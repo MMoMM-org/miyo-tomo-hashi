@@ -766,6 +766,81 @@ describe("markActionsApplied — a dropped action is never applied (spec 009)", 
 	});
 });
 
+describe("markActionsApplied — returns the ids that are applied on disk (spec 009)", () => {
+	it("returns the newly flagged ids in file order", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeMoveNote("I01"), makeMoveNote("I02"), makeMoveNote("I03")]),
+		);
+
+		expect(await markActionsApplied(vault, V5_PATH, ["I03", "I01"])).toEqual(["I01", "I03"]);
+	});
+
+	it("leaves out an id that is dropped on disk", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([
+				makeRelationship("I01", "up:: [[Old]]", { dropped: true }),
+				makeRelationship("I02", "up:: [[Other]]"),
+			]),
+		);
+
+		expect(await markActionsApplied(vault, V5_PATH, ["I01", "I02"])).toEqual(["I02"]);
+	});
+
+	it("returns an empty list when the only id is dropped on disk", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]", { dropped: true })]),
+		);
+
+		expect(await markActionsApplied(vault, V5_PATH, ["I01"])).toEqual([]);
+	});
+
+	it("returns an empty list for a patches-only call, though the file is written", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]")]),
+		);
+
+		const flagged = await markActionsApplied(
+			vault,
+			V5_PATH,
+			[],
+			new Map([["I01", { expected_line: "up:: [[Seen]]" }]]),
+		);
+
+		expect(flagged).toEqual([]);
+		expect(relationshipIn(await readSet(vault, V5_PATH), "I01").expected_line).toBe("up:: [[Seen]]");
+	});
+
+	it("returns an empty list for the no-op call", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(vault, V5_PATH, makeInstructionSet([makeMoveNote("I01")]));
+
+		expect(await markActionsApplied(vault, V5_PATH, [], new Map())).toEqual([]);
+	});
+
+	it("includes an id that was applied on disk already, and leaves out an unknown one", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeMoveNote("I01", true), makeMoveNote("I02")]),
+		);
+
+		expect(await markActionsApplied(vault, V5_PATH, ["I01", "I02", "I99"])).toEqual(["I01", "I02"]);
+	});
+});
+
 describe("markActionDropped (spec 009)", () => {
 	it("sets dropped: true and keeps the JSON otherwise byte-stable", async () => {
 		const vault = new FakeVaultFS();
