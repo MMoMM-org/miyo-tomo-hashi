@@ -18,43 +18,9 @@ import type {
 	CreateMocAction,
 	LinkToMocAction,
 } from "../schema/types.js";
-import type { ActionRecord, ResolvedSource } from "./state.js";
+import { compareId, KIND_ORDER } from "../schema/kindOrder.js";
+import type { ActionOutcome, ActionRecord, ResolvedSource } from "./state.js";
 import type { VaultFS } from "../vault/VaultFS.js";
-
-// ---------------------------------------------------------------------------
-// Canonical order — PRD F4
-// ---------------------------------------------------------------------------
-
-// Canonical action order. add_relationship runs after link_to_moc since both
-// modify the same MOC and relationships are typically navigation links on the
-// just-linked MOC. insert_under_marker sits beside link_to_moc as the second
-// insert primitive (arbitrary-note inserts; no dependency on create_moc).
-// replace_section follows insert_under_marker as the section-overwrite sibling.
-// Garden-audit link-edit actions (edit_note_text, remove_up_link,
-// resolve_dead_link) run before add_relationship, allowing structured link
-// updates before navigation.
-// move_asset sits beside move_note: both are pure relocations with no
-// dependents, and grouping them keeps the run log readable.
-// Update kinds and source cleanup follow.
-const KIND_ORDER: readonly ActionKind[] = [
-	"create_moc",
-	"move_note",
-	"move_asset",
-	"link_to_moc",
-	"insert_under_marker",
-	"replace_section",
-	"replace_between_markers",
-	"edit_note_text",
-	"edit_frontmatter",
-	"remove_up_link",
-	"resolve_dead_link",
-	"add_relationship",
-	"update_tracker",
-	"update_log_entry",
-	"update_log_link",
-	"delete_source",
-	"skip",
-];
 
 // ---------------------------------------------------------------------------
 // InboxNotFoundError
@@ -90,6 +56,22 @@ export class InboxNotFoundError extends Error {
 export interface DependencyEdge {
 	readonly dependent: string; // `fileId::id` of the action that waits
 	readonly dependsOn: string; // `fileId::id` of the action it waits for
+}
+
+// ---------------------------------------------------------------------------
+// RemainingPlan
+// ---------------------------------------------------------------------------
+
+export interface RemainingPlan {
+	/** The actions to run, in execution order. */
+	readonly records: readonly ActionRecord[];
+	readonly dependencies: readonly DependencyEdge[];
+	/** `fileId::id` of every `depends_on` entry naming an action absent from its set. */
+	readonly danglingIds: readonly string[];
+	/** `fileId::id` of the dropped actions. */
+	readonly droppedKeys: readonly string[];
+	/** `fileId::id` of the pending actions a single-action plan holds back; empty otherwise. */
+	readonly deferredKeys: readonly string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -167,37 +149,95 @@ export async function resolveBatch(
  * - Files processed in alphabetical order by fileId.
  * - Within each file: canonical order (KIND_ORDER), then monotonic I## within each kind.
  * - Actions with applied: true are filtered out of the execution list.
+ * - Actions with dropped: true are filtered out too, in every schema_version:
+ *   the user decided never to carry them out (spec 009 F6-AC5). Their keys are
+ *   returned as `droppedKeys` so the executor can withhold their dependents;
+ *   the edges that name them stay in `dependencies`.
  * - DependencyEdge built in-set only (same fileId); cross-set NOT supported in v0.1.
+ * - `options.only` (a `fileId::id` key) restricts the plan to that one action
+ *   (spec 009 ADR-6, "Apply anyway"). Every other pending record is returned
+ *   as `deferredKeys` instead of being planned; the executor seeds them as
+ *   unsatisfied, so no dependent runs and the action's own pending dependency
+ *   withholds it. The graph, dangling ids and dropped keys stay those of the
+ *   whole set. A key that names no pending action plans nothing.
  */
-export function computeRemaining(sources: readonly ResolvedSource[]): {
-	records: readonly ActionRecord[];
-	dependencies: readonly DependencyEdge[];
-	danglingIds: readonly string[];
-} {
+export function computeRemaining(
+	sources: readonly ResolvedSource[],
+	options: { readonly only?: string } = {},
+): RemainingPlan {
 	const sorted = [...sources].sort((a, b) => a.fileId.localeCompare(b.fileId));
 
-	const records: ActionRecord[] = [];
+	const pending: ActionRecord[] = [];
 	const dependencies: DependencyEdge[] = [];
 	const danglingIds: string[] = [];
+	const droppedKeys: string[] = [];
 
 	for (const source of sorted) {
-		const fileRecords = buildFileRecords(source);
-		records.push(...fileRecords);
+		pending.push(...buildFileRecords(source));
 		dependencies.push(...buildDependencies(source));
 		danglingIds.push(...findDanglingDependencies(source));
+		for (const action of source.instructionSet.actions) {
+			if (action.dropped === true) droppedKeys.push(actionKey(source.fileId, action.id));
+		}
 	}
 
-	return { records, dependencies, danglingIds };
+	const { only } = options;
+	if (only === undefined) {
+		return { records: pending, dependencies, danglingIds, droppedKeys, deferredKeys: [] };
+	}
+	const isTarget = (record: ActionRecord): boolean => actionKey(record.fileId, record.id) === only;
+	return {
+		records: pending.filter(isTarget),
+		dependencies,
+		danglingIds,
+		droppedKeys,
+		deferredKeys: pending.filter((r) => !isTarget(r)).map((r) => actionKey(r.fileId, r.id)),
+	};
+}
+
+/**
+ * The dropped actions of `sources` as records, in the order of the plan. They
+ * are never run; the preview shows them so the user sees what a set leaves
+ * out (spec 009 F6-AC5).
+ */
+export function droppedRecords(sources: readonly ResolvedSource[]): ActionRecord[] {
+	return [...sources]
+		.sort((a, b) => a.fileId.localeCompare(b.fileId))
+		.flatMap((source) => buildFileRecords(source, (action) => action.dropped === true));
+}
+
+/** `fileId::id` — the key of one action across the sets of a run. */
+export function actionKey(fileId: string, id: string): string {
+	return `${fileId}::${id}`;
+}
+
+/** The inverse of `actionKey`. An id holds no `::`; a path may. */
+export function refOfKey(key: string): { fileId: string; id: string } {
+	const sep = key.lastIndexOf("::");
+	return { fileId: key.slice(0, sep), id: key.slice(sep + 2) };
+}
+
+/**
+ * The answer for a single action that the plan does not hold, so that it is
+ * never run: unknown in its set, applied before, or dropped by the user.
+ */
+export function outcomeWithoutRun(action: Action | undefined, id: string): ActionOutcome {
+	if (action === undefined) return { kind: "failed", reason: `Action ${id} not found in source` };
+	if (action.applied === true) return { kind: "skipped-already" };
+	if (action.dropped === true) return { kind: "failed", reason: `Action ${id} is dropped` };
+	return { kind: "failed", reason: `Action ${id} was not planned` };
 }
 
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
 
-function buildFileRecords(source: ResolvedSource): ActionRecord[] {
-	const remaining = source.instructionSet.actions.filter(
-		(a) => a.applied !== true,
-	);
+/** Pending by default: neither applied nor dropped. */
+function buildFileRecords(
+	source: ResolvedSource,
+	include: (action: Action) => boolean = (a) => a.applied !== true && a.dropped !== true,
+): ActionRecord[] {
+	const remaining = source.instructionSet.actions.filter(include);
 
 	const byKind = new Map<ActionKind, Action[]>();
 	for (const action of remaining) {
@@ -239,7 +279,7 @@ function buildDependencies(source: ResolvedSource): DependencyEdge[] {
 	);
 
 	const edges: DependencyEdge[] = [];
-	const key = (id: string): string => `${source.fileId}::${id}`;
+	const key = (id: string): string => actionKey(source.fileId, id);
 
 	for (const link of linkToMocs) {
 		const resolvedTarget = link.target_moc_path ?? link.target_moc;
@@ -310,19 +350,11 @@ function findDanglingDependencies(source: ResolvedSource): string[] {
 	for (const action of actions) {
 		for (const dependsOn of declaredDependencies(action)) {
 			if (!present.has(dependsOn)) {
-				dangling.push(`${source.fileId}::${dependsOn}`);
+				dangling.push(actionKey(source.fileId, dependsOn));
 			}
 		}
 	}
 	return dangling;
-}
-
-/** Compare two I## identifiers numerically (I01 < I02 < I10). */
-function compareId(a: string, b: string): number {
-	const numA = parseInt(a.replace(/^I/, ""), 10);
-	const numB = parseInt(b.replace(/^I/, ""), 10);
-	if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-	return a.localeCompare(b);
 }
 
 // `summary` is persisted verbatim into the run-log markdown table. Per

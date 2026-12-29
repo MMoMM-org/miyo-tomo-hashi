@@ -12,6 +12,7 @@ import type {
 	RunCounts,
 	RunState,
 } from "../../../src/executor/state";
+import { splitFailures } from "../../../src/executor/state";
 
 // ---------------------------------------------------------------------------
 // RunState — 6 variants
@@ -313,3 +314,37 @@ function makeRunCounts(): RunCounts {
 		durationMs: 0,
 	};
 }
+
+// ---------------------------------------------------------------------------
+// splitFailures — refusals apart from the other failures
+// ---------------------------------------------------------------------------
+
+describe("splitFailures", () => {
+	const refused = (id: string): ActionRecord => ({
+		...makeActionRecord(id, "update_tracker"),
+		outcome: { kind: "failed", reason: "refused", refusal: { field: "expected_value", path: "a.md" } },
+	});
+	const failed = (id: string): ActionRecord => ({
+		...makeActionRecord(id, "move_note"),
+		outcome: { kind: "failed", reason: "not found" },
+	});
+
+	it("takes the refusals out of counts.failed", () => {
+		const records = [refused("I01"), failed("I02"), refused("I03"), makeActionRecord("I04", "move_note")];
+		expect(splitFailures({ ...makeRunCounts(), failed: 3 }, records)).toEqual({ failed: 1, refused: 2 });
+	});
+
+	it("answers zero for a run without failures", () => {
+		expect(splitFailures(makeRunCounts(), [makeActionRecord("I01", "move_note")])).toEqual({
+			failed: 0,
+			refused: 0,
+		});
+	});
+
+	it("never answers a negative failure count when the records hold more refusals than counts.failed", () => {
+		expect(splitFailures({ ...makeRunCounts(), failed: 1 }, [refused("I01"), refused("I02")])).toEqual({
+			failed: 0,
+			refused: 2,
+		});
+	});
+});

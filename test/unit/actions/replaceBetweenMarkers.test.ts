@@ -9,12 +9,17 @@
  * happy path + each failure), the marker-line rules (fenced, indented, `> `,
  * trailing whitespace, CRLF), the optional scope, and the race the action was
  * specified around: markers are resolved inside `vault.process` on the CURRENT
- * content, never on an earlier read.
+ * content, never on an earlier read. From wire version 5 the action carries
+ * `expected_block_sha256`: an edited block is refused, an unchanged one is
+ * still replaced (spec 009 F3).
  */
 
 import { describe, expect, it, vi } from "vitest";
 
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
+import vectors from "../../fixtures/052-guard-vectors/texts.json";
+import { sha256Hex } from "../../../src/actions/guards/canonical.js";
+import { refusalReason } from "../../../src/actions/guards/refusal.js";
 import { replaceBetweenMarkers } from "../../../src/actions/replaceBetweenMarkers.js";
 import type { ReplaceBetweenMarkersAction } from "../../../src/schema/types.js";
 
@@ -286,5 +291,151 @@ describe("replaceBetweenMarkers — resolves on the content process() hands over
 
 		expect(outcome).toEqual({ kind: "failed", reason: "start marker not found" });
 		expect(await vault.read(PATH)).toBe(WEEK);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// v5 block guard (spec 009 F3, Tomo spec 052): locate, already done, compare,
+// write. The CRLF hash is Tomo's vector, so both sides hash the same bytes.
+// ---------------------------------------------------------------------------
+
+describe("replaceBetweenMarkers — expected_block_sha256", () => {
+	const OLD_SHA = sha256Hex("- old 1\n- old 2");
+	const guarded = (overrides?: Partial<ReplaceBetweenMarkersAction>) =>
+		makeAction({ expected_block_sha256: OLD_SHA, ...overrides });
+	const refused = {
+		kind: "failed",
+		reason: refusalReason("replace_between_markers", "expected_block_sha256", PATH),
+		refusal: { field: "expected_block_sha256", path: PATH },
+	};
+
+	it("replaces a block nobody edited and keeps the rest of the note byte for byte", async () => {
+		const { outcome, after } = await run(WEEK, guarded());
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(after).toBe(WEEK.replace("- old 1\n- old 2", "- new A\n- new B"));
+	});
+
+	it("refuses an edited block and writes nothing", async () => {
+		const edited = WEEK.replace("- old 2", "- old 2, with the user's addition");
+
+		const { outcome, after } = await run(edited, guarded());
+
+		expect(outcome).toEqual(refused);
+		expect(after).toBe(edited);
+	});
+
+	it("counts trailing spaces of a block line as an edit", async () => {
+		const edited = WEEK.replace("- old 1\n", "- old 1  \n");
+
+		const { outcome, after } = await run(edited, guarded());
+
+		expect(outcome).toEqual(refused);
+		expect(after).toBe(edited);
+	});
+
+	it("still replaces the other block of the note when one block is refused", async () => {
+		const START_2 = "%% tomo:s2 2026-W13 %%";
+		const END_2 = "%% /tomo:s2 2026-W13 %%";
+		const twoBlocks = `${WEEK}${START_2}\n- hard 1\n${END_2}\n`;
+		const edited = twoBlocks.replace("- old 1", "- old 1, edited");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, edited);
+
+		const first = await replaceBetweenMarkers(guarded(), makeCtx(vault));
+		const second = await replaceBetweenMarkers(
+			guarded({
+				id: "I02",
+				start_marker: START_2,
+				end_marker: END_2,
+				content: "- hard new",
+				expected_block_sha256: sha256Hex("- hard 1"),
+			}),
+			makeCtx(vault),
+		);
+
+		expect(first).toEqual(refused);
+		expect(second).toEqual({ kind: "applied" });
+		expect(await vault.read(PATH)).toBe(edited.replace("- hard 1", "- hard new"));
+	});
+
+	it("replaces the block of a CRLF note that Tomo hashed on LF lines (shared vector)", async () => {
+		const vector = vectors.blocks.find((block) => block.name === "CRLF lines hash like section A");
+		if (vector === undefined) throw new Error("vector missing from texts.json");
+		// The vector's lines carry their `\r`; joined with `\n` they are CRLF lines.
+		const crlf = ["intro\r", `${START}\r`, ...vector.lines, `${END}\r`, "outro\r", ""].join("\n");
+
+		const { outcome, after } = await run(crlf, guarded({ expected_block_sha256: vector.sha256 }));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(after).toBe(["intro", START, "- new A", "- new B", END, "outro", ""].join("\r\n"));
+	});
+
+	it("refuses the edited block of a CRLF note and leaves its bytes alone (shared vector)", async () => {
+		// The refusing twin of the test above: same vector, one block line edited.
+		const vector = vectors.blocks.find((block) => block.name === "CRLF lines hash like section A");
+		if (vector === undefined) throw new Error("vector missing from texts.json");
+		const [first = "", ...rest] = vector.lines;
+		const editedLines = [first.replace(/\r$/, " edited by the user\r"), ...rest];
+		const crlf = ["intro\r", `${START}\r`, ...editedLines, `${END}\r`, "outro\r", ""].join("\n");
+
+		const { outcome, after } = await run(crlf, guarded({ expected_block_sha256: vector.sha256 }));
+
+		expect(outcome).toEqual(refused);
+		expect(after).toBe(crlf);
+	});
+
+	it("is skipped-already before the hash is compared, when the block already holds the content", async () => {
+		// A second run of the same set: the block is the new text, the hash is of the old one.
+		const done = WEEK.replace("- old 1\n- old 2", "- new A\n- new B");
+
+		const { outcome, after } = await run(done, guarded());
+
+		expect(outcome).toEqual({ kind: "skipped-already" });
+		expect(after).toBe(done);
+	});
+
+	it.each([
+		["start marker not found", WEEK.replace(START, "")],
+		["end marker missing", WEEK.replace(END, "")],
+		["start marker duplicated", `${WEEK}${START}\n`],
+	])("fails with today's reason and no refusal when the block cannot be located — %s", async (reason, content) => {
+		const { outcome, after } = await run(content, guarded());
+
+		expect(outcome).toEqual({ kind: "failed", reason });
+		expect(after).toBe(content);
+	});
+
+	it("compares on the content process() hands over, not on an earlier read", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, WEEK);
+		const realProcess = vault.process.bind(vault);
+		vi.spyOn(vault, "process").mockImplementation(async (path, transform) => {
+			await realProcess(path, (current) => transform(current.replace("- old 1", "- edited meanwhile")));
+		});
+
+		const outcome = await replaceBetweenMarkers(guarded(), makeCtx(vault));
+
+		expect(outcome).toEqual(refused);
+		expect(await vault.read(PATH)).toBe(WEEK);
+	});
+
+	it("names kind, field and note in the refusal, never block text or a hash", async () => {
+		const { outcome } = await run(WEEK.replace("- old 1", "secret text"), guarded());
+
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind === "failed") {
+			expect(outcome.reason).not.toContain("secret");
+			expect(outcome.reason).not.toMatch(/[0-9a-f]{64}/);
+		}
+	});
+
+	it("without the field (v3/v4 sets) replaces an edited block as before", async () => {
+		const edited = WEEK.replace("- old 2", "- old 2, edited");
+
+		const { outcome, after } = await run(edited, makeAction());
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(after).toBe(WEEK.replace("- old 1\n- old 2", "- new A\n- new B"));
 	});
 });

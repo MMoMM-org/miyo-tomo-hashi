@@ -11,7 +11,8 @@
  *     documentation-side inconsistency, not a UI string.
  *   - Sections are derived from the Phase-2 EDIT GATE, not from a wire field:
  *     `editable` → "Needs repair", `frozen-applied` → "Applied",
- *     `read-only-no-signal` → "Not attempted". Grouping is what makes the
+ *     `read-only-no-signal` → "Not attempted", `dropped` → "Dropped".
+ *     Grouping is what makes the
  *     fail-closed state legible, and deriving it from the gate keeps exactly
  *     one definition of "can this be repaired?".
  *   - A `NO_TRUSTED_SIGNAL` resolution collapses the sections into ONE
@@ -82,6 +83,17 @@
  *    their work, and it matches PRD F7-AC1's framing ("given a SAVED edited
  *    set"). Freezing edits during the run closes the same hole from the other
  *    side: nothing can become dirty in the window the reload will overwrite.
+ * 7. The two answers to a refused action, Apply anyway and Drop (spec 009
+ *    T5.3), are carried out by `RefusalDecisions`, not here. They are refused
+ *    on the same conditions as a re-run and freeze the document the same way
+ *    (`running`), and they end in the same reload — but their awaits and the
+ *    guards around them are in `refusalDecisions.ts`, complete, and reach this
+ *    view only through the `DecisionHost` built in the constructor. That
+ *    reload KEEPS the outcomes instead of resolving them anew: nothing but
+ *    the one action changed, and where the run log of an applied single
+ *    action is not retained, a new resolution would not know of it. (After a
+ *    reopen `outcomeSource` rebuilds the same picture from the logs: the
+ *    single-action log laid over the set's last run.)
  */
 
 import { ItemView, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
@@ -99,6 +111,8 @@ import { ConfirmModal } from "../ConfirmModal.js";
 import type { FixerCardRenderer } from "./fixerContract.js";
 import { VIEW_TYPE_INSTRUCTION_FIXER } from "./index.js";
 import { NO_TRUSTED_SIGNAL, type OutcomeResolution } from "./outcomeSource.js";
+import { RefusalDecisions, type FixerDecisionDeps } from "./refusalDecisions.js";
+import { decisionBlockReason } from "./refusalPanel.js";
 import {
 	renderFixerBody,
 	renderFixerLeafHead,
@@ -106,6 +120,8 @@ import {
 	type FixerRenderContext,
 	type SaveFailure,
 } from "./renderFixerBody.js";
+
+export type { FixerDecisionDeps } from "./refusalDecisions.js";
 
 export interface InstructionFixerViewDeps {
 	/** The only wire-aware collaborator — owns all JSON/vault I/O. */
@@ -140,6 +156,12 @@ export interface InstructionFixerViewDeps {
 	 * knows which document is on screen when the button is pressed.
 	 */
 	readonly rerun?: (docPath: string) => Promise<void>;
+	/**
+	 * What "Apply anyway" and "Drop" on a refused action need (spec 009 T5.3).
+	 * Absent → a refused card renders like any other failed card, with no
+	 * panel and no decision.
+	 */
+	readonly decisions?: FixerDecisionDeps;
 }
 
 /** Narrow, defensive read of `state.docPath` — never throws on a malformed state. */
@@ -193,12 +215,61 @@ export class InstructionFixerView extends ItemView {
 	// (docs/ai/memory/decisions.md). See `loadAndRender`.
 	private loadEpoch = 0;
 
+	// Apply anyway / Drop on refused actions (Decision 7), or null when the
+	// collaborators are not wired.
+	private readonly decisions: RefusalDecisions | null;
+
 	constructor(
 		leaf: WorkspaceLeaf,
 		private readonly deps: InstructionFixerViewDeps,
 	) {
 		super(leaf);
 		this.docPath = deps.docPath ?? "";
+		this.decisions =
+			deps.decisions === undefined
+				? null
+				: new RefusalDecisions(deps.decisions, {
+						snapshot: () =>
+							this.store === null
+								? null
+								: {
+										session: this.store,
+										docPath: this.docPath,
+										model: this.store.get(),
+										outcomes: this.outcomes,
+									},
+						blocked: () => this.decisionBlock(),
+						freeze: () => {
+							if (this.saving || this.running) return false;
+							this.running = true;
+							this.rerunError = null;
+							this.render();
+							return true;
+						},
+						unfreeze: () => {
+							this.running = false;
+							this.render();
+						},
+						render: () => {
+							this.render();
+						},
+						confirm: (title, message, onConfirm) => {
+							new ConfirmModal(this.app, title, message, onConfirm).open();
+						},
+						reload: (outcomes) => this.loadAndRender(null, outcomes),
+						showEndState: (message) => {
+							this.showEndState(message);
+						},
+					});
+	}
+
+	/** Why Apply anyway / Drop cannot start now, or null. Null store → not blocked, nothing to decide. */
+	private decisionBlock(): string | null {
+		return decisionBlockReason({
+			running: this.running,
+			saving: this.saving,
+			dirty: this.store?.get().dirty ?? false,
+		});
 	}
 
 	override getViewType(): string {
@@ -279,7 +350,10 @@ export class InstructionFixerView extends ItemView {
 	 * `saveError`/`rerunError` synchronously) — this is about DOM and
 	 * subscription integrity.
 	 */
-	private async loadAndRender(rerunError: string | null = null): Promise<void> {
+	private async loadAndRender(
+		rerunError: string | null = null,
+		keptOutcomes?: OutcomeResolution,
+	): Promise<Store<InstructionFixerModel> | null> {
 		const epoch = ++this.loadEpoch;
 
 		// Tear down any previously-loaded doc's subscription first — setState can
@@ -306,7 +380,7 @@ export class InstructionFixerView extends ItemView {
 		const docPath = this.docPath;
 		if (docPath === "") {
 			this.renderNoDocument(root);
-			return;
+			return null;
 		}
 
 		let model: { doc: InstructionSet; dirty: false };
@@ -315,28 +389,62 @@ export class InstructionFixerView extends ItemView {
 		} catch (err) {
 			// A superseded load's failure belongs to a document that is no longer
 			// on screen — the load that replaced it owns the root now.
-			if (this.loadEpoch !== epoch) return;
+			if (this.loadEpoch !== epoch) return null;
 			// Schema reject / bad JSON — never crash the view, and never enter an
 			// editable state over bad data (SDD Error Handling).
 			this.renderError(root, err);
-			return;
+			return null;
 		}
-		if (this.loadEpoch !== epoch) return;
+		if (this.loadEpoch !== epoch) return null;
 
-		const outcomes = await this.resolveOutcomesFailClosed(model.doc, docPath);
-		if (this.loadEpoch !== epoch) return;
+		// A reload after Apply anyway / Drop keeps the outcomes it had
+		// (Decision 7); every other load resolves them.
+		const outcomes =
+			keptOutcomes ?? (await this.resolveOutcomesFailClosed(model.doc, docPath));
+		if (this.loadEpoch !== epoch) return null;
 
 		this.outcomes = outcomes;
-		this.store = new Store<InstructionFixerModel>(model);
+		const store = new Store<InstructionFixerModel>(model);
+		this.store = store;
 
 		this.leafHeadEl = root.createDiv({ cls: "hashi-se-leaf-head" });
 		this.bodyEl = root.createDiv({ cls: "hashi-se-body" });
 
 		// Subscribe AFTER the skeleton is built — the store fires the listener
 		// immediately with the current model, and render() needs the refs.
-		this.unsubscribe = this.store.subscribe(() => {
+		this.unsubscribe = store.subscribe(() => {
 			this.render();
 		});
+
+		// The refused cards rendered "reading"; now read their notes.
+		this.decisions?.readAll();
+		return store;
+	}
+
+	/**
+	 * Replaces the document with a closing message: the set this leaf showed is
+	 * gone (the clean-up trashed it after its last open action was applied).
+	 * The path is forgotten too, so the leaf does not come back from a saved
+	 * workspace pointing at a file that no longer exists. Bumping `loadEpoch`
+	 * retires any load still in flight for that path.
+	 */
+	private showEndState(message: string): void {
+		this.loadEpoch += 1;
+		if (this.unsubscribe !== null) {
+			this.unsubscribe();
+			this.unsubscribe = null;
+		}
+		this.store = null;
+		this.leafHeadEl = null;
+		this.bodyEl = null;
+		this.saveError = null;
+		this.rerunError = null;
+		this.outcomes = NO_TRUSTED_SIGNAL;
+		this.docPath = "";
+
+		const root = this.contentEl;
+		root.empty();
+		root.createDiv({ cls: "hashi-se-nodoc", text: message });
 	}
 
 	/**
@@ -395,6 +503,7 @@ export class InstructionFixerView extends ItemView {
 			running: this.running,
 			canRerun: this.deps.rerun !== undefined,
 			card: this.deps.card,
+			decisions: this.decisions ?? undefined,
 			onSave: () => {
 				void this.handleSave();
 			},

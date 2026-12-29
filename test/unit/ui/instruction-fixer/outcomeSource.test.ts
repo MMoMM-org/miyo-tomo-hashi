@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { refusalReason } from "../../../../src/actions/guards/refusal.js";
 import { RunLogWriter } from "../../../../src/executor/runLog.js";
 import type {
 	ActionOutcome,
@@ -936,5 +937,371 @@ describe("editGate — per-action editability (T2.2)", () => {
 
 		expect(editGate(ACTION, map, false)).toBe("frozen-applied");
 		expect(editGate(ACTION, map, undefined)).toBe("frozen-applied");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Spec 009 T5.2 — a refusal keeps its marker through both trusted sources
+// ---------------------------------------------------------------------------
+
+describe("resolveOutcomes — guard refusals (spec 009, F6-AC8)", () => {
+	const NOTE = "Atlas/202 Notes/Kanban.md";
+
+	/** Every guarded kind with each field it can be refused on. */
+	const REFUSALS = [
+		{ kind: "add_relationship", reason: refusalReason("add_relationship", "expected_line", NOTE), field: "expected_line" },
+		{ kind: "update_tracker", reason: refusalReason("update_tracker", "expected_value", NOTE), field: "expected_value" },
+		{
+			kind: "replace_between_markers",
+			reason: refusalReason("replace_between_markers", "expected_block_sha256", NOTE),
+			field: "expected_block_sha256",
+		},
+		{
+			kind: "replace_section",
+			reason: refusalReason("replace_section", "expected_section_sha256", NOTE),
+			field: "expected_section_sha256",
+		},
+		{
+			kind: "delete_source",
+			reason: refusalReason("delete_source", "expected_body_sha256", NOTE),
+			field: "expected_body_sha256",
+		},
+		{
+			kind: "insert_under_marker",
+			reason: refusalReason("insert_under_marker", "expected_absent_marker", NOTE),
+			field: "expected_absent_marker",
+		},
+		{ kind: "edit_frontmatter", reason: refusalReason("edit_frontmatter", "expected", NOTE), field: "expected" },
+		{
+			kind: "edit_frontmatter",
+			reason: refusalReason("edit_frontmatter", "expected_absent", NOTE),
+			field: "expected_absent",
+		},
+	] as const;
+
+	async function fromLog(
+		reason: string,
+		opts?: { afterHookFailure?: { reason: string }; hookNote?: string },
+	): Promise<ActionOutcome | undefined> {
+		const vault = new FakeVaultFS();
+		const writer = new RunLogWriter(vault);
+		const startedAt = new Date(2026, 6, 20, 10, 30);
+		await writer.start({ inboxFolder: INBOX, startedAt, mode: "confirm", sources: [SET_PATH] });
+		writer.appendRecord(record("I01", { kind: "failed", reason }), opts);
+		await writer.finalize(new Date(startedAt.getTime() + 1000), "always");
+		const map = asMap(await resolveOutcomes(setWithIds("I01"), SET_PATH, deps(vault)));
+		return map.get("I01");
+	}
+
+	it.each(REFUSALS)(
+		"run log round trip: $kind refused on $field parses back to a refusal",
+		async ({ reason, field }) => {
+			expect(await fromLog(reason)).toEqual({
+				kind: "failed",
+				reason,
+				refusal: { field, path: NOTE },
+			});
+		},
+	);
+
+	it("run log round trip survives a pipe in the note path (the row escapes it)", async () => {
+		const path = "Atlas/A | B.md";
+		const reason = refusalReason("update_tracker", "expected_value", path);
+
+		expect(await fromLog(reason)).toEqual({
+			kind: "failed",
+			reason,
+			refusal: { field: "expected_value", path },
+		});
+	});
+
+	it.each([
+		["after-hook failure", { afterHookFailure: { reason: "hook threw" } }, "; after-hook failed: hook threw"],
+		["hook note", { hookNote: "careful" }, "; hook note: careful"],
+		[
+			"after-hook failure and hook note",
+			{ afterHookFailure: { reason: "hook threw" }, hookNote: "careful" },
+			"; after-hook failed: hook threw; hook note: careful",
+		],
+	] as const)("still recognises a refusal whose row also carries a %s", async (_label, opts, appended) => {
+		const reason = refusalReason("add_relationship", "expected_line", NOTE);
+
+		expect(await fromLog(reason, opts)).toEqual({
+			kind: "failed",
+			reason: reason + appended,
+			refusal: { field: "expected_line", path: NOTE },
+		});
+	});
+
+	it.each([
+		["a locate failure", "Marker not found: up::"],
+		["a heading not found", "anchor not found: ## Tools"],
+		["an empty reason", ""],
+		["a refusal for a kind that has no guard", `move_note refused: expected_line in ${NOTE} changed since Tomo read it — decide in the Instruction Fixer`],
+		["a refusal on a field the kind does not guard", `update_tracker refused: expected_line in ${NOTE} changed since Tomo read it — decide in the Instruction Fixer`],
+		["refusal words inside another failure", `write failed: ${refusalReason("update_tracker", "expected_value", NOTE)} (retry)`],
+		["a hook note that only quotes a refusal", `Marker not found: up::; hook note: ${refusalReason("update_tracker", "expected_value", NOTE)}`],
+	])("run log: %s is a plain failure, not a refusal", async (_label, reason) => {
+		const outcome = await fromLog(reason);
+
+		expect(outcome).toEqual({ kind: "failed", reason });
+		expect(outcome).not.toHaveProperty("refusal");
+	});
+
+	it("only a failed row can be a refusal — an applied row with refusal text in its error column stays applied", async () => {
+		const vault = new FakeVaultFS();
+		const reason = refusalReason("update_tracker", "expected_value", NOTE);
+		await vault.create(
+			`${INBOX}/tomo-hashi-run-log_2026-07-20T1030.md`,
+			handWrittenLog([`| I01 | update_tracker | s | applied | ${reason} |`]),
+		);
+
+		const map = asMap(await resolveOutcomes(setWithIds("I01"), SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual({ kind: "applied" });
+	});
+
+	it("in-session summary: the refusal marker is passed through untouched", async () => {
+		const reason = refusalReason("update_tracker", "expected_value", NOTE);
+		const refused: ActionOutcome = {
+			kind: "failed",
+			reason,
+			refusal: { field: "expected_value", path: NOTE },
+		};
+		const state = summaryState([
+			record("I01", refused),
+			record("I02", { kind: "failed", reason: "Marker not found: up::" }),
+		]);
+
+		const map = asMap(
+			await resolveOutcomes(setWithIds("I01", "I02"), SET_PATH, deps(new FakeVaultFS(), state)),
+		);
+
+		expect(map.get("I01")).toEqual(refused);
+		expect(map.get("I02")).toEqual({ kind: "failed", reason: "Marker not found: up::" });
+	});
+
+	it("in-session summary and run log agree on the same refusal", async () => {
+		const reason = refusalReason("delete_source", "expected_body_sha256", NOTE);
+		const refused: ActionOutcome = {
+			kind: "failed",
+			reason,
+			refusal: { field: "expected_body_sha256", path: NOTE },
+		};
+		const fromSummary = asMap(
+			await resolveOutcomes(
+				setWithIds("I01"),
+				SET_PATH,
+				deps(new FakeVaultFS(), summaryState([record("I01", refused)])),
+			),
+		).get("I01");
+
+		expect(await fromLog(reason)).toEqual(fromSummary);
+	});
+});
+
+describe("resolveOutcomes — single-action run logs overlay the last run of the set (spec 009 T5.3)", () => {
+	const NOTE = "Atlas/202 Notes/Kanban.md";
+	const REFUSED: ActionOutcome = {
+		kind: "failed",
+		reason: refusalReason("update_tracker", "expected_value", NOTE),
+		refusal: { field: "expected_value", path: NOTE },
+	};
+
+	/** The run of the whole set: I01 and I02 refused, I03 withheld by I01. */
+	async function fullRun(vault: VaultFS, minute = 0): Promise<string> {
+		return writeRunLog(vault, {
+			startedAt: new Date(2026, 6, 20, 10, minute),
+			sources: [SET_PATH],
+			records: [
+				record("I01", REFUSED),
+				record("I02", REFUSED),
+				record("I03", { kind: "skipped-dependency", dependsOn: "I01" }),
+			],
+		});
+	}
+
+	/** The log of an "Apply anyway" on `id`: one row, marked with the action. */
+	async function singleActionRun(
+		vault: VaultFS,
+		id: string,
+		outcome: ActionOutcome,
+		minute: number,
+		sources: readonly string[] = [SET_PATH],
+	): Promise<string> {
+		const writer = new RunLogWriter(vault);
+		const startedAt = new Date(2026, 6, 20, 11, minute);
+		const path = await writer.start({
+			inboxFolder: INBOX,
+			startedAt,
+			mode: "silent",
+			sources,
+			singleAction: id,
+		});
+		writer.appendRecord(record(id, outcome, sources[0]));
+		await writer.finalize(new Date(startedAt.getTime() + 1000), "always");
+		return path;
+	}
+
+	const SET = setWithIds("I01", "I02", "I03");
+
+	it("keeps the other actions' refusals and takes the one action from its own log", async () => {
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual({ kind: "applied" });
+		expect(map.get("I02")).toEqual(REFUSED);
+		expect(map.get("I03")).toEqual({ kind: "skipped-dependency", dependsOn: "I01" });
+	});
+
+	it("overlays several single-action logs, the newest winning per action", async () => {
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		await singleActionRun(vault, "I01", REFUSED, 0);
+		await singleActionRun(vault, "I02", { kind: "applied" }, 1);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 2);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual({ kind: "applied" });
+		expect(map.get("I02")).toEqual({ kind: "applied" });
+		expect(map.get("I03")).toEqual({ kind: "skipped-dependency", dependsOn: "I01" });
+	});
+
+	it("takes nothing but the marked action's row from a single-action log", async () => {
+		// A hand-edited log: the marker says I01, the table also carries I02.
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		const marked = handWrittenLog([
+			"| I01 | skip | s | applied |  |",
+			"| I02 | skip | s | applied |  |",
+		]).replace("log_format_version: 1", "log_format_version: 1\nrefused: 0\nsingle_action: I01");
+		await vault.create(`${INBOX}/tomo-hashi-run-log_2026-07-20T1200.md`, marked);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual({ kind: "applied" });
+		expect(map.get("I02")).toEqual(REFUSED);
+	});
+
+	it("ignores a single-action log older than the last run of the set", async () => {
+		const vault = new FakeVaultFS();
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0); // 11:00
+		await writeRunLog(vault, {
+			startedAt: new Date(2026, 6, 20, 12, 0),
+			sources: [SET_PATH],
+			records: [record("I01", REFUSED)],
+		});
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual(REFUSED);
+	});
+
+	it("skips a single-action log of another set", async () => {
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0, [OTHER_SET_PATH]);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual(REFUSED);
+	});
+
+	it("fails closed when only single-action logs exist", async () => {
+		const vault = new FakeVaultFS();
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+		await singleActionRun(vault, "I02", REFUSED, 1);
+
+		expect(await resolveOutcomes(SET, SET_PATH, deps(vault))).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("fails closed when the underlying log of the set cannot be read", async () => {
+		const vault = new FakeVaultFS();
+		const underlying = await fullRun(vault);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+
+		const result = await resolveOutcomes(SET, SET_PATH, deps(withUnreadable(vault, underlying)));
+
+		expect(result).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("fails closed when the underlying log has no section for the set", async () => {
+		const vault = new FakeVaultFS();
+		const sectionless = handWrittenLog(["| I01 | skip | s | failed | boom |"]).replace(
+			`## ${SET_PATH}`,
+			"## some/other/heading.json",
+		);
+		await vault.create(`${INBOX}/tomo-hashi-run-log_2026-07-20T1000.md`, sectionless);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+
+		expect(await resolveOutcomes(SET, SET_PATH, deps(vault))).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("fails closed when a single-action log cannot be read", async () => {
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		const single = await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+
+		const result = await resolveOutcomes(SET, SET_PATH, deps(withUnreadable(vault, single)));
+
+		expect(result).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("fails closed when a single-action log has no section for the set or names no action", async () => {
+		const sectionless = new FakeVaultFS();
+		await fullRun(sectionless);
+		const single = await singleActionRun(sectionless, "I01", { kind: "applied" }, 0);
+		await sectionless.process(single, (raw) => raw.replace(`## ${SET_PATH}`, "## elsewhere.json"));
+		expect(await resolveOutcomes(SET, SET_PATH, deps(sectionless))).toBe(NO_TRUSTED_SIGNAL);
+
+		const nameless = new FakeVaultFS();
+		await fullRun(nameless);
+		const blank = await singleActionRun(nameless, "I01", { kind: "applied" }, 0);
+		await nameless.process(blank, (raw) => raw.replace("single_action: I01", "single_action:"));
+		expect(await resolveOutcomes(SET, SET_PATH, deps(nameless))).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("does not read a `single_action` line in the body as the marker", async () => {
+		const vault = new FakeVaultFS();
+		const full = await fullRun(vault);
+		await vault.process(full, (raw) => `${raw}\nsingle_action: I01\n`);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I02")).toEqual(REFUSED);
+	});
+});
+
+describe("editGate — refused and dropped actions (spec 009 T5.2)", () => {
+	const NOTE = "Atlas/202 Notes/Kanban.md";
+	const REFUSED: ActionOutcome = {
+		kind: "failed",
+		reason: refusalReason("update_tracker", "expected_value", NOTE),
+		refusal: { field: "expected_value", path: NOTE },
+	};
+
+	it("a refused action is gated exactly like any other failed one", () => {
+		const map = new Map<string, ActionOutcome>([["I01", REFUSED]]);
+
+		expect(editGate({ id: "I01" }, map, false)).toBe("editable");
+		expect(editGate({ id: "I01" }, map, undefined)).toBe("editable");
+		expect(editGate({ id: "I01" }, map, true)).toBe("frozen-applied");
+	});
+
+	it("a dropped action is never editable, whatever the last run said about it", () => {
+		const dropped = { id: "I01", dropped: true } as const;
+
+		expect(editGate(dropped, new Map([["I01", REFUSED]]), false)).toBe("dropped");
+		expect(editGate(dropped, new Map([["I01", { kind: "skipped-cancelled" }]]), undefined)).toBe("dropped");
+		expect(editGate(dropped, new Map(), undefined)).toBe("dropped");
+		expect(editGate(dropped, NO_TRUSTED_SIGNAL, undefined)).toBe("dropped");
+	});
+
+	it("applied wins over dropped (the schema forbids both; the change was made)", () => {
+		expect(editGate({ id: "I01", dropped: true }, NO_TRUSTED_SIGNAL, true)).toBe("frozen-applied");
 	});
 });

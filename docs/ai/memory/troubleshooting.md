@@ -135,11 +135,14 @@ packages for every other platform (~12k-line diff) and breaks `npm ci` on macOS.
 lockfile from `main` and run a plain `npm install` instead.
 
 <!-- 2026-09-03 -->
-## `edit_frontmatter` re-run reports "the note changed since the instruction set was written"
+## `edit_frontmatter` re-run is refused: "changed since Tomo read it"
 **Symptom:** an `edit_frontmatter` action that demonstrably worked — the property really was set
 or removed in the note — comes back `failed` on a later run, with
-`frontmatter 'up' in <path> is not what the instruction expected (expected list of 1, found
-absent)`. The reason string blames a concurrent edit, so it reads like Tomo emitted a stale
+`edit_frontmatter refused: expected in <path> changed since Tomo read it — decide in the
+Instruction Fixer` (spec 009; before that: `frontmatter 'up' in <path> is not what the
+instruction expected …`). The reason is a guard refusal built by `refusalReason` — kind, field
+and path, no values or shapes — and the outcome carries the refusal marker, so the Instruction
+Fixer decides. The reason string blames a concurrent edit, so it reads like Tomo emitted a stale
 `expected`, or like a user edited the note behind the run.
 **Cause:** the handler is **not idempotent across runs, by design.** `expected` names the
 *pre-apply* value, so once the action has applied, the guard sees a note that no longer matches

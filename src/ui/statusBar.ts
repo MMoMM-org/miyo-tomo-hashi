@@ -1,17 +1,20 @@
 /**
  * Status bar 橋 — color-state indicator for the instruction executor.
  *
- * Registers an `addStatusBarItem` rendering the 橋 kanji with three
- * mutually-exclusive state classes (`is-idle` / `is-running` / `is-error`)
- * driven by `executionStore`. Per ADR-6 (revised 2026-04-25) the indicator
+ * Registers an `addStatusBarItem` rendering the 橋 kanji with four
+ * mutually-exclusive state classes (`is-idle` / `is-running` / `is-error` /
+ * `is-attention`) driven by `executionStore`. Per ADR-6 (revised 2026-04-25) the indicator
  * uses color states only — no animation, no `prefers-reduced-motion`
  * branch.
  *
  * State derivation:
  *   - `idle` / `preparing` / `previewing`               → `is-idle`
  *   - `running`                                         → `is-running`
- *   - `summary` with ≥ 1 failure                        → `is-error` for
+ *   - `summary` with ≥ 1 failure that is no refusal     → `is-error` for
  *     ~10 seconds, then auto-returns to `is-idle`
+ *   - `summary` whose only failures are refusals        → `is-attention`
+ *     for the same window: changes wait for a decision in the Instruction
+ *     Fixer, nothing went wrong (spec 009 ADR-2)
  *   - `summary` with 0 failures                         → `is-idle`
  *   - `validation-failed` with ≥ 1 per-file failure     → `is-error` (same
  *     auto-return window)
@@ -19,11 +22,11 @@
  * Click semantics:
  *   - while `is-running` → invoke `onActiveModalFocus` callback (one-click
  *     "where's my modal" shortcut, per PRD F10).
- *   - while `is-idle` or `is-error` → no-op.
+ *   - while `is-idle`, `is-error` or `is-attention` → no-op.
  *
  * ARIA: root carries `role="status"` + `aria-live="polite"`; on every
  * state change a brief text node ("Hashi running" / "Hashi error" /
- * "Hashi idle") is appended inside a sibling span so screen readers
+ * "Hashi needs a decision" / "Hashi idle") is appended inside a sibling span so screen readers
  * announce the transition.
  *
  * Lifecycle: `mountStatusBar(plugin, callbacks)` returns a teardown
@@ -37,6 +40,7 @@
 import type { Plugin } from "obsidian";
 
 import { executionStore, selectProgress } from "../executor/executionStore";
+import { splitFailures } from "../executor/state";
 import type { RunState } from "../executor/state";
 
 export interface StatusBarCallbacks {
@@ -47,9 +51,16 @@ export interface StatusBarCallbacks {
 type VisualState =
 	| { readonly kind: "idle" }
 	| { readonly kind: "running"; readonly current: number; readonly total: number }
-	| { readonly kind: "error"; readonly failures: number; readonly logFileName: string | null };
+	| {
+			readonly kind: "error";
+			/** Failures that are not refusals. */
+			readonly failures: number;
+			readonly refusals: number;
+			readonly logFileName: string | null;
+	  }
+	| { readonly kind: "attention"; readonly refusals: number };
 
-type StateClass = "is-idle" | "is-running" | "is-error";
+type StateClass = "is-idle" | "is-running" | "is-error" | "is-attention";
 
 const ERROR_WINDOW_MS = 10_000;
 
@@ -60,22 +71,24 @@ function deriveVisual(state: RunState): VisualState {
 		return { kind: "running", current: progress.current, total: progress.total };
 	}
 	if (state.kind === "summary") {
-		const failures = state.counts.failed;
+		const { failed: failures, refused: refusals } = splitFailures(state.counts, state.records);
 		if (failures > 0) {
 			return {
 				kind: "error",
 				failures,
+				refusals,
 				logFileName: state.logFilePath !== null
 					? basename(state.logFilePath)
 					: null,
 			};
 		}
+		if (refusals > 0) return { kind: "attention", refusals };
 		return { kind: "idle" };
 	}
 	if (state.kind === "validation-failed") {
 		const failures = state.perFileFailures.size;
 		if (failures > 0) {
-			return { kind: "error", failures, logFileName: null };
+			return { kind: "error", failures, refusals: 0, logFileName: null };
 		}
 		return { kind: "idle" };
 	}
@@ -97,20 +110,31 @@ function tooltipFor(visual: VisualState): string {
 			? ` — see ${visual.logFileName}`
 			: "";
 		const noun = visual.failures === 1 ? "failure" : "failures";
-		return `Hashi: last run had ${visual.failures} ${noun}${suffix}`;
+		const decisions = visual.refusals > 0 ? ` · ${decisionsText(visual.refusals)}` : "";
+		return `Hashi: last run had ${visual.failures} ${noun}${suffix}${decisions}`;
+	}
+	if (visual.kind === "attention") {
+		return `Hashi: ${decisionsText(visual.refusals)}`;
 	}
 	return "Hashi: idle";
+}
+
+/** A count only: which notes and fields is for the summary and the Fixer. */
+function decisionsText(refusals: number): string {
+	return refusals === 1 ? "1 change needs a decision" : `${refusals} changes need a decision`;
 }
 
 function classFor(visual: VisualState): StateClass {
 	if (visual.kind === "running") return "is-running";
 	if (visual.kind === "error") return "is-error";
+	if (visual.kind === "attention") return "is-attention";
 	return "is-idle";
 }
 
 function announcementFor(visual: VisualState): string {
 	if (visual.kind === "running") return "Hashi running";
 	if (visual.kind === "error") return "Hashi error";
+	if (visual.kind === "attention") return "Hashi needs a decision";
 	return "Hashi idle";
 }
 
@@ -188,7 +212,7 @@ export function mountStatusBar(
 		if (visual.kind === "running") {
 			callbacks.onActiveModalFocus();
 		}
-		// idle / error — deliberate no-op (PRD F10).
+		// idle / error / attention — deliberate no-op (PRD F10).
 	});
 
 	// H9: Enter/Space mirrors click for keyboard activation. Only the two
@@ -203,12 +227,14 @@ export function mountStatusBar(
 
 	const unsubscribe = executionStore.subscribe((state) => {
 		const next = deriveVisual(state);
-		// Any non-error transition cancels a pending error-window timer.
-		if (next.kind !== "error") clearErrorTimer();
+		// Error and attention share one window, then the indicator is idle again.
+		const timed = next.kind === "error" || next.kind === "attention";
+		// Any other transition cancels a pending error-window timer.
+		if (!timed) clearErrorTimer();
 
 		applyVisual(next);
 
-		if (next.kind === "error") {
+		if (timed) {
 			clearErrorTimer();
 			errorTimer = window.setTimeout(() => {
 				errorTimer = null;

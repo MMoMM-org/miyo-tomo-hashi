@@ -158,6 +158,7 @@ const FIXER_POINTER = "Errors can be viewed and repaired in the Instruction Fixe
 const RUN_LOG = [
 	"---",
 	"log_format_version: 1",
+	"refused: 0",
 	"tomo_skip_inbox_analysis: true",
 	"started: 2026-03-14T09:31:05",
 	"ended:   2026-03-14T09:31:07",

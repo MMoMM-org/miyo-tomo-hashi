@@ -28,7 +28,38 @@ export type ActionOutcome =
 	| { readonly kind: "skipped-already" }
 	| { readonly kind: "skipped-dependency"; readonly dependsOn: string }
 	| { readonly kind: "skipped-cancelled" }
-	| { readonly kind: "failed"; readonly reason: string };
+	| { readonly kind: "failed"; readonly reason: string; readonly refusal?: Refusal };
+
+/**
+ * Marks a `failed` outcome as a guard refusal: the guarded field that no
+ * longer matches and the note it was checked in. Never carries a value. The
+ * run log keeps only the reason; `parseRefusalReason` rebuilds the marker.
+ */
+export interface Refusal {
+	readonly field: string;
+	readonly path: string;
+}
+
+/** A `failed` outcome that is a guard refusal. */
+export type RefusedOutcome = Extract<ActionOutcome, { kind: "failed" }> & { readonly refusal: Refusal };
+
+/**
+ * True for a guard refusal: `failed` with the `refusal` marker (spec 009
+ * ADR-2). The marker decides, never the reason text. Lives beside the outcome
+ * type so the executor and the UI ask the same question.
+ */
+export function isRefusal(outcome: ActionOutcome | null | undefined): outcome is RefusedOutcome {
+	return outcome?.kind === "failed" && outcome.refusal !== undefined;
+}
+
+/** How many of `records` ended in a refusal. */
+export function countRefusals(records: readonly ActionRecord[]): number {
+	let refused = 0;
+	for (const record of records) {
+		if (isRefusal(record.outcome)) refused++;
+	}
+	return refused;
+}
 
 // ---------------------------------------------------------------------------
 // ActionRecord — executor-internal row (wraps an Action from InstructionSet)
@@ -52,6 +83,20 @@ export interface ActionRecord {
 export type RunCounts = Readonly<Record<ActionOutcome["kind"] | "pending", number>> & {
 	readonly durationMs: number;
 };
+
+/**
+ * A run's failures as the UI counts them (spec 009 ADR-2): `counts.failed`
+ * holds every failure, refusals included (the run log's totals do the same),
+ * so the refusals in `records` are taken out of it. Never negative, also for
+ * counts and records that do not come from the same run.
+ */
+export function splitFailures(
+	counts: Pick<RunCounts, "failed">,
+	records: readonly ActionRecord[],
+): { readonly failed: number; readonly refused: number } {
+	const refused = countRefusals(records);
+	return { failed: Math.max(0, counts.failed - refused), refused };
+}
 
 // ---------------------------------------------------------------------------
 // ResolvedSource — a validated _instructions.json file ready for execution
@@ -88,6 +133,11 @@ export type RunState =
 			readonly records: readonly ActionRecord[];
 			readonly remaining: number;
 			readonly total: number;
+			/**
+			 * The actions the user dropped (spec 009 F6-AC5): shown in the
+			 * preview, never run and not part of `records` or the counts.
+			 */
+			readonly dropped?: readonly ActionRecord[];
 	  }
 	| {
 			readonly kind: "running";

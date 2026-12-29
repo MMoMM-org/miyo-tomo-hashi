@@ -6,6 +6,7 @@
  * [ref: SDD/ADR-5; phase-5 T5.1]
  */
 
+import { isRefusal } from "../../executor/state";
 import type { ActionRecord } from "../../executor/state";
 
 export const GLYPH_APPLIED = "✓"; // ✓
@@ -13,6 +14,8 @@ export const GLYPH_FAILED = "✗"; // ✗
 export const GLYPH_SKIPPED = "⊘"; // ⊘
 export const GLYPH_PENDING = "⏺"; // ⏺
 export const GLYPH_RUNNING = "⟳"; // ⟳
+/** A guard refusal: the note changed since Tomo read it (spec 009 ADR-2). */
+export const GLYPH_REFUSED = "⚠"; // ⚠
 
 export function createHeader(parent: HTMLElement, text: string): HTMLElement {
 	return parent.createDiv({ cls: "hashi-execution-modal-header", text });
@@ -40,12 +43,18 @@ export function createRowGlyph(parent: HTMLElement, glyph: string): HTMLElement 
 
 /**
  * Human-readable accessible name for an action row (review M11).
- * "<state>: <id> <kind> — <summary>"
+ * "<state>: <id> <kind> — <summary>". A refusal reads "refused", so it is
+ * told apart from the other failures without the glyph.
  */
 export function rowAriaLabel(record: ActionRecord, isCurrent = false): string {
 	const state = record.outcome === null
 		? (isCurrent ? "running" : "pending")
-		: record.outcome.kind;
+		: isRefusal(record.outcome) ? "refused" : record.outcome.kind;
+	return rowLabel(state, record);
+}
+
+/** The accessible name of a row whose state is not an outcome, e.g. "dropped". */
+export function rowLabel(state: string, record: ActionRecord): string {
 	const summary = record.summary !== "" ? ` — ${record.summary}` : "";
 	return `${state}: ${record.id} ${record.kind}${summary}`;
 }
@@ -62,7 +71,7 @@ export function glyphForOutcome(record: ActionRecord, isCurrent: boolean): strin
 		case "skipped-cancelled":
 			return GLYPH_SKIPPED;
 		case "failed":
-			return GLYPH_FAILED;
+			return isRefusal(record.outcome) ? GLYPH_REFUSED : GLYPH_FAILED;
 	}
 }
 

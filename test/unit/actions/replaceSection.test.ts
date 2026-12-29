@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { changedUnderneath } from "./changedUnderneath.js";
 import { replaceSection } from "../../../src/actions/replaceSection.js";
+import { refusalReason } from "../../../src/actions/guards/refusal.js";
 import type { ReplaceSectionAction } from "../../../src/schema/types.js";
 
 const PATH = "Efforts/Some Note.md";
@@ -256,7 +257,8 @@ describe("replaceSection — resolves on the content process() hands over", () =
 // ---------------------------------------------------------------------------
 // v5 section fingerprint (Tomo spec 051; handoff 2026-12-21
 // amend-v5-section-fingerprint-contract). The vectors are Tomo's, shared so
-// both sides hash the same bytes.
+// both sides hash the same bytes. Contract order since spec 009 (Tomo spec
+// 052): locate, already done, compare, write; a mismatch is a guard refusal.
 // ---------------------------------------------------------------------------
 
 describe("replaceSection — expected_section_sha256", () => {
@@ -291,9 +293,23 @@ describe("replaceSection — expected_section_sha256", () => {
 
 		expect(outcome).toEqual({
 			kind: "failed",
-			reason: `section 'A' in ${PATH} changed since Tomo read it — nothing replaced; ask Tomo to redo the change`,
+			reason: refusalReason("replace_section", "expected_section_sha256", PATH),
+			refusal: { field: "expected_section_sha256", path: PATH },
 		});
 		expect(await vault.read(PATH)).toBe(edited);
+	});
+
+	it.each([
+		["anchor not found: A", "# T\n\n## Renamed\nx\n"],
+		["ambiguous anchor: heading 'A' occurs 2 times", "## A\nx\n## A\ny\n"],
+	])("fails with today's reason and no refusal when the section cannot be located — %s", async (reason, note) => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, note);
+
+		const outcome = await replaceSection(withSha("A", SHA_A), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "failed", reason });
+		expect(await vault.read(PATH)).toBe(note);
 	});
 
 	it("checks the fingerprint inside vault.process, on the content it hands over", async () => {
@@ -305,7 +321,7 @@ describe("replaceSection — expected_section_sha256", () => {
 		expect(await vault.read(PATH)).toBe(VECTOR_NOTE);
 	});
 
-	it("checks before the identical-body skip, so a re-apply fails as changed", async () => {
+	it("checks already-done before the fingerprint, so a re-apply is skipped-already", async () => {
 		const vault = new FakeVaultFS();
 		await vault.create(PATH, VECTOR_NOTE);
 		const action = withSha("B", SHA_B, "replaced");
@@ -313,8 +329,8 @@ describe("replaceSection — expected_section_sha256", () => {
 		expect(await replaceSection(action, makeCtx(vault))).toEqual({ kind: "applied" });
 		const afterFirst = await vault.read(PATH);
 
-		const second = await replaceSection(action, makeCtx(vault));
-		expect(second.kind).toBe("failed");
+		// The body is the new text now and no longer hashes to SHA_B.
+		expect(await replaceSection(action, makeCtx(vault))).toEqual({ kind: "skipped-already" });
 		expect(await vault.read(PATH)).toBe(afterFirst);
 	});
 
@@ -325,6 +341,22 @@ describe("replaceSection — expected_section_sha256", () => {
 		const outcome = await replaceSection(withSha("A", SHA_A), makeCtx(vault));
 
 		expect(outcome).toEqual({ kind: "applied" });
+	});
+
+	it("refuses a CRLF note whose section changed and leaves its bytes alone", async () => {
+		// The refusing twin of the test above: the same CRLF note, one body line edited.
+		const edited = VECTOR_NOTE.replace("\nx\n", "\nx edited by the user\n").replace(/\n/g, "\r\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, edited);
+
+		const outcome = await replaceSection(withSha("A", SHA_A), makeCtx(vault));
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: refusalReason("replace_section", "expected_section_sha256", PATH),
+			refusal: { field: "expected_section_sha256", path: PATH },
+		});
+		expect(await vault.read(PATH)).toBe(edited);
 	});
 
 	it("never puts content or the hash in the failure reason", async () => {

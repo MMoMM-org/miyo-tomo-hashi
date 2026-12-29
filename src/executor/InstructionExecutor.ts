@@ -46,16 +46,23 @@ import {
 	resolveSingle,
 	resolveBatch,
 	computeRemaining,
+	droppedRecords,
+	actionKey,
+	outcomeWithoutRun,
+	refOfKey,
 	type DependencyEdge,
 } from "./planner.js";
 import { markActionsApplied } from "./jsonAppliedWriter.js";
 import { tickPeerCheckbox } from "./peerCheckboxSync.js";
 import { RunLogWriter } from "./runLog.js";
+import { runEndNotice } from "./runEndNotice.js";
 import {
 	maybeWarnPermanentDelete,
 	type PermanentDeleteWarningDeps,
 } from "./permanentDeleteWarning.js";
-import { cleanupFullyAppliedSet } from "./fullApplyCleanup.js";
+import { cleanupFullyAppliedSet, withheldDeletionSources } from "./fullApplyCleanup.js";
+import { isHandled, isWithheldByDrop, unsatisfiedDependencies } from "./handled.js";
+import { ExpectationLedger } from "./expectationLedger.js";
 import { HANDLERS, type Handler } from "../actions/index.js";
 
 // ---------------------------------------------------------------------------
@@ -64,7 +71,19 @@ import { HANDLERS, type Handler } from "../actions/index.js";
 
 export type Invocation =
 	| { kind: "single-file"; sourcePath: string }
-	| { kind: "batch" };
+	| { kind: "batch" }
+	// One action of one set (spec 009 ADR-6, "Apply anyway"); see executeAction.
+	| { kind: "single-action"; sourcePath: string; actionId: string };
+
+/** What a run hands back: the counts, and the action's outcome for a single-action run. */
+interface RunResult {
+	readonly counts: RunCounts;
+	readonly outcome?: ActionOutcome;
+}
+
+export interface NotifyOptions {
+	readonly sticky?: boolean;
+}
 
 export interface InstructionExecutorDeps {
 	readonly vault: VaultFS;
@@ -84,7 +103,11 @@ export interface InstructionExecutorDeps {
 	readonly settings: PluginSettings | (() => PluginSettings);
 	readonly clock: Clock;
 	readonly store?: Store<RunState>;
-	readonly notify?: (msg: string) => void;
+	/**
+	 * Shows a notice. `sticky` asks for one that stays until dismissed: the
+	 * run-end notice of a silent run with refusals (spec 009 F6-AC1).
+	 */
+	readonly notify?: (msg: string, options?: NotifyOptions) => void;
 	/**
 	 * One-shot permanent-delete warning collaborator (Spec 002 F4 amendment,
 	 * Kokoro decision 2026-06-12). Optional: when omitted, the warning is never
@@ -108,7 +131,7 @@ export class InstructionExecutor {
 	private readonly settingsRef: () => PluginSettings;
 	private readonly clock: Clock;
 	readonly state: Store<RunState>;
-	private readonly notify: (msg: string) => void;
+	private readonly notify: (msg: string, options?: NotifyOptions) => void;
 	private readonly permanentDeleteWarning: PermanentDeleteWarningDeps | null;
 
 	private running = false;
@@ -182,16 +205,53 @@ export class InstructionExecutor {
 	}
 
 	async execute(invocation: Invocation): Promise<RunCounts> {
+		return (await this.locked(invocation)).counts;
+	}
+
+	/**
+	 * Run one action of a set and return its outcome (spec 009 ADR-6, "Apply
+	 * anyway"; F6-AC3). Always silent, whatever the execution mode setting
+	 * says. Every other pending action of the set is held back: a dependent
+	 * waits for the next run of the set, and a pending dependency withholds
+	 * the action itself (`skipped-dependency`). Hooks, the expectation ledger,
+	 * the run log and the clean-up gate work as in any run.
+	 *
+	 * Answered without a run, and without touching the vault:
+	 *   - a run is active → `failed`, "Execution already in progress";
+	 *   - the set cannot be read or fails validation → `failed` with that message;
+	 *   - unknown id → `failed`; dropped → `failed`; applied → `skipped-already`.
+	 */
+	async executeAction(sourcePath: string, actionId: string): Promise<ActionOutcome> {
+		const result = await this.locked({ kind: "single-action", sourcePath, actionId });
+		// Every path of a single-action run sets an outcome; this names the gap
+		// if one ever does not, rather than reporting the action as unknown.
+		return result.outcome ?? { kind: "failed", reason: `Action ${actionId} produced no outcome` };
+	}
+
+	/**
+	 * Whether a run holds the single-run lock right now. For a caller that
+	 * must not write to a set file while a run is at work on it and cannot
+	 * afford to find out from `executeAction`'s answer (the Fixer writes the
+	 * new expectation before it runs the action). Asking starts nothing and
+	 * shows no notice.
+	 */
+	get busy(): boolean {
+		return this.running;
+	}
+
+	private async locked(invocation: Invocation): Promise<RunResult> {
 		// Step 1: acquire single-run lock atomically
 		if (this.running) {
-			this.notify("Execution already in progress");
-			return buildCounts({}, 0);
+			const reason = "Execution already in progress";
+			this.notify(reason);
+			return { counts: buildCounts({}, 0), outcome: { kind: "failed", reason } };
 		}
 		this.running = true;
 		this.cancelled = false;
 
 		const startedAt = this.clock.now();
-		const mode: ExecutionMode = this.settings.executionMode;
+		const mode: ExecutionMode =
+			invocation.kind === "single-action" ? "silent" : this.settings.executionMode;
 
 		try {
 			return await this.run(invocation, startedAt, mode);
@@ -204,7 +264,7 @@ export class InstructionExecutor {
 		invocation: Invocation,
 		startedAt: Date,
 		mode: ExecutionMode,
-	): Promise<RunCounts> {
+	): Promise<RunResult> {
 		// `vault` is a stable construction-time reference. `settings` is read
 		// through `this.settings` on every site below — destructuring it would
 		// snapshot the object and defeat the live-getter introduced by M4
@@ -242,7 +302,11 @@ export class InstructionExecutor {
 			if (mode === "silent") {
 				this.state.set({ kind: "idle" });
 			}
-			return buildCounts({}, 0);
+			const [message] = perFileFailures.values();
+			return {
+				counts: buildCounts({}, 0),
+				outcome: { kind: "failed", reason: message ?? "Instruction set not valid" },
+			};
 		}
 
 		// Build ResolvedSource array
@@ -257,10 +321,24 @@ export class InstructionExecutor {
 
 		// Step 4: compute remaining records + dependency graph
 		// Cast to mutable array — ActionRecord.outcome is intentionally mutable per state.ts
-		const { records: readonlyRecords, dependencies, danglingIds } =
-			computeRemaining(resolvedSources);
+		// A single-action run plans that action alone; the rest of the set's
+		// pending records come back as `deferredKeys` (spec 009 ADR-6).
+		const only =
+			invocation.kind === "single-action"
+				? actionKey(resolvedSources[0]?.fileId ?? invocation.sourcePath, invocation.actionId)
+				: undefined;
+		const { records: readonlyRecords, dependencies, danglingIds, droppedKeys, deferredKeys } =
+			computeRemaining(resolvedSources, { only });
 		const records = readonlyRecords as ActionRecord[];
-		// M6: index dependencies once (O(E)) so findDependencyFailure does
+		// The one action is not pending (unknown, applied, dropped): answer
+		// before anything starts — no state change, no hook, no log, no clean-up.
+		if (only !== undefined && records.length === 0) {
+			return {
+				counts: buildCounts({}, 0),
+				outcome: outcomeWithoutRun(actionLookup.get(only), refOfKey(only).id),
+			};
+		}
+		// M6: index dependencies once (O(E)) so the dependency check does
 		// O(d_record) lookup per record instead of O(E) scan. Pre-fix was
 		// O(N*E); now O(N+E).
 		const depMap = buildDepMap(dependencies);
@@ -279,6 +357,7 @@ export class InstructionExecutor {
 				records,
 				remaining: records.length,
 				total: records.length,
+				dropped: droppedRecords(resolvedSources),
 			});
 		}
 
@@ -303,7 +382,7 @@ export class InstructionExecutor {
 				// Cancel-during-preview can only happen in confirm mode (modal open),
 				// so the summary view stays visible until the modal's Close handler
 				// drives idle. No auto-idle here.
-				return counts;
+				return { counts };
 			}
 		}
 
@@ -339,6 +418,8 @@ export class InstructionExecutor {
 			startedAt,
 			mode,
 			sources: resolvedSources.map((s) => s.sourcePath),
+			// One row only: the Fixer must not read this log as the set's last run.
+			...(invocation.kind === "single-action" ? { singleAction: invocation.actionId } : {}),
 		});
 
 		// Append validation failures to log
@@ -355,14 +436,26 @@ export class InstructionExecutor {
 		// It is seeded with the planner's DANGLING ids (a `depends_on` naming an
 		// action absent from its own set) so the dependent skips rather than
 		// executes — our 2026-09-09 commitment to Tomo, Q5. Because the key is
-		// already the shape `findDependencyFailure` looks up, a dangling id needs
+		// already the shape `unsatisfiedDependencies` looks up, a dangling id needs
 		// no special outcome kind: the run log reports it through the normal
 		// `skipped-dependency (needs I99)` path.
 		//
 		// Ids that were `applied: true` in the source file never become records,
 		// so they never enter this set and their dependents proceed — intended
 		// behaviour for a partial re-run (Q3).
-		const unsatisfiedIds = new Set<string>(danglingIds);
+		//
+		// DROPPED ids are seeded too (spec 009 F6-AC5, contract §4): a dropped
+		// action is never a record and is not dangling, so nothing else would
+		// withhold its dependents — in this and every later run.
+		//
+		// DEFERRED keys are seeded for a single-action run (ADR-6): the other
+		// pending actions of the set do not run, so their end-state is absent.
+		// The one action's own pending dependency then withholds it. They are
+		// not dropped-rooted, so the set does not count as handled.
+		const unsatisfiedIds = new Set<string>([...danglingIds, ...droppedKeys, ...deferredKeys]);
+		// Keys of dropped actions and of the actions withheld by them alone.
+		// These count as handled for the clean-up gate (F6-AC9).
+		const droppedRooted = new Set<string>(droppedKeys);
 		// H5: accumulate completed ids per source so we can flush all writes
 		// in one processJSON call after the loop, instead of N per source.
 		// "Completed" = applied OR skipped-already: both mean the action's
@@ -370,6 +463,15 @@ export class InstructionExecutor {
 		// be filtered out of future runs. (Pre-fix only `applied` graduated, so
 		// already-correct notes returned skipped-already every run forever.)
 		const completedByFile = new Map<string, string[]>();
+		// Spec 009 ADR-4: the pending expectations of the v5 sets, kept true
+		// to the set's own changes around each handler. Empty (and free of
+		// reads) for v3/v4 sets and for sets without guarded actions.
+		// A single-action run keeps the deferred actions in it: what the one
+		// action changes must not make them refuse in the next run.
+		const ledger = ExpectationLedger.build(vault, resolvedSources, [
+			...records,
+			...deferredKeys.map(refOfKey),
+		]);
 		let cleanupIncomplete = 0;
 
 		// The action loop and post-loop flush perform vault mutations and hook
@@ -419,9 +521,11 @@ export class InstructionExecutor {
 				}
 
 				// Step 8b: dependency check
-				const depFailure = findDependencyFailure(record, depMap, unsatisfiedIds);
-				if (depFailure !== null) {
-					record.outcome = { kind: "skipped-dependency", dependsOn: depFailure };
+				const blockers = unsatisfiedDependencies(recordKey(record), depMap, unsatisfiedIds);
+				const firstBlocker = blockers[0];
+				if (firstBlocker !== undefined) {
+					record.outcome = { kind: "skipped-dependency", dependsOn: refOfKey(firstBlocker).id };
+					if (isWithheldByDrop(blockers, droppedRooted)) droppedRooted.add(recordKey(record));
 					// A skipped action's end-state is absent too, so it must
 					// propagate. Pre-fix only outright FAILURES entered the set,
 					// which broke the chain one link in:
@@ -437,8 +541,10 @@ export class InstructionExecutor {
 					continue;
 				}
 
-				// Look up the actual Action object for handler dispatch + hooks
-				const action = actionLookup.get(`${record.fileId}::${record.id}`);
+				// Look up the actual Action object for handler dispatch + hooks.
+				// The ledger's copy wins: it carries an expectation that an
+				// earlier action of this set replaced.
+				const action = ledger.current(record) ?? actionLookup.get(recordKey(record));
 				if (action === undefined) {
 					record.outcome = { kind: "failed", reason: `Action ${record.id} not found in source` };
 					unsatisfiedIds.add(recordKey(record));
@@ -476,6 +582,8 @@ export class InstructionExecutor {
 				// before-hook-failed branches above. The outer try/catch stays
 				// the backstop for truly-unexpected (non-handler) failures.
 				const handler = HANDLERS[record.kind] as Handler<Action>;
+				// After the before-hook, so a hook's edit counts as the user's.
+				const heldBefore = await ledger.snapshot(record, action);
 				let handlerOutcome: ActionOutcome;
 				try {
 					handlerOutcome = await handler(action, { vault, clock: this.clock });
@@ -488,6 +596,8 @@ export class InstructionExecutor {
 					continue;
 				}
 				record.outcome = handlerOutcome;
+				// Before the after-hook, for the same reason.
+				await ledger.reconcile(record, action, handlerOutcome, heldBefore);
 
 				if (handlerOutcome.kind === "failed") {
 					unsatisfiedIds.add(recordKey(record));
@@ -588,19 +698,30 @@ export class InstructionExecutor {
 			// throws, peer ticks for that file are skipped (the throw
 			// propagates to the catch below); peer .md being slightly stale
 			// is recoverable, peer .md being ahead of truth is not.
-			for (const [fileId, ids] of completedByFile) {
-				await markActionsApplied(vault, fileId, ids);
-				for (const id of ids) {
+			// For the same reason only the ids the writer reports as applied
+			// on disk are ticked: an action the user dropped while the run
+			// was working gets no flag (spec 009), so it gets no tick either.
+			//
+			// The ledger's replaced expectations go into the same write
+			// (spec 009 ADR-4), also for a set that completed nothing.
+			const patchesByFile = ledger.patchesByFile();
+			for (const fileId of new Set([...completedByFile.keys(), ...patchesByFile.keys()])) {
+				const ids = completedByFile.get(fileId) ?? [];
+				const appliedOnDisk = await markActionsApplied(vault, fileId, ids, patchesByFile.get(fileId));
+				for (const id of appliedOnDisk) {
 					await tickPeerCheckbox(vault, fileId, id);
 				}
 			}
 
 			// Step 8.6: opt-in cleanup after a full apply (#146, ADR-018 §4).
-			// Runs after the applied flush so "fully applied" is judged against
+			// Runs after the applied flush so "fully handled" is judged against
 			// the persisted truth, and before finalize so the log records it.
+			// The gate is "every action handled" (spec 009 F6-AC9), which a
+			// literal full apply satisfies as before.
 			if (this.settings.cleanupAfterFullApply) {
 				for (const source of resolvedSources) {
-					if (!isFullyApplied(source.instructionSet, completedByFile.get(source.fileId))) {
+					const completedIds = completedByFile.get(source.fileId);
+					if (!isHandled(source, completedIds, droppedRooted)) {
 						continue;
 					}
 					const report = await cleanupFullyAppliedSet(
@@ -609,6 +730,8 @@ export class InstructionExecutor {
 						this.clock,
 						this.settings.hooksDir,
 						this.settings.tomoInboxFolder,
+						// Spec 009 F4-AC6: the source of a deletion that is not applied stays.
+						withheldDeletionSources(source.instructionSet.actions, completedIds),
 					);
 					this.debug(
 						`cleanup ${source.sourcePath} — trashed=${report.trashed.length}, warnings=${report.warnings.length}`,
@@ -617,8 +740,9 @@ export class InstructionExecutor {
 						console.warn(`[hashi:exec] cleanup ${source.sourcePath}: ${warning}`);
 					}
 					// #212: a cleanup that stopped short is otherwise only visible
-					// in the console — the run-end Notice names it.
-					if (report.warnings.length > 0) cleanupIncomplete++;
+					// in the console — the run-end Notice names it. A set that
+					// was removed with a source kept or already gone only warns.
+					if (report.stopped) cleanupIncomplete++;
 					logWriter.appendCleanup(report);
 				}
 			}
@@ -668,14 +792,18 @@ export class InstructionExecutor {
 		}
 
 		// Step 11: fire run-end Notice
-		const cleanupNote =
-			cleanupIncomplete > 0
-				? ` · cleanup skipped for ${cleanupIncomplete} set(s), see the developer console`
-				: "";
-		this.notify(`Hashi run complete — ${counts.applied} applied, ${counts.failed} failed${cleanupNote}`);
+		const notice = runEndNotice({ counts, records, cleanupSkipped: cleanupIncomplete });
+		// A silent run has no modal: its refusals must not go by with a timed
+		// notice. A single action is run from the Instruction Fixer, which
+		// shows the refusal itself.
+		const sticky = mode === "silent" && invocation.kind !== "single-action" && notice.refused > 0;
+		if (sticky) this.notify(notice.text, { sticky: true });
+		else this.notify(notice.text);
 
-		// Steps 12 & 13 handled by execute() finally block
-		return counts;
+		// Steps 12 & 13 handled by locked()'s finally block
+		return invocation.kind === "single-action"
+			? { counts, outcome: records[0]?.outcome ?? undefined }
+			: { counts };
 	}
 
 	/**
@@ -722,7 +850,7 @@ export class InstructionExecutor {
 	}
 
 	private async resolveSources(invocation: Invocation): Promise<string[]> {
-		if (invocation.kind === "single-file") {
+		if (invocation.kind === "single-file" || invocation.kind === "single-action") {
 			const resolved = await resolveSingle(this.vault, invocation.sourcePath);
 			if (resolved === null) return [invocation.sourcePath];
 			return [resolved];
@@ -761,7 +889,7 @@ function buildActionLookup(
 	const map = new Map<string, Action>();
 	for (const source of sources) {
 		for (const action of source.instructionSet.actions) {
-			map.set(`${source.fileId}::${action.id}`, action);
+			map.set(actionKey(source.fileId, action.id), action);
 		}
 	}
 	return map;
@@ -781,40 +909,7 @@ function buildDepMap(
 
 /** `fileId::id` — the key both the dependency graph and the action lookup use. */
 function recordKey(record: ActionRecord): string {
-	return `${record.fileId}::${record.id}`;
-}
-
-/** Strip the `fileId::` prefix for display — the run log reports bare `I##`. */
-function bareId(key: string): string {
-	const sep = key.indexOf("::");
-	return sep === -1 ? key : key.slice(sep + 2);
-}
-
-/**
- * ADR-018 §4's "literal 100% success": every action of the set is applied —
- * either already `applied: true` from an earlier run, or graduated in this
- * one (applied / skipped-already). A failed, skipped-dependency or
- * skipped-cancelled action never graduates, so it blocks cleanup.
- */
-function isFullyApplied(
-	set: { actions: readonly Action[] },
-	completedThisRun: readonly string[] | undefined,
-): boolean {
-	const completed = new Set(completedThisRun ?? []);
-	return set.actions.every((a) => a.applied === true || completed.has(a.id));
-}
-
-function findDependencyFailure(
-	record: ActionRecord,
-	depMap: ReadonlyMap<string, ReadonlyArray<string>>,
-	unsatisfiedIds: ReadonlySet<string>,
-): string | null {
-	const dependsOnIds = depMap.get(recordKey(record));
-	if (dependsOnIds === undefined) return null;
-	for (const dependsOn of dependsOnIds) {
-		if (unsatisfiedIds.has(dependsOn)) return bareId(dependsOn);
-	}
-	return null;
+	return actionKey(record.fileId, record.id);
 }
 
 function tallyCounts(

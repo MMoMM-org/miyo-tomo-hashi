@@ -129,6 +129,20 @@ function openDailyNote(app: App, date: string): void {
 	openNoteByStem(app, date);
 }
 
+/**
+ * How a tracker's reported current value reads on screen and aloud.
+ * `""` = the note has no value, `null` = Tomo could not tell, absent =
+ * a document from before the field existed (answers `null`: show nothing).
+ */
+function describeCurrentValue(
+	currentValue: string | null | undefined,
+): { readonly shown: string; readonly spoken: string } | null {
+	if (currentValue === undefined) return null;
+	if (currentValue === null) return { shown: "current unknown", spoken: "unknown" };
+	if (currentValue === "") return { shown: "(empty)", spoken: "empty" };
+	return { shown: currentValue, spoken: currentValue };
+}
+
 export class DailyTab implements EditorTab {
 	readonly id = "daily";
 	readonly label = "Daily";
@@ -193,7 +207,7 @@ export class DailyTab implements EditorTab {
 	): void {
 		const row = card.createDiv({ cls: "hashi-se-tracker" });
 		row.createSpan({ cls: "hashi-se-tracker-field", text: tracker.field });
-		row.createSpan({ cls: "hashi-se-tracker-value", text: tracker.value });
+		this.renderTrackerValue(row, tracker);
 		row.createSpan({ cls: "hashi-se-tracker-reason", text: tracker.reason });
 
 		const label = row.createEl("label", { cls: "hashi-se-ctl" });
@@ -204,6 +218,29 @@ export class DailyTab implements EditorTab {
 			const checked = accept.checked;
 			ctx.apply((model) => setDailyTrackerAccepted(model, date, index, checked));
 		});
+	}
+
+	/**
+	 * `current → new` when Tomo reported the value it read (spec 009 F2);
+	 * the new value alone for a document from before that field existed.
+	 * The arrow is decoration, so the span carries the spoken wording.
+	 */
+	private renderTrackerValue(row: HTMLElement, tracker: DailyTrackerWire): void {
+		const current = describeCurrentValue(tracker.current_value);
+		if (current === null) {
+			row.createSpan({ cls: "hashi-se-tracker-value", text: tracker.value });
+			return;
+		}
+		const value = row.createSpan({
+			cls: "hashi-se-tracker-value",
+			attr: {
+				role: "img",
+				"aria-label": `Current value ${current.spoken}, new value ${tracker.value}`,
+			},
+		});
+		value.createSpan({ text: current.shown });
+		value.createSpan({ text: " → ", attr: { "aria-hidden": "true" } });
+		value.createSpan({ text: tracker.value });
 	}
 
 	// -- log entries: editable text, position/time, Accept + Force Atomic --

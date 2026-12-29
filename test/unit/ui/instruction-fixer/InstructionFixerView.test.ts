@@ -571,6 +571,61 @@ describe("InstructionFixerView — no-trusted-signal state", () => {
 		expect(groups(view).map((g) => g.label)).toEqual(["All actions"]);
 	});
 
+	it("does not offer Run when everything left is dropped (spec 009)", async () => {
+		// A dropped action is planned out of every run, so with the rest
+		// applied there is nothing a run could tell the user.
+		const settled = makeSet([
+			{ ...I07, dropped: true },
+			{ ...I09, applied: true },
+			{ ...I12, applied: true },
+		]);
+		const view = makeView(makeSpyAdapter(settled), {
+			outcomes: NO_TRUSTED_SIGNAL,
+			rerun: async () => {},
+		});
+
+		await view.onOpen();
+
+		expect(view.contentEl.querySelector(".hashi-if-banner")).toBeNull();
+		expect(cardEl(view, "I07")?.querySelector(".hashi-if-badge")?.textContent).toBe("dropped");
+		expect(cardEl(view, "I07")?.classList.contains("hashi-if-card--readonly")).toBe(true);
+	});
+
+	it("badges a refusal 'refused' and a dropped action 'dropped', in their own groups (spec 009)", async () => {
+		const reason =
+			"link_to_moc refused: expected_line in Atlas/200 Maps/Systems (MOC).md changed since Tomo read it — decide in the Instruction Fixer";
+		const set = makeSet([I07, I09, { ...I12, dropped: true }]);
+		const card = makeRecordingCard();
+		const view = makeView(makeSpyAdapter(set), {
+			card,
+			outcomes: new Map<string, ActionOutcome>([
+				[
+					"I07",
+					{
+						kind: "failed",
+						reason,
+						refusal: { field: "expected_line", path: "Atlas/200 Maps/Systems (MOC).md" },
+					},
+				],
+				["I09", { kind: "applied" }],
+			]),
+		});
+
+		await view.onOpen();
+
+		expect(groups(view).map((g) => g.label)).toEqual(["Needs repair", "Applied", "Dropped"]);
+		expect(cardEl(view, "I07")?.querySelector(".hashi-if-badge")?.textContent).toBe("refused");
+		expect(cardEl(view, "I12")?.querySelector(".hashi-if-badge")?.textContent).toBe("dropped");
+		expect(cardEl(view, "I12")?.querySelector(".hashi-if-card-tag")).toBeNull();
+		// The edit gate is unchanged for a refusal (still a failed outcome), and
+		// the marker reaches the card so the next layer can branch on it.
+		const calls = new Map(card.calls.map((c) => [c.id, c.ctx]));
+		expect(calls.get("I07")?.gate).toBe("editable");
+		expect(calls.get("I07")?.outcome).toHaveProperty("refusal.field", "expected_line");
+		expect(calls.get("I07")?.reason).toBe(reason);
+		expect(calls.get("I12")?.gate).toBe("dropped");
+	});
+
 	it("disables Run and Re-run when no re-run seam is wired (T3.3 not landed)", async () => {
 		const view = makeView(makeSpyAdapter(), { outcomes: NO_TRUSTED_SIGNAL });
 

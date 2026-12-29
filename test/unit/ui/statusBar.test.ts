@@ -625,3 +625,78 @@ describe("statusBar — teardown", () => {
 		expect(root.classList.contains("is-idle")).toBe(false);
 	});
 });
+
+describe("statusBar — refusals (spec 009 T5.1)", () => {
+	const DAILY = "Daily/2026-03-01.md";
+	const refused = (id: string): ActionRecord =>
+		record({
+			id,
+			kind: "update_tracker",
+			outcome: {
+				kind: "failed",
+				reason: `update_tracker refused: expected_value in ${DAILY} changed since Tomo read it — decide in the Instruction Fixer`,
+				refusal: { field: "expected_value", path: DAILY },
+			},
+		});
+	const summaryOf = (records: ActionRecord[], failed: number): RunState => ({
+		kind: "summary",
+		mode: "silent",
+		records,
+		counts: counts({ failed, durationMs: 1000 }),
+		logFilePath: "tomo-inbox/log.md",
+	});
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		executionStore.set({ kind: "idle" });
+	});
+
+	afterEach(() => {
+		executionStore.set({ kind: "idle" });
+		document.body.innerHTML = "";
+		vi.useRealTimers();
+	});
+
+	it("shows is-attention, not is-error, when the only failures are refusals", () => {
+		const h = mount();
+		executionStore.set(summaryOf([refused("I01"), refused("I02")], 2));
+		const root = h.getRoot();
+		expect(root.classList.contains("is-attention")).toBe(true);
+		expect(root.classList.contains("is-error")).toBe(false);
+		expect(root.classList.contains("is-idle")).toBe(false);
+		expect(root.getAttribute("aria-label")).toBe("Hashi: 2 changes need a decision");
+		expect(root.getAttribute("title")).toBe("Hashi: 2 changes need a decision");
+		expect(root.querySelector(".hashi-status-bar-bridge-sr")?.textContent).toBe("Hashi needs a decision");
+	});
+
+	it("uses the singular for one refusal", () => {
+		const h = mount();
+		executionStore.set(summaryOf([refused("I01")], 1));
+		expect(h.getRoot().getAttribute("aria-label")).toBe("Hashi: 1 change needs a decision");
+	});
+
+	it("stays is-error for other failures, counts them apart and still names the refusals", () => {
+		const h = mount();
+		executionStore.set(
+			summaryOf([refused("I01"), record({ id: "I02", outcome: { kind: "failed", reason: "boom" } })], 2),
+		);
+		const root = h.getRoot();
+		expect(root.classList.contains("is-error")).toBe(true);
+		expect(root.classList.contains("is-attention")).toBe(false);
+		expect(root.getAttribute("aria-label")).toBe(
+			"Hashi: last run had 1 failure — see log.md · 1 change needs a decision",
+		);
+	});
+
+	it("returns to idle after the same window as an error, and does nothing on click", () => {
+		const h = mount();
+		executionStore.set(summaryOf([refused("I01")], 1));
+		h.getRoot().click();
+		expect(h.onActiveModalFocus).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(9000);
+		expect(h.getRoot().classList.contains("is-attention")).toBe(true);
+		vi.advanceTimersByTime(1500);
+		expect(h.getRoot().classList.contains("is-attention")).toBe(false);
+		expect(h.getRoot().classList.contains("is-idle")).toBe(true);
+	});
+});

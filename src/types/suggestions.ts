@@ -159,6 +159,12 @@ export interface TagGroupWire {
 export interface DailyTrackerWire {
 	readonly field: string;
 	readonly value: string;
+	/**
+	 * Read-only — the tracker's value in the daily note when Tomo proposed
+	 * the update (spec 009). `""` = no value, `null` = unknown, absent = a
+	 * document from before the field existed.
+	 */
+	readonly current_value?: string | null;
 	readonly reason: string;
 	readonly source_stem: string;
 	/**

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { deleteSource } from "../../../src/actions/deleteSource.js";
@@ -78,5 +79,189 @@ describe("deleteSource handler", () => {
 
 		// The unrelated file must still exist
 		expect(await vault.exists("OtherNote.md")).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// v5: expected_body_sha256 (spec 009 F4)
+// ---------------------------------------------------------------------------
+
+describe("deleteSource handler — v5 body guard", () => {
+	// The canonical body Tomo hashed: no frontmatter, no trailing whitespace,
+	// no outer blank lines, LF. Hashed here without the production helpers.
+	const CANONICAL_BODY = "# Processed\n\nFirst line\nSecond line";
+	const EXPECTED = createHash("sha256").update(CANONICAL_BODY, "utf8").digest("hex");
+	const NOTE = `---\nstatus: inbox\n---\n${CANONICAL_BODY}\n`;
+
+	const guarded = (overrides?: Partial<DeleteSourceAction>): DeleteSourceAction =>
+		makeAction({ expected_body_sha256: EXPECTED, ...overrides });
+
+	async function run(content: string, action: DeleteSourceAction = guarded()) {
+		const vault = new FakeVaultFS();
+		await vault.create(action.source_path, content);
+		const trashSpy = vi.spyOn(vault, "trash");
+		const outcome = await deleteSource(action, makeCtx(vault));
+		return { vault, trashSpy, outcome };
+	}
+
+	it("body hash equals expected_body_sha256 → trashed (F4-AC1)", async () => {
+		const { vault, outcome } = await run(NOTE);
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.exists("Inbox/processed-note.md")).toBe(false);
+	});
+
+	it("body changed → kept, failed with a refusal that names no text (F4-AC2)", async () => {
+		const changed = NOTE.replace("Second line", "Second line, edited by the user");
+		const { vault, trashSpy, outcome } = await run(changed);
+
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind !== "failed") return;
+		expect(outcome.refusal).toEqual({
+			field: "expected_body_sha256",
+			path: "Inbox/processed-note.md",
+		});
+		expect(outcome.reason).toContain("Inbox/processed-note.md");
+		expect(outcome.reason).toContain("expected_body_sha256");
+		expect(outcome.reason).not.toContain("edited by the user");
+		expect(outcome.reason).not.toContain(EXPECTED);
+		expect(trashSpy).not.toHaveBeenCalled();
+		expect(await vault.read("Inbox/processed-note.md")).toBe(changed);
+	});
+
+	it("only the frontmatter changed → trashed (F4-AC3)", async () => {
+		const { outcome, trashSpy } = await run(
+			`---\nstatus: processed\ntags: [a, b]\n---\n${CANONICAL_BODY}\n`,
+		);
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(trashSpy).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		["trailing spaces and tabs", "# Processed  \n\nFirst line\t\nSecond line \t\n"],
+		["CRLF line ends", "---\r\nstatus: inbox\r\n---\r\n# Processed\r\n\r\nFirst line\r\nSecond line\r\n"],
+		["outer blank lines", `\n\n${CANONICAL_BODY}\n\n\n`],
+		["a leading U+FEFF", `\uFEFF${NOTE}`],
+	])("%s do not count → trashed (F4-AC4)", async (_name, content) => {
+		const { outcome, trashSpy } = await run(content);
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(trashSpy).toHaveBeenCalledOnce();
+	});
+
+	it("CRLF note whose body changed → kept byte for byte, failed with a refusal (F4-AC2)", async () => {
+		// The refusing twin of the "CRLF line ends" row above: same note, one body line edited.
+		const changed = NOTE.replace("Second line", "Second line, edited by the user").replace(
+			/\n/g,
+			"\r\n",
+		);
+		const { vault, trashSpy, outcome } = await run(changed);
+
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind !== "failed") return;
+		expect(outcome.refusal).toEqual({
+			field: "expected_body_sha256",
+			path: "Inbox/processed-note.md",
+		});
+		expect(trashSpy).not.toHaveBeenCalled();
+		expect(await vault.read("Inbox/processed-note.md")).toBe(changed);
+	});
+
+	it("reads the file itself, uncached, before trashing it (contract §7)", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create("Inbox/processed-note.md", NOTE);
+		const readSpy = vi.spyOn(vault, "read");
+		const cachedReadSpy = vi.spyOn(vault, "cachedRead");
+		const trashSpy = vi.spyOn(vault, "trash");
+
+		await deleteSource(guarded(), makeCtx(vault));
+
+		expect(readSpy).toHaveBeenCalledWith("Inbox/processed-note.md");
+		expect(cachedReadSpy).not.toHaveBeenCalled();
+		expect(readSpy.mock.invocationCallOrder[0]).toBeLessThan(
+			trashSpy.mock.invocationCallOrder[0] as number,
+		);
+	});
+
+	it(".m4a without the field → trashed with no read (F4-AC5)", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create("Inbox/memo.m4a", "binary-ish");
+		const readSpy = vi.spyOn(vault, "read");
+		const cachedReadSpy = vi.spyOn(vault, "cachedRead");
+		const processSpy = vi.spyOn(vault, "process");
+
+		const outcome = await deleteSource(makeAction({ source_path: "Inbox/memo.m4a" }), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(readSpy).not.toHaveBeenCalled();
+		expect(cachedReadSpy).not.toHaveBeenCalled();
+		expect(processSpy).not.toHaveBeenCalled();
+		expect(await vault.exists("Inbox/memo.m4a")).toBe(false);
+	});
+
+	it(".m4a that carries the field anyway → trashed with no read (F4-AC5)", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create("Inbox/memo.m4a", "binary-ish");
+		const readSpy = vi.spyOn(vault, "read");
+
+		const outcome = await deleteSource(guarded({ source_path: "Inbox/memo.m4a" }), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(readSpy).not.toHaveBeenCalled();
+	});
+
+	it(".MD is checked like .md: unchanged → trashed, changed → kept (F4-AC5)", async () => {
+		const action = guarded({ source_path: "Inbox/SHOUTING.MD" });
+
+		const unchanged = await run(NOTE, action);
+		expect(unchanged.outcome).toEqual({ kind: "applied" });
+
+		const changed = await run(`${NOTE}One more line\n`, action);
+		expect(changed.outcome.kind).toBe("failed");
+		if (changed.outcome.kind !== "failed") return;
+		expect(changed.outcome.refusal).toEqual({
+			field: "expected_body_sha256",
+			path: "Inbox/SHOUTING.MD",
+		});
+		expect(await changed.vault.exists("Inbox/SHOUTING.MD")).toBe(true);
+	});
+
+	it("read fails → failed without a refusal, source kept", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create("Inbox/processed-note.md", NOTE);
+		vi.spyOn(vault, "read").mockRejectedValue(new Error("EIO: secret detail"));
+		const trashSpy = vi.spyOn(vault, "trash");
+
+		const outcome = await deleteSource(guarded(), makeCtx(vault));
+
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind !== "failed") return;
+		expect(outcome.refusal).toBeUndefined();
+		expect(outcome.reason).toContain("Inbox/processed-note.md");
+		expect(trashSpy).not.toHaveBeenCalled();
+		expect(await vault.exists("Inbox/processed-note.md")).toBe(true);
+	});
+
+	it("source missing → skipped-already, before any compare", async () => {
+		const vault = new FakeVaultFS();
+		const readSpy = vi.spyOn(vault, "read");
+
+		const outcome = await deleteSource(guarded(), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "skipped-already" });
+		expect(readSpy).not.toHaveBeenCalled();
+	});
+
+	it("action without the field (v3/v4) → trashed without a read, whatever the body", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create("Inbox/processed-note.md", "anything at all");
+		const readSpy = vi.spyOn(vault, "read");
+
+		const outcome = await deleteSource(makeAction(), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(readSpy).not.toHaveBeenCalled();
+		expect(await vault.exists("Inbox/processed-note.md")).toBe(false);
 	});
 });

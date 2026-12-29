@@ -3,6 +3,7 @@ import type { ErrorObject } from "ajv";
 import schema from "./instructions.schema.json";
 import type { InstructionSet } from "./types.js";
 import type { ValidationOutcome } from "../executor/state.js";
+import { findReadableSchemaCause, findSemanticError } from "./semanticChecks.js";
 
 const ajv = new Ajv2020({ allErrors: true, allowUnionTypes: true });
 
@@ -75,7 +76,7 @@ function findUnknownActionKind(raw: unknown): { index: number; kind: string } | 
  *
  * Per ADR-1 v2 (2026-04-25): no Diagnostic[] array, no discriminated failure
  * union — every failure mode (version mismatch, structure diagnostic, unknown
- * action, missing field, wrong type) collapses to a single string. The
+ * action, missing field, wrong type, semantic check) collapses to a single string. The
  * orchestrator never branches on a sub-kind; the modal header and run log
  * just show the message.
  *
@@ -84,6 +85,11 @@ function findUnknownActionKind(raw: unknown): { index: number; kind: string } | 
  */
 export function validate(raw: unknown): ValidationOutcome {
 	if (validateInstructionSet(raw)) {
+		// Spec 009, SDD ADR-1: what JSON Schema cannot express (a `depends_on`
+		// on an action that runs later), plus the two rules the schema also
+		// states, so that a schema edit cannot let them pass silently.
+		const semanticError = findSemanticError(raw);
+		if (semanticError !== null) return { ok: false, message: semanticError };
 		return { ok: true, data: raw as unknown as InstructionSet };
 	}
 	const errors = validateInstructionSet.errors ?? [];
@@ -127,6 +133,13 @@ function formatErrors(errors: ErrorObject[], raw: unknown): string {
 	if (unknownKind !== null) {
 		return `/actions/${unknownKind.index}: unknown action kind '${unknownKind.kind}' — the instruction set may target a newer Tomo schema than this Hashi build`;
 	}
+
+	// A v5 set built before the guard update lacks an expected_* field, and
+	// an action marked both dropped and applied fails the items-level `not`.
+	// Ajv reports either as `oneOf`/`not` noise; name the cause instead. Runs
+	// after the unknown-kind scan: "update Hashi" outranks "rebuild the set".
+	const readableCause = findReadableSchemaCause(raw);
+	if (readableCause !== null) return readableCause;
 
 	// An additionalProperties failure names the offending key ONLY in
 	// `params.additionalProperty` — Ajv's own message stops at "must NOT have

@@ -29,13 +29,33 @@ import type { InstructionFixerModel } from "../../vault/InstructionSetDoc.js";
 import type { FixerCardContext, FixerCardRenderer } from "./fixerContract.js";
 import { NO_TRUSTED_SIGNAL, type OutcomeResolution } from "./outcomeSource.js";
 import {
+	DECISION_TAG,
+	decisionBlockReason,
+	refusalDecisionFor,
+	type RefusalReading,
+} from "./refusalPanel.js";
+import {
 	badgeText,
 	gateFor,
 	gateTag,
 	groupActionsByGate,
 	outcomeFor,
 	outcomeReason,
+	withheldByDrop,
 } from "./sections.js";
+
+/**
+ * What the render layer may ask of the refusal decisions (spec 009 T5.3):
+ * the state of a card's panel, and the three things its buttons start. The
+ * awaits behind them are `RefusalDecisions`' business.
+ */
+export interface FixerDecisionsView {
+	reading(actionId: string): RefusalReading;
+	note(actionId: string): string | null;
+	refresh(actionId: string): void;
+	applyAnyway(actionId: string): void;
+	drop(actionId: string): Promise<void>;
+}
 
 /**
  * A rejected Save, plus how much of it reached disk.
@@ -83,6 +103,8 @@ export interface FixerRenderContext {
 	readonly canRerun: boolean;
 	/** Card-body renderer (T3.2). Absent → cards render header-only. */
 	readonly card: FixerCardRenderer | undefined;
+	/** Apply anyway / Drop on refused actions. Absent → no refusal panels. */
+	readonly decisions?: FixerDecisionsView | undefined;
 	onSave(): void;
 	onRevert(): void;
 	onRerun(): void;
@@ -207,8 +229,9 @@ export function renderFixerBody(body: HTMLElement, ctx: FixerRenderContext): voi
 		renderNoSignalBanner(body, ctx);
 	}
 
+	const withheld = withheldByDrop(actions);
 	for (const group of groupActionsByGate(actions, ctx.outcomes)) {
-		renderSection(body, group.label, group.actions, group.tag, ctx);
+		renderSection(body, group.label, group.actions, group.tag, withheld, ctx);
 	}
 }
 
@@ -259,9 +282,12 @@ function renderSaveError(body: HTMLElement, error: SaveFailure | null): void {
  * This is a RENDER-layer suppression only: `editGate` and `resolveOutcomes`
  * are untouched and still fail closed. A single not-yet-applied action makes
  * the offer real again, and the banner comes back.
+ *
+ * A dropped action (spec 009) is as settled as an applied one: the planner
+ * leaves it out of every run, so it is nothing a run could report on.
  */
 function hasRunnableAction(actions: readonly Action[]): boolean {
-	return actions.some((action) => action.applied !== true);
+	return actions.some((action) => action.applied !== true && action.dropped !== true);
 }
 
 function renderNoSignalBanner(body: HTMLElement, ctx: FixerRenderContext): void {
@@ -285,6 +311,7 @@ function renderSection(
 	label: string,
 	actions: readonly Action[],
 	tag: string | null,
+	withheld: ReadonlyMap<string, string>,
 	ctx: FixerRenderContext,
 ): void {
 	const section = body.createDiv({ cls: "hashi-if-group" });
@@ -293,7 +320,7 @@ function renderSection(
 	header.createSpan({ cls: "hashi-if-group-count", text: String(actions.length) });
 	if (tag !== null) header.createSpan({ cls: "hashi-if-group-tag", text: tag });
 
-	for (const action of actions) renderCard(section, action, ctx);
+	for (const action of actions) renderCard(section, action, withheld, ctx);
 }
 
 /**
@@ -308,10 +335,23 @@ function renderSection(
  * explains and the target fields. With no card renderer wired (the T3.1 shell,
  * and the view's own tests), the reason is rendered into the body here so it
  * never silently disappears with the seam.
+ *
+ * A refused action that waits for the user's decision (spec 009 T5.3) gets
+ * its tag here and its panel context handed to the card — whether a decision
+ * is offered is an outcome question, so it is answered on this side of the
+ * seam (`refusalDecisionFor`), once.
  */
-function renderCard(section: HTMLElement, action: Action, ctx: FixerRenderContext): void {
+function renderCard(
+	section: HTMLElement,
+	action: Action,
+	withheld: ReadonlyMap<string, string>,
+	ctx: FixerRenderContext,
+): void {
 	const gate = gateFor(action, ctx.outcomes);
 	const outcome = outcomeFor(action, ctx.outcomes);
+	const decisions = ctx.decisions;
+	const decision =
+		decisions === undefined ? null : refusalDecisionFor(action, outcome, gate);
 
 	const card = section.createDiv({ cls: "hashi-if-card" });
 	card.setAttr("data-action-id", action.id);
@@ -322,9 +362,10 @@ function renderCard(section: HTMLElement, action: Action, ctx: FixerRenderContex
 		cls: "hashi-if-card-id",
 		text: `${action.id} · ${action.action}`,
 	});
-	header.createSpan({ cls: "hashi-if-badge", text: badgeText(outcome) });
-	const tag = gateTag(gate);
+	header.createSpan({ cls: "hashi-if-badge", text: badgeText(outcome, action) });
+	const tag = decision !== null ? DECISION_TAG : gateTag(gate);
 	if (tag !== null) header.createSpan({ cls: "hashi-if-card-tag", text: tag });
+	if (decision !== null) card.addClass("hashi-if-refusal-card");
 
 	const reason = outcomeReason(outcome);
 	const cardBody = card.createDiv({ cls: "hashi-if-card-body" });
@@ -333,6 +374,29 @@ function renderCard(section: HTMLElement, action: Action, ctx: FixerRenderContex
 		gate,
 		outcome,
 		reason,
+		refusal:
+			decisions === undefined || decision === null
+				? undefined
+				: {
+						decision,
+						reading: decisions.reading(action.id),
+						blocked: decisionBlockReason({
+							running: ctx.running,
+							saving: ctx.saving,
+							dirty: ctx.model.dirty,
+						}),
+						onRefresh: () => {
+							decisions.refresh(action.id);
+						},
+						onApplyAnyway: () => {
+							decisions.applyAnyway(action.id);
+						},
+						onDrop: () => {
+							void decisions.drop(action.id);
+						},
+					},
+		note: decisions?.note(action.id) ?? null,
+		withheldBy: withheld.get(action.id) ?? null,
 		apply: (transform) => {
 			ctx.apply(transform);
 		},

@@ -47,7 +47,7 @@ The header row and the individual list entries are not searchable.
 
 Two more values are persisted but not shown in this tab:
 
-- **`chosenInstanceName`** — the last instance you picked. Used for [auto-reconnect](chat.md#auto-reconnect-on-load) when the plugin loads. Survives Obsidian Sync — see the [Sync warning](chat.md#sync-warning). Default `null`.
+- **`chosenInstanceName`** — the last instance you picked. Used for [auto-reconnect](chat.md#auto-reconnect-on-load) when the plugin loads. Survives Obsidian Sync — see the [Sync warning](chat.md#obsidian-sync-warning). Default `null`.
 - **`zoomLevel`** — terminal zoom (0.5× / 1× / 1.5×), set in the chat-view header. Default `1`.
 
 The connection state itself is **not** persisted. A plugin reload always re-attaches via the [auto-reconnect](chat.md#auto-reconnect-on-load) path.
@@ -80,8 +80,8 @@ The bridge binds `127.0.0.1` only, never `0.0.0.0`; it is not reachable from any
 |---|---|---|
 | **Tomo inbox folder** | Vault-relative path to the folder Hashi watches for `*_instructions.json` files. Checked by the [path safety guard](#path-safety-guard). | *empty* — set this before the first run |
 | **Execution mode** | How the executor presents a run before executing: **Confirm before run**, **Auto-run with preview**, or **Silent**. See [execution modes](instruction-executor.md#execution-modes). | **Confirm before run** |
-| **Run log retention** | **Always keep** writes a log every run; **Only after failed runs** deletes the log when no action failed. | **Always keep** |
-| **Clean up after full apply** | When on, an instruction set whose actions *all* applied is removed afterwards: its source docs (`tomo.sources`, e.g. the suggestions doc) and the instructions doc (`.md` + `.json`) go to the trash, per Obsidian's *Deleted files* setting. One failed, dependency-skipped or cancelled action keeps the whole set (actions that were already correct count as applied). See [cleanup](instruction-executor.md#cleanup-after-full-apply). | **Off** |
+| **Run log retention** | **Always keep** writes a log every run; **Only after failed runs** deletes the log when no action failed. A [refused](instruction-executor.md#stale-write-guards) change counts as failed, so that log is kept. | **Always keep** |
+| **Clean up after full apply** | When on, an instruction set is removed once every action is handled — applied, already correct, or dropped by you in the Instruction Fixer (together with what depended on it): its source docs (`tomo.sources`, e.g. the suggestions doc) and the instructions doc (`.md` + `.json`) go to the trash, per Obsidian's *Deleted files* setting. One failed, refused or cancelled action, or one that waits for such an action, keeps the whole set. A source whose deletion was not applied is kept; the other sources are trashed. See [cleanup](instruction-executor.md#cleanup-after-full-apply). | **Off** |
 | **Hooks directory** | Vault-relative path scanned for `before-*.cjs` / `after-*.cjs` hook scripts. Checked by the [path safety guard](#path-safety-guard). | `.tomo-hashi/hooks` |
 | **Hooks** | Policy for executing user-authored hook scripts: **Enabled**, **Disabled** (the kill switch), or **Ask** (a disclosure modal the first time each hook is encountered in a session). See [hooks policy](hooks.md#policy). | **Ask** |
 | **Debug logging** | Write verbose executor output to the developer console (`Cmd/Ctrl+Shift+I`). | **Off** |
@@ -127,7 +127,7 @@ Each change is saved immediately. A folder that no longer exists in the vault st
 
 ## Where it's stored
 
-All settings live in `<vault>/.obsidian/plugins/miyo-tomo-hashi/data.json`, including the Tomo context **Auth token**. Obsidian Sync replicates this file across devices — the executor settings are device-agnostic, but the persisted `chosenInstanceName` may not match a container that exists on every device. See [Chat / Sync warning](chat.md#sync-warning) for the implication.
+All settings live in `<vault>/.obsidian/plugins/miyo-tomo-hashi/data.json`, including the Tomo context **Auth token**. Obsidian Sync replicates this file across devices — the executor settings are device-agnostic, but the persisted `chosenInstanceName` may not match a container that exists on every device. See [Chat / Sync warning](chat.md#obsidian-sync-warning) for the implication.
 
 ## Feature compatibility
 

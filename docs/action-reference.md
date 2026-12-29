@@ -4,25 +4,57 @@ The instruction executor dispatches each action in an `_instructions.json` to a 
 
 | Action | What it does | Idempotency probe | Halt-on-fail effect |
 |---|---|---|---|
-| [create_moc](#create_moc) | Create a new MOC at `destination` from a template | Destination exists | Marks dependent `link_to_moc` as `skipped-dependency` |
+| [create_moc](#create_moc) | Create a new MOC at `destination` from a template | Destination exists | Marks the `link_to_moc` and `add_relationship` actions that target this MOC as `skipped-dependency` |
 | [move_note](#move_note) | Rename source → destination (note files only) | Destination exists, source missing → `skipped-already` | None — independent action |
 | [move_asset](#move_asset) | Rename source → destination (attachments only) | Destination exists, source missing → `skipped-already` | None — independent action |
 | [link_to_moc](#link_to_moc) | Append `- [[note]]` bullet to a MOC's named section | Bullet already present | None |
 | [insert_under_marker](#insert_under_marker) | Insert a multi-line block at a marker in any note | Identical block already present | None |
 | [replace_section](#replace_section) | Overwrite a heading section's body in any note | Body already equals content | None |
 | [replace_between_markers](#replace_between_markers) | Replace only the lines between two marker lines, keeping everything around them | Block already equals content | None |
-| [add_relationship](#add_relationship) | Rewrite a Dataview marker line (`up::`, `related::`) in a MOC's **body** — replaces, never creates | Line already equals the target | None |
+| [add_relationship](#add_relationship) | Rewrite a Dataview marker line (`up::`, `related::`) in a MOC's **body** — replaces, never creates. Guarded by `expected_line` | Line already equals the target | None |
 | [edit_note_text](#edit_note_text) | Literal find-and-replace in a note's **body only** — never frontmatter (repoint/remove dead links, strip broken inline `up::` lines) | Match not found anywhere | None |
 | [edit_frontmatter](#edit_frontmatter) | Set or remove a YAML property, guarded by an expected current value | Value already correct → `skipped-already` | None |
 | [remove_up_link](#remove_up_link) | Remove one link from a note's `up::` line, preserving the field | No up:: line, or link not on it | None |
 | [resolve_dead_link](#resolve_dead_link) | Alias-aware unlink/repoint of a dead wikilink in a note's body | Target not present in any wikilink form | None |
-| [update_tracker](#update_tracker) | Set a frontmatter scalar on a tracker note | Field already at target value | None |
+| [update_tracker](#update_tracker) | Set a tracker field in a daily note. Guarded by `expected_value` | Field already at target value | None |
 | [update_log_entry](#update_log_entry) | Append/insert a line in a daily log at a positional anchor | Exact line already present | None |
 | [update_log_link](#update_log_link) | Replace one wikilink with another inside a log entry | Replacement wikilink already present | None |
-| [delete_source](#delete_source) | Move source to system trash | Source already missing | None |
+| [delete_source](#delete_source) | Move source to the trash. A Markdown note is guarded by `expected_body_sha256`; attachments are not checked | Source already missing | None |
 | [skip](#skip) | Explicit no-op, recorded for traceability | Always `skipped-already` | None |
 
 All idempotency probes run *before* writing — if the target state is already in place, the handler returns `skipped-already` without touching the vault.
+
+"Halt-on-fail effect" lists only the dependencies Hashi derives by itself. Any action is also withheld as `skipped-dependency` when an action named in its `depends_on` did not get done — see [Halt-on-dependency](instruction-executor.md#halt-on-dependency).
+
+## Fields shared by several kinds
+
+| Field | Type | On | Notes |
+|---|---|---|---|
+| `id` | string | every kind | `I01`, `I02`, … Unique within the set. |
+| `applied` | boolean | every kind | Written by Hashi, `false` → `true`, when the action's end state is in the vault. An applied action is left out of every later run. |
+| `dropped` | `true` | every kind | Written by Hashi only, when you press **Drop** on a refused change in the Instruction Fixer. The action is never attempted again, and every action that depends on it is `skipped-dependency` in every run. Only `true` is valid — an action that is not dropped omits the field — and never together with `applied: true`: a set with an action marked both is refused as a whole. Tomo never emits it. |
+| `depends_on` | string[] | `delete_source` (required), `link_to_moc`, `add_relationship`, `insert_under_marker`, `edit_frontmatter` (optional) | Ids of actions this one must not outlive. It runs only when **every** id is applied or already in place; otherwise it is `skipped-dependency`. Each id must name an action Hashi runs earlier — Hashi runs by kind, then by id — and a set with a `depends_on` that names a later action is refused as a whole (`/actions/4: I05 depends on I09, which runs later`). An id that names no action of the set withholds the action. |
+
+## Stale-write guards
+
+From instructions wire `schema_version` 5 on, the kinds that overwrite or delete text carry what Tomo read at that place, and Hashi compares it with the note at the moment of writing. If it differs, the action is **refused** and nothing is written.
+
+| Kind | Guard field | Required in version 5 | Compared with | In the Instruction Fixer |
+|---|---|---|---|---|
+| [`add_relationship`](#add_relationship) | `expected_line` | yes | the located marker line, without callout prefix and bullet, trailing whitespace ignored | Apply anyway / Drop |
+| [`update_tracker`](#update_tracker) | `expected_value` | yes, unless `syntax` is `checkbox` | the tracker's current value, as a string | Apply anyway / Drop |
+| [`replace_section`](#replace_section) | `expected_section_sha256` | yes | SHA-256 of the section body | Apply anyway / Drop |
+| [`replace_between_markers`](#replace_between_markers) | `expected_block_sha256` | yes | SHA-256 of the lines between the markers | Apply anyway / Drop |
+| [`delete_source`](#delete_source) | `expected_body_sha256` | yes, when `source_path` ends in `.md` (any letter case) | SHA-256 of the note body | Apply anyway / Drop |
+| [`insert_under_marker`](#insert_under_marker) | `expected_absent_marker` | no, optional | no line for that marker anywhere in the note | Drop only |
+| [`edit_frontmatter`](#edit_frontmatter) | `expected` / `expected_absent` | exactly one, in every version | the property's parsed value, or its absence | Drop only, plus the repair fields |
+
+- **A refusal** is a `failed` outcome with the fixed reason `<kind> refused: <field> in <path> changed since Tomo read it — decide in the Instruction Fixer`. It names kind, field and note, never a value.
+- **Order.** Each handler first checks "already done" (`skipped-already`), then the guard, then writes. So applying the same set twice is never a refusal.
+- **Deciding it.** In the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop): **Apply anyway** records the text you were shown as the action's new expected value and runs that one action; **Drop** writes `dropped: true`. The main explanation is in [Stale-write guards](instruction-executor.md#stale-write-guards).
+- **A version 5 set without a required field** is refused as a whole before anything runs: `/actions/3: update_tracker lacks expected_value. This set predates the guard update — have Tomo rebuild it`.
+- **Version 3 and 4 sets** need none of the first five fields. An action is guarded when it carries its field, so those sets run as before.
+- **The set's own changes are not conflicts.** When an earlier action of the same set changes a guarded place (or a rename makes Obsidian rewrite links in it), Hashi updates the later action's expected value in the `.json`.
 
 ---
 
@@ -98,13 +130,24 @@ Append `- [[note]]` to a named section of a MOC. The section is identified by ca
 | `anchor` | object | Where in the MOC to insert. `{ type, value }` — `callout` matches the callout opening line, `heading` matches heading text, `line` matches a body line, `block` matches N consecutive lines. |
 | `placement` | string | `inside` (callout only — appends to the callout body with `> ` prefixes), `before`, or `after`, relative to the anchor. |
 | `line_to_add` | string | Pre-formatted content, written verbatim. May contain `\n`; every line is written as a block. |
+| `new_section` | string | Optional. Text of the heading (without `#`s) the entry belongs under. See below. |
+| `depends_on` | string[] | Optional. See [Fields shared by several kinds](#fields-shared-by-several-kinds). |
 | `source_note_title` | string \| null | Optional display hint. |
 
+**`new_section`:** Tomo sends one `link_to_moc` per note and names the heading its entry belongs under.
+
+- The MOC **has** a heading with that text — any level, compared trimmed and without regard to case, first match wins: the entry joins the list directly below that heading. `anchor` and `placement` are not used.
+- The MOC has **no** such heading: Hashi writes `## <new_section>`, a blank line, the entry and a blank line at `anchor` + `placement` (`before` or `after`). The next entry with the same `new_section` finds that heading and joins it, so entries that share a `new_section` share one heading.
+- The heading is never written without an entry. If every entry of a section fails or is withheld, the section does not appear.
+
 **Outcome:**
-- `applied` — bullet appended.
-- `skipped-already` — the exact bullet already exists in the section.
-- `skipped-dependency` — the MOC does not exist AND no `create_moc` earlier in this run targeted it (or that `create_moc` failed). The error references the failed `create_moc` ID.
-- `failed` — MOC exists but the named section can't be located. Hashi will not invent a section.
+- `applied` — entry inserted.
+- `skipped-already` — the exact entry is already there. With `new_section`, only that heading's section counts: the same link under another heading is another entry.
+- `skipped-dependency` — the `create_moc` of this set that creates the target MOC did not get done (failed, skipped, or dropped), or an action named in `depends_on` did not. The run log names the blocking action.
+- `failed` — `MOC target missing`, `anchor not found (null value)`, `anchor not found: <value>`, or `placement: inside requires callout anchor`. Hashi does not guess a position.
+- `failed` — `new_section: heading not found and placement: inside cannot hold a new heading`. The heading is missing and the fallback position is inside a callout; a heading written into a callout body is not a section a later entry could find. Nothing is written.
+
+`link_to_moc` only adds lines, so it has no stale-write guard.
 
 ## `insert_under_marker`
 
@@ -116,6 +159,10 @@ Insert a multi-line markdown block beneath a marker in **any** vault note (the `
 | `anchor` | object | `{ type, value }`. `type` ∈ `callout` \| `heading` \| `line` \| `block`. See [Anchor resolution](#anchor-resolution). |
 | `placement` | string | `inside` \| `before` \| `after` (relative to the matched marker). |
 | `content` | string | Multi-line block (`\n`-joined). Written verbatim for `before`/`after`/heading-`inside`; each line gets a `> ` prefix only for callout-`inside`. |
+| `expected_absent_marker` | string | Optional, `minLength: 1` (an empty string is a schema error). A marker, e.g. `up::`, that must not have a line anywhere in the note. See below. |
+| `depends_on` | string[] | Optional. See [Fields shared by several kinds](#fields-shared-by-several-kinds). |
+
+**`expected_absent_marker` (stale-write guard):** Tomo sets it when the block it inserts adds a marker line the note did not have. Before writing, Hashi looks for a line that starts with that marker — after an optional `> ` callout prefix, indent and list bullet, anywhere in the note, frontmatter and code blocks included. If there is one, you added it after Tomo read the note, and the insert would create a second one: the action is refused with `insert_under_marker refused: expected_absent_marker in <path> changed since Tomo read it — decide in the Instruction Fixer`. The Fixer offers **Drop** only, no Apply anyway — a second marker line could never be told apart from the first. A block that is already present is checked first and reports `skipped-already`.
 
 **Placement × marker:** `inside` + callout → appended to the callout body (`> ` per line); `inside` + heading → appended at the end of the heading's section (above the next same-or-higher heading, or EOF); `inside` + `line`/`block` → unsupported (fails gracefully); `before`/`after` → verbatim, relative to the marker, any type. A `block` anchor (table header + separator rows) + `after` lands a new row as the **first** table data row — the newest-first table-insert case.
 
@@ -123,6 +170,7 @@ Insert a multi-line markdown block beneath a marker in **any** vault note (the `
 - `applied` — block inserted.
 - `skipped-already` — a byte-identical block is already present **in the section it would land in**: the whole heading section for `inside` + heading, otherwise the lines between the headings around the insert point. The same block elsewhere in the note does not count.
 - `failed` — target missing, anchor value null, marker not resolvable, a heading anchor whose text occurs more than once in the note (`ambiguous anchor`), or `inside` + `line`/`block`. File untouched.
+- `failed` (refused) — the note already has a line for `expected_absent_marker`. File untouched.
 
 **Race-safe:** the marker is resolved on the note's content at the moment of writing, inside Obsidian's atomic `vault.process`. If the note changed since it was last read (editor open, sync, a plugin stamping it), the block still lands at the marker. If the marker no longer resolves, nothing is written. ([#180](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/180))
 
@@ -137,7 +185,7 @@ Insert a multi-line markdown block beneath a marker in **any** vault note (the `
 | `content` | string | Multi-line block that replaces the section body (line after the heading down to the next same-or-higher heading, or EOF). The heading line itself is preserved. |
 | `expected_section_sha256` | string | SHA-256 (lowercase hex) of the section body as Tomo read it. **Required** from instructions wire `schema_version` 5; absent in version 3 and 4 sets. |
 
-**Section fingerprint (version 5):** before it writes, Hashi hashes the section body as it is now: each line with one trailing `\r` removed, joined with `\n`, UTF-8. If that differs from `expected_section_sha256`, you edited the section after Tomo read it, so the action fails, nothing is replaced, and the reason says `section '<heading>' in <path> changed since Tomo read it — nothing replaced; ask Tomo to redo the change`. Your text is never overwritten. Applying the same set a second time also fails this way, because the section now holds the new text.
+**Section fingerprint (version 5):** before it writes, Hashi hashes the section body as it is now: each line with one trailing `\r` removed, joined with `\n`, UTF-8. If that differs from `expected_section_sha256`, you edited the section after Tomo read it, so the action fails, nothing is replaced, and the reason says `replace_section refused: expected_section_sha256 in <path> changed since Tomo read it — decide in the Instruction Fixer`. Your text is never overwritten. A section that already holds `content` is checked first: applying the same set a second time reports `skipped-already`, not a failure. To decide the refusal, open the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop): **Apply anyway** replaces the section as it is now, **Drop** keeps it.
 
 **Outcome:**
 - `applied` — section body overwritten.
@@ -165,6 +213,9 @@ Your own text stays here.
 | `end_marker` | string | The end-marker line's text. Must differ from `start_marker`. |
 | `scope` | object | Optional `{ heading, level }`. The first heading with exactly that text **and** level; its section runs to the next heading of the same or a higher level. It can only turn an apply into a failure, never widen or move anything. |
 | `content` | string | The lines that go between the markers, joined by `\n`, no trailing newline. `""` empties the block. |
+| `expected_block_sha256` | string | SHA-256 (64 lowercase hex characters) of the lines between the markers as Tomo read them. **Required** from `schema_version` 5; absent in version 4 sets. |
+
+**Block fingerprint (version 5):** before it writes, Hashi hashes the lines between the markers as they are now — each line with one trailing `\r` removed, joined with `\n`, UTF-8; trailing spaces and blank lines count. If that differs from `expected_block_sha256`, you edited Tomo's block after Tomo read it: the action is refused with `replace_between_markers refused: expected_block_sha256 in <path> changed since Tomo read it — decide in the Instruction Fixer`, and nothing is replaced. A block that already equals `content` is checked first and reports `skipped-already`. In the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop), **Apply anyway** replaces the block as it is now, **Drop** keeps it.
 
 **What counts as a marker line:** a line that is not inside a fenced code block, starts at column 0 (an indented or `> ` line does not count) and equals the marker after trailing whitespace is trimmed. The start marker must occur exactly once in the whole note; the end is the first end-marker line after it, and there must be no other end-marker line.
 
@@ -174,6 +225,7 @@ Your own text stays here.
 - `applied` — the lines between the markers were replaced.
 - `skipped-already` — those lines already equal `content`. Nothing is written.
 - `failed`, note untouched — `target note missing`, `markers equal`, `start marker not found`, `start marker duplicated`, `end marker missing`, `end marker duplicated or out of order`, `scope heading not found`, `markers outside scope`.
+- `failed` (refused), note untouched — the block changed since Tomo read it (fingerprint mismatch).
 
 The run log records `<target_path> :: <start_marker>` — the markers are Tomo's opaque ids, never the replaced lines.
 
@@ -186,17 +238,23 @@ Replace a **Dataview marker line in a MOC's body** — `up:: [[…]]`, `related:
 | Field | Type | Notes |
 |---|---|---|
 | `target_moc_path` | string | Vault-relative path of the MOC whose marker line is rewritten. |
-| `marker` | string | The Dataview field opener that locates the line, e.g. `up::`. Matched after an optional `> ` callout prefix and an optional list bullet. |
+| `marker` | string | The Dataview field opener that locates the line, e.g. `up::`. Matched after an optional `> ` callout prefix and an optional list bullet. `minLength: 1` — an empty marker is a schema error (it would match the first line of any note). |
 | `line` | string | The complete replacement line, written verbatim. Any callout prefix and list bullet on the located line are preserved around it. |
+| `expected_line` | string | The marker line as Tomo read it: without its callout prefix and bullet, the marker included, e.g. `up:: [[Old MOC]]`. **Required** from `schema_version` 5; absent in version 3 and 4 sets. |
+| `depends_on` | string[] | Optional. See [Fields shared by several kinds](#fields-shared-by-several-kinds). |
 | `target_moc` | string | Optional MOC stem, for display. `target_moc_path` is what resolves. |
 | `source_note_title` | string \| null | Optional display hint. |
 
 **Locator:** the first line whose stripped content — after an optional `> ` callout prefix, an optional `- `/`* `/`+ `/`1. ` bullet, and surrounding whitespace — starts with `marker`. So a `> - up::` Dataview-in-callout list item stays a callout list item after the rewrite.
 
+**`expected_line` (stale-write guard, version 5):** this kind replaces a whole line, so a link you added to it after Tomo read the note would be lost. Hashi compares the located line — without callout prefix and bullet, trailing whitespace ignored — with `expected_line`. If it differs, the action is refused with `add_relationship refused: expected_line in <path> changed since Tomo read it — decide in the Instruction Fixer`, and the line stays as you wrote it. A line that already reads as `line` is checked first and reports `skipped-already`. In the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop), **Apply anyway** replaces the line as it is now, **Drop** keeps it.
+
 **Outcome:**
 - `applied` — the marker line was rewritten.
 - `skipped-already` — the located line already equals the would-be result, callout prefix included. Idempotent re-run.
+- `skipped-dependency` — the `create_moc` of this set that creates the target MOC, or an action named in `depends_on`, did not get done.
 - `failed` — `Relationship target missing` (the MOC does not exist) or `Marker not found: <marker>` (no such line in it).
+- `failed` (refused) — the marker line changed since Tomo read it. Nothing written.
 
 ## `edit_note_text`
 
@@ -280,6 +338,7 @@ the audit's reach.
 | `value` | any JSON | The whole new value: scalar, list or map. Required for `set`, ignored for `remove`. |
 | `expected` | any JSON | The property must hold this. Exactly one of `expected` / `expected_absent` is required. |
 | `expected_absent` | `true` | The property must not exist. This is how an add states its expectation. |
+| `depends_on` | string[] | Optional. See [Fields shared by several kinds](#fields-shared-by-several-kinds). |
 
 ### `expected` — the guard, and why it is not optional
 
@@ -305,10 +364,15 @@ that moved on is never silently clobbered.
   gets a loud schema rejection instead of a silent default — which matters,
   because instruction sets are not always machine-generated.
 
-When it fails, the repair path is the **Instruction Fixer**: `path`, `property`,
-`value` and `expected` are all editable there, with `value` and `expected` shown
-as JSON. Two buttons read straight from the target note so nothing has to be
-transcribed:
+When it does not match, the action is **refused**:
+`edit_frontmatter refused: expected in <path> changed since Tomo read it — decide in the Instruction Fixer`
+(or `expected_absent` in place of `expected`). You decide it in the
+[Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop).
+Unlike the other guarded kinds, its card offers **Drop** but no **Apply anyway**,
+and it does not show the current value. To carry the change out after all, use
+the repair fields: `path`, `property`, `value` and `expected` are all editable
+there, with `value` and `expected` shown as JSON. Two buttons read straight from
+the target note so nothing has to be transcribed:
 
 - **Choose…** on *Property* lists the keys the note actually has, with a preview
   of each value. Picking one sets `property` **and** `expected` together — a
@@ -323,7 +387,7 @@ transcribed:
 **Outcome:**
 - `applied` — the property was written or removed.
 - `skipped-already` — the expectation held and the value was already what `set` wanted, or `remove` found nothing to delete. Idempotent re-run.
-- `failed` — the expectation did not match. **Nothing written, and the file is not opened for writing at all** — which matters because opening it would re-serialise the block and cost the note its comments (see above) even though no value changes. The message names the *shapes* involved, never the values (Privacy L2 — the run log carries metadata only).
+- `failed` (refused) — the expectation did not match. **Nothing written, and the file is not opened for writing at all** — which matters because opening it would re-serialise the block and cost the note its comments (see above) even though no value changes. The message names the kind, the field (`expected` or `expected_absent`) and the note path, never a value (Privacy L2 — the run log carries metadata only).
 - `failed` — target is not a markdown note, the note is missing, or its YAML could not be parsed.
 
 ## `remove_up_link`
@@ -378,7 +442,7 @@ Every occurrence in the body is replaced.
 
 ## `update_tracker`
 
-Set a frontmatter scalar field on a tracker-style note. Used for status-style flags (e.g., `status: stable`, `priority: high`).
+Set a tracker field in a daily note: an inline Dataview field (`mood:: 6`), a field in a callout body, or a checkbox.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -386,15 +450,19 @@ Set a frontmatter scalar field on a tracker-style note. Used for status-style fl
 | `date` | string | `YYYY-MM-DD`. |
 | `field` | string | The tracker field name, matched as an inline Dataview field or a callout body entry — not a frontmatter key. |
 | `value` | string \| number \| boolean | New value. |
-| `syntax` | string | How the field is written in the note. |
+| `expected_value` | string | The tracker's value as Tomo read it; `""` means the field had no value. **Required** from `schema_version` 5 unless `syntax` is `checkbox`; absent in version 3 and 4 sets. |
+| `syntax` | string | How the field is written in the note: `inline_field`, `callout_body` or `checkbox`. |
 | `section` | string \| null | Optional section to scope the search to. |
 | `source_stem` | string \| null | Optional provenance hint. |
 | `reason` | string \| null | Optional. |
 
+**`expected_value` (stale-write guard, version 5):** a tracker value you entered after Tomo read the note would be overwritten. Hashi compares the field's current value with `expected_value` as text: `""` is "no value", while `0` and `false` are values. If it differs, the action is refused with `update_tracker refused: expected_value in <path> changed since Tomo read it — decide in the Instruction Fixer`, and the value stays. A field already at the new value is checked first and reports `skipped-already`. A `checkbox` tracker carries no expectation and is never refused. In the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop), **Apply anyway** sets Tomo's value, **Drop** keeps yours.
+
 **Outcome:**
-- `applied` — frontmatter mutated.
-- `skipped-already` — current value strictly equals target value.
-- `failed` — frontmatter unparseable, or `field` exists with an array/object value (Hashi will not overwrite a complex value with a scalar).
+- `applied` — the field was set.
+- `skipped-already` — the current value already equals the target value (for a checkbox: already ticked or unticked as wanted).
+- `failed` — `Daily note missing: <path>`, `Tracker field not found: <field>` or `Section not found: <section>`.
+- `failed` (refused) — the value changed since Tomo read it. Nothing written.
 
 ## `update_log_entry`
 
@@ -439,17 +507,32 @@ Replace one wikilink with another inside an existing log entry. Used when a note
 
 ## `delete_source`
 
-Move a source file to the system trash via `app.vault.trash(file, true)`. Used at the end of a workflow when the inbox note has been promoted into MOC + entries and no longer needs to live in the inbox.
+Move a source file to the trash, following Obsidian's **Files & Links → Deleted files** preference (system trash, `.trash` folder, or permanent). Used at the end of a workflow when the inbox note has been promoted into MOC + entries and no longer needs to live in the inbox.
 
 | Field | Type | Notes |
 |---|---|---|
 | `source_path` | string | Vault-relative path of the file to trash. |
 | `reason` | string | Why it is being removed. Required. |
+| `depends_on` | string[] | **Required**; may be empty. The ids of the actions that captured this source's content (its `move_note`, its tracker and log updates, …). The delete runs only when every one of them is applied or already in place; otherwise it is `skipped-dependency` and the file stays. An empty array is a deletion with no partner action. |
+| `expected_body_sha256` | string | SHA-256 (64 lowercase hex characters) of the note body as Tomo read it. **Required** from `schema_version` 5 when `source_path` ends in `.md` (any letter case); other sources carry none. Absent in version 3 and 4 sets. |
+
+**Body fingerprint (stale-write guard, version 5):** you may add to an inbox note after Tomo read it, and that text would go to the trash with the note. So for a **Markdown note**, Hashi reads the file from disk directly before the trash call and hashes its body: the frontmatter block removed, trailing spaces and tabs stripped per line, empty lines at both ends dropped, CRLF read as LF. If that differs from `expected_body_sha256`, the action is refused with `delete_source refused: expected_body_sha256 in <path> changed since Tomo read it — decide in the Instruction Fixer`, and **the file stays**. In the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop), **Apply anyway** trashes the note as it is now, **Drop** keeps it.
+
+What the check does **not** cover:
+
+- **Audio files and attachments are not checked.** A voice memo, an image, a PDF — any source that is not a `.md` file, `.canvas` and `.base` included — has no body to fingerprint. It is trashed without being read, exactly as before version 5. Its only protection is `depends_on`.
+- **Frontmatter.** Only the body is fingerprinted, so a changed property alone does not refuse the deletion.
+- **Version 3 and 4 sets**, which carry no fingerprint.
 
 **Outcome:**
-- `applied` — moved to system trash.
+- `applied` — moved to the trash.
 - `skipped-already` — file does not exist (already trashed in a prior run).
-- `failed` — Obsidian's trash call rejected (permissions, missing trash folder, etc.).
+- `skipped-dependency` — an action named in `depends_on` did not get done: it failed, was refused, was skipped or cancelled, or you dropped it. The file stays.
+- `failed` (refused) — the note's body changed since Tomo read it. The file stays.
+- `failed` — `Could not read source: <path>`: the note is there but could not be read for the check. Not a refusal — nothing was compared — so the Fixer offers no Apply anyway. The file stays; re-run when it is readable.
+- `failed` — `handler threw: <reason>`: Obsidian's trash call was rejected (permissions, missing trash folder, etc.).
+
+With [Clean up after full apply](instruction-executor.md#cleanup-after-full-apply) on, a source whose `delete_source` was not applied is kept by the clean-up as well.
 
 > **Known platform quirk:** files with `:` in their name on non-macOS platforms may resolve to `skipped-already` even when the file is still visible in Obsidian — `vault.trash()` fails to see them. Workaround: rename via `move_note` first, or trash manually.
 
@@ -475,13 +558,13 @@ Several actions (`link_to_moc`, `insert_under_marker`, `replace_section`, `updat
 - `block` — matches **N consecutive lines** (the value's `\n`-joined lines), each exact after trimming trailing whitespace. For unique multi-row markers a single `line` anchor cannot express — e.g. a table's header row + separator row together, where the separator (`| --- | --- |`) alone is non-unique. `inside` is unsupported for `block`.
 
 - Headings and callouts inside fenced code blocks and inside the YAML frontmatter are ignored, so a YAML `# comment` is never a heading. CRLF notes resolve like LF notes, and inserted lines keep the note's line endings.
-- A failed match is always a `failed` outcome (or `skipped-dependency` for the MOC-creation case) — Hashi never *creates* sections or guesses positions.
+- A failed match is always a `failed` outcome (or `skipped-dependency` for the MOC-creation case) — Hashi never guesses positions. The one section Hashi creates is a `link_to_moc` `new_section` heading, at the position Tomo names.
 
 This is intentional. The instruction set is a precise contract from Tomo; if the vault has drifted from what Tomo expected, you should see the failure rather than have Hashi paper over it.
 
 ## Race safety
 
-`link_to_moc`, `insert_under_marker`, `replace_section`, `replace_between_markers`, `add_relationship`, `remove_up_link`, `update_tracker`, `update_log_entry`, `update_log_link`, `edit_note_text` and `resolve_dead_link` find their anchor, marker, section, field or match on the note's content at the moment of writing, inside Obsidian's atomic `vault.process`. If the note changed since it was last read (editor open, sync, a plugin stamping it), the edit still lands on the right line. If the target no longer resolves, nothing is written and the action reports `failed`, or `skipped-already` when the content is already in place. ([#180](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/180), [#183](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/183), [#185](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/185))
+`link_to_moc`, `insert_under_marker`, `replace_section`, `replace_between_markers`, `add_relationship`, `remove_up_link`, `update_tracker`, `update_log_entry`, `update_log_link`, `edit_note_text` and `resolve_dead_link` find their anchor, marker, section, field or match on the note's content at the moment of writing, inside Obsidian's atomic `vault.process`. If the note changed since it was last read (editor open, sync, a plugin stamping it), the edit still lands on the right line. If the target no longer resolves, nothing is written and the action reports `failed`, or `skipped-already` when the content is already in place. For the guarded kinds in this list, the [stale-write guard](#stale-write-guards) runs in the same place, on the same content, so no other change can come between the comparison and the write. ([#180](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/180), [#183](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/183), [#185](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/185))
 
 ## Path safety
 

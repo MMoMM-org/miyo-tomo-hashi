@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -10,8 +11,17 @@ import { defineConfig } from "vitest/config";
  * output folder (live runs only). Never part of `npm test` (vitest.config.ts excludes
  * it). Reporters are given as paths so this config imports no local module (vite
  * native config loader).
+ *
+ * `obsidian` resolves to the unit-test mock: the spec 009 guard walks compute their seed's
+ * expectations with Hashi's own guard code (src/actions/guards), which imports `obsidian` through
+ * src/util/paths. That is node-side code of the check only; the Obsidian under test is another process.
  */
 export default defineConfig({
+	resolve: {
+		alias: {
+			obsidian: fileURLToPath(new URL("./test/__mocks__/obsidian.ts", import.meta.url)),
+		},
+	},
 	test: {
 		globals: true,
 		environment: "node",

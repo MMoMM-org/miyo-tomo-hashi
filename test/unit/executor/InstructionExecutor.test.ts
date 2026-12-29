@@ -26,7 +26,7 @@ import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { InstructionExecutor } from "../../../src/executor/InstructionExecutor.js";
 import { executionStore, selectKind, selectProgress } from "../../../src/executor/executionStore.js";
 import { Store } from "../../../src/util/store.js";
-import type { RunState, Clock, ValidationOutcome } from "../../../src/executor/state.js";
+import type { ActionOutcome, RunState, Clock, ValidationOutcome } from "../../../src/executor/state.js";
 import type { InstructionSet, Action } from "../../../src/schema/types.js";
 import { DEFAULT_SETTINGS, type PluginSettings } from "../../../src/types/index.js";
 import type { HookOutcome } from "../../../src/hooks/HookRunner.js";
@@ -1690,6 +1690,83 @@ describe("InstructionExecutor — cleanup after full apply (#146)", () => {
 		for (const p of [bad.json, bad.md, bad.suggestions]) expect(await vault.exists(p)).toBe(true);
 	});
 
+	// Spec 009 F4-AC6: only a source named by a deletion that is not applied
+	// stays. Real sets list the suggestions doc in tomo.sources and no
+	// delete_source names it; if it stayed while the instructions doc went,
+	// Tomo would build the set again.
+	it("trashes a source no deletion names (the suggestions doc), then the .md, then the .json", async () => {
+		const vault = await freshVault();
+		await vault.create("inbox/a.md", "a");
+		const set = await seedSet(vault, "2026-12-28_a", [makeMoveNote("I01", "inbox/a.md", "notes/a.md")]);
+		const order: string[] = [];
+		const realTrash = vault.trash.bind(vault);
+		vi.spyOn(vault, "trash").mockImplementation(async (path) => {
+			order.push(path);
+			await realTrash(path);
+		});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		await makeExecutor(vault, { cleanupAfterFullApply: true }).execute({
+			kind: "single-file",
+			sourcePath: set.json,
+		});
+		const warned = warn.mock.calls.map((args) => args.join(" "));
+		warn.mockRestore();
+
+		expect(order).toEqual([set.suggestions, set.md, set.json]);
+		for (const p of [set.suggestions, set.md, set.json]) expect(await vault.exists(p)).toBe(false);
+		expect(warned.filter((line) => line.includes("cleanup"))).toEqual([]);
+	});
+
+	it("counts a deletion applied in this run: its source is gone and the set is cleaned up", async () => {
+		const vault = await freshVault();
+		await vault.create("inbox/a.md", "a");
+		const set = await seedSet(vault, "2026-12-28_a", [
+			makeMoveNote("I01", "inbox/a.md", "notes/a.md"),
+			makeDeleteSource("D01", `${INBOX}/2026-12-28_a_suggestions.md`, undefined, ["I01"]),
+		]);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		await makeExecutor(vault, { cleanupAfterFullApply: true }).execute({
+			kind: "single-file",
+			sourcePath: set.json,
+		});
+		const warned = warn.mock.calls.map((args) => args.join(" "));
+		warn.mockRestore();
+
+		for (const p of [set.suggestions, set.md, set.json]) expect(await vault.exists(p)).toBe(false);
+		expect(warned.some((line) => line.includes("source kept"))).toBe(false);
+	});
+
+	it("does not clean up a set with a refused action", async () => {
+		const vault = await freshVault();
+		await vault.create("inbox/a.md", "a");
+		const refusedDeletion = {
+			...makeDeleteSource("D01", `${INBOX}/2026-12-28_a_suggestions.md`, undefined, ["I01"]),
+			expected_body_sha256: "0".repeat(64),
+		} as Action;
+		const set = await seedSet(vault, "2026-12-28_a", [
+			makeMoveNote("I01", "inbox/a.md", "notes/a.md"),
+			refusedDeletion,
+		]);
+		const executor = makeExecutor(vault, { cleanupAfterFullApply: true });
+		const outcomes = new Map<string, ActionOutcome | null>();
+		const unsubscribe = executor.state.subscribe((state) => {
+			if (state.kind !== "summary") return;
+			for (const record of state.records) outcomes.set(record.id, record.outcome);
+		});
+
+		await executor.execute({ kind: "single-file", sourcePath: set.json });
+		unsubscribe();
+
+		expect(outcomes.get("I01")).toEqual({ kind: "applied" });
+		expect(outcomes.get("D01")).toMatchObject({
+			kind: "failed",
+			refusal: { field: "expected_body_sha256", path: set.suggestions },
+		});
+		for (const p of [set.json, set.md, set.suggestions]) expect(await vault.exists(p)).toBe(true);
+	});
+
 	it("does not clean up when the user cancels at the confirm preview", async () => {
 		const vault = await freshVault();
 		await vault.create("inbox/a.md", "a");
@@ -1985,5 +2062,65 @@ describe("InstructionExecutor — after-hook fires only when the handler did not
 
 		expect(hookCalls(hookRunner.run)).toEqual(["before-move_note"]);
 		expect(await vault.exists(origin)).toBe(true);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Spec 009: link_to_moc entries sharing a new_section (F5-AC4, F5-AC5)
+// ---------------------------------------------------------------------------
+
+describe("InstructionExecutor — link_to_moc entries sharing a new_section", () => {
+	const MOC = "notes/moc.md";
+	const MOC_BEFORE = "# MOC\n- [[Old]]\n\n> [!info] Footer\n> up:: [[Home]]\n";
+
+	/** One move_note + one link_to_moc per note; the link waits for its move. */
+	function makeSectionSet(names: readonly string[]): InstructionSet {
+		const moves = names.map((name, i) => makeMoveNote(`I0${i + 1}`, `inbox/${name}.md`, `notes/${name}.md`));
+		const links = names.map(
+			(name, i): Action => ({
+				action: "link_to_moc",
+				id: `I1${i + 1}`,
+				target_moc: MOC,
+				target_moc_path: MOC,
+				line_to_add: `- [[${name}]]`,
+				anchor: { type: "callout", value: "[!info] Footer" },
+				placement: "before",
+				new_section: "Topics",
+				depends_on: [`I0${i + 1}`],
+			}),
+		);
+		return makeInstructionSet([...moves, ...links]);
+	}
+
+	async function run(movable: readonly string[]): Promise<{ counts: Awaited<ReturnType<InstructionExecutor["execute"]>>; moc: string }> {
+		const vault = new FakeVaultFS();
+		const sourcePath = `${INBOX}/section_instructions.json`;
+		const set = makeSectionSet(["One", "Two", "Three"]);
+		await vault.createFolder(INBOX);
+		await vault.create(sourcePath, JSON.stringify(set, null, 2) + "\n");
+		await vault.createFolder("inbox");
+		await vault.createFolder("notes");
+		await vault.create(MOC, MOC_BEFORE);
+		for (const name of movable) await vault.create(`inbox/${name}.md`, `# ${name}`);
+
+		const { executor } = makeSingleFileExecutor(vault, set);
+		const counts = await executor.execute({ kind: "single-file", sourcePath });
+		return { counts, moc: await vault.read(MOC) };
+	}
+
+	it("F5-AC4: one note cannot be moved → the heading once, the other two entries in id order", async () => {
+		const { counts, moc } = await run(["One", "Three"]);
+
+		expect(counts.failed).toBe(1);
+		expect(counts["skipped-dependency"]).toBe(1);
+		expect(moc).toBe("# MOC\n- [[Old]]\n\n## Topics\n\n- [[One]]\n- [[Three]]\n\n> [!info] Footer\n> up:: [[Home]]\n");
+	});
+
+	it("F5-AC5: no note can be moved → no heading, the MOC is untouched", async () => {
+		const { counts, moc } = await run([]);
+
+		expect(counts.failed).toBe(3);
+		expect(counts["skipped-dependency"]).toBe(3);
+		expect(moc).toBe(MOC_BEFORE);
 	});
 });

@@ -12,11 +12,13 @@
  * [ref: PRD/F4]
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { changedUnderneath } from "./changedUnderneath.js";
 import { updateTracker } from "../../../src/actions/updateTracker.js";
 import type { UpdateTrackerAction } from "../../../src/schema/types.js";
+import { EXPECTATIONS } from "../../../src/actions/guards/expectations.js";
+import { parseRefusalReason } from "../../../src/actions/guards/refusal.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -597,5 +599,190 @@ describe("updateTracker — CRLF notes behave like LF notes and stay CRLF", () =
 
 		expect(outcome.kind).toBe("applied");
 		expect(await vault.read(DAILY_PATH)).toBe("## mood\r\n> mood:: good\r\nafter\r\n");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// update_tracker — stale-write guard (schema v5, spec 009 F2-AC4 to F2-AC7)
+// ---------------------------------------------------------------------------
+
+describe("updateTracker — v5 expected_value guard", () => {
+	const NOTES = {
+		inline_field: (value: string) => `# Daily\nmood::${value === "" ? "" : ` ${value}`}\nafter\n`,
+		callout_body: (value: string) => `## mood\n> mood::${value === "" ? "" : ` ${value}`}\nafter\n`,
+	} as const;
+
+	const run = async (content: string, overrides: Partial<UpdateTrackerAction>) => {
+		const vault = new FakeVaultFS();
+		await vault.create(DAILY_PATH, content);
+		const outcome = await updateTracker(makeAction(overrides), makeCtx(vault));
+		return { outcome, after: await vault.read(DAILY_PATH) };
+	};
+
+	const expectRefused = (outcome: Awaited<ReturnType<typeof updateTracker>>) => {
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind !== "failed") return;
+		const refusal = { field: "expected_value", path: DAILY_PATH };
+		expect(outcome.refusal).toEqual(refusal);
+		expect(parseRefusalReason(outcome.reason)).toEqual(refusal);
+	};
+
+	describe.each(["inline_field", "callout_body"] as const)("%s", (syntax) => {
+		const note = NOTES[syntax];
+
+		it("found value equals expected_value → the new value is written", async () => {
+			const { outcome, after } = await run(note("ok"), { syntax, value: "good", expected_value: "ok" });
+
+			expect(outcome.kind).toBe("applied");
+			expect(after).toBe(note("good"));
+		});
+
+		it("found value differs → refused, nothing written, no value in the reason", async () => {
+			const { outcome, after } = await run(note("bad"), { syntax, value: "good", expected_value: "ok" });
+
+			expectRefused(outcome);
+			expect(after).toBe(note("bad"));
+			if (outcome.kind === "failed") {
+				for (const text of ["bad", "good", "ok"]) expect(outcome.reason).not.toContain(text);
+			}
+		});
+
+		it('expected "" with a blank field → written', async () => {
+			const { outcome, after } = await run(note(""), { syntax, value: "good", expected_value: "" });
+
+			expect(outcome.kind).toBe("applied");
+			expect(after).toBe(note("good"));
+		});
+
+		it.each(["0", "false"])('expected "" with %s present → refused: it is a value', async (present) => {
+			const { outcome, after } = await run(note(present), { syntax, value: "good", expected_value: "" });
+
+			expectRefused(outcome);
+			expect(after).toBe(note(present));
+		});
+
+		it("an expected value with a blank field → refused", async () => {
+			const { outcome, after } = await run(note(""), { syntax, value: "good", expected_value: "0" });
+
+			expectRefused(outcome);
+			expect(after).toBe(note(""));
+		});
+
+		it("already at the target → skipped-already before the compare", async () => {
+			const { outcome, after } = await run(note("good"), { syntax, value: "good", expected_value: "ok" });
+
+			expect(outcome.kind).toBe("skipped-already");
+			expect(after).toBe(note("good"));
+		});
+
+		it("CRLF note: an unchanged value is written and the note stays CRLF", async () => {
+			const crlf = (value: string) => note(value).replace(/\n/g, "\r\n");
+			const { outcome, after } = await run(crlf("ok"), { syntax, value: "good", expected_value: "ok" });
+
+			expect(outcome.kind).toBe("applied");
+			expect(after).toBe(crlf("good"));
+		});
+
+		it("CRLF note: a changed value is refused and the note is untouched", async () => {
+			const crlf = (value: string) => note(value).replace(/\n/g, "\r\n");
+			const { outcome, after } = await run(crlf("bad"), { syntax, value: "good", expected_value: "ok" });
+
+			expectRefused(outcome);
+			expect(after).toBe(crlf("bad"));
+		});
+
+		it("no expected_value (v3/v4) → overwrites whatever is there, as before", async () => {
+			const { outcome, after } = await run(note("bad"), { syntax, value: "good" });
+
+			expect(outcome.kind).toBe("applied");
+			expect(after).toBe(note("good"));
+		});
+	});
+
+	it("inline_field: a bracketed field is guarded on its own value", async () => {
+		const stale = await run("Today [mood:: bad] so far\n", { value: "good", expected_value: "ok" });
+		expectRefused(stale.outcome);
+		expect(stale.after).toBe("Today [mood:: bad] so far\n");
+
+		const fresh = await run("Today [mood:: ok] so far\n", { value: "good", expected_value: "ok" });
+		expect(fresh.outcome.kind).toBe("applied");
+		expect(fresh.after).toBe("Today [mood:: good] so far\n");
+	});
+
+	it("the found value is compared trimmed", async () => {
+		const { outcome, after } = await run("mood::   ok  \n", { value: "good", expected_value: "ok" });
+
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("mood:: good\n");
+	});
+
+	it("field missing → today's text, no refusal", async () => {
+		const { outcome } = await run("# Daily\n", { value: "good", expected_value: "ok" });
+
+		expect(outcome).toEqual({ kind: "failed", reason: "Tracker field not found: mood" });
+	});
+
+	it("callout section missing → today's text, no refusal", async () => {
+		const { outcome } = await run("# Daily\n", { syntax: "callout_body", value: "good", expected_value: "ok" });
+
+		expect(outcome).toEqual({ kind: "failed", reason: "Section not found: mood" });
+	});
+
+	describe("checkbox → no check", () => {
+		it.each([
+			["ticks", "- [ ] Sport\n", true, "- [x] Sport\n"],
+			["unticks", "- [x] Sport\n", false, "- [ ] Sport\n"],
+		] as const)("%s with a stale expected_value", async (_name, before, value, expected) => {
+			// The expectation names the opposite of what the note holds.
+			const { outcome, after } = await run(before, {
+				syntax: "checkbox",
+				field: "Sport",
+				value,
+				expected_value: value ? "true" : "",
+			});
+
+			expect(outcome.kind).toBe("applied");
+			expect(after).toBe(expected);
+		});
+
+		it("ticks without expected_value", async () => {
+			const { outcome, after } = await run("- [ ] Sport\n", { syntax: "checkbox", field: "Sport", value: true });
+
+			expect(outcome.kind).toBe("applied");
+			expect(after).toBe("- [x] Sport\n");
+		});
+	});
+
+	// The handler observes through the registry (ADR-3). `null` is unreachable
+	// while both share the locator; pinned so the write never goes unguarded.
+	describe("observation comes from the registry", () => {
+		afterEach(() => vi.restoreAllMocks());
+
+		it.each(["inline_field", "callout_body"] as const)(
+			"%s: asks the registry for the observation",
+			async (syntax) => {
+				const observe = vi.spyOn(EXPECTATIONS.update_tracker, "observe");
+				const content = NOTES[syntax]("ok");
+
+				const { outcome } = await run(content, { syntax, value: "good", expected_value: "ok" });
+
+				expect(outcome.kind).toBe("applied");
+				expect(observe).toHaveBeenCalledTimes(1);
+				expect(observe.mock.calls[0]?.[0]).toBe(content);
+			},
+		);
+
+		it.each(["inline_field", "callout_body"] as const)(
+			"%s: fails closed when the registry cannot observe: no write, no refusal",
+			async (syntax) => {
+				vi.spyOn(EXPECTATIONS.update_tracker, "observe").mockReturnValue(null);
+				const content = NOTES[syntax]("ok");
+
+				const { outcome, after } = await run(content, { syntax, value: "good", expected_value: "ok" });
+
+				expect(outcome).toEqual({ kind: "failed", reason: "Tracker field not found: mood" });
+				expect(after).toBe(content);
+			},
+		);
 	});
 });

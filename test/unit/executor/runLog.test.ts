@@ -21,6 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { RunLogWriter } from "../../../src/executor/runLog.js";
 import { buildRunLogFilename, resolveCollisionFreePath } from "../../../src/util/filenames.js";
+import { refusalReason } from "../../../src/actions/guards/refusal.js";
 import type { ActionRecord, ActionOutcome } from "../../../src/executor/state.js";
 import type { RunLogStartMeta } from "../../../src/executor/runLog.js";
 
@@ -545,6 +546,148 @@ describe("RunLogWriter.finalize — retention", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Guard refusals (spec 009 T4.7, F6-AC1 log side)
+// ---------------------------------------------------------------------------
+
+describe("RunLogWriter — guard refusals (spec 009)", () => {
+	const FILE = "2026-04-29_1432_instructions.json";
+	const REFUSAL_REASON = refusalReason("update_tracker", "expected_value", "Daily/2026-04-29.md");
+	const refused: ActionOutcome = {
+		kind: "failed",
+		reason: REFUSAL_REASON,
+		refusal: { field: "expected_value", path: "Daily/2026-04-29.md" },
+	};
+
+	async function finalizedLog(
+		outcomes: readonly ActionOutcome[],
+		retention: "always" | "only-after-failed" = "always",
+	): Promise<{ vault: FakeVaultFS; path: string }> {
+		const vault = new FakeVaultFS();
+		const writer = new RunLogWriter(vault);
+		const path = await writer.start(makeStartMeta());
+		outcomes.forEach((outcome, i) => {
+			const id = `I${String(i + 1).padStart(2, "0")}`;
+			writer.appendRecord(makeRecord(FILE, id, "update_tracker", "tracker", outcome));
+		});
+		await writer.finalize(FIXED_END, retention);
+		return { vault, path };
+	}
+
+	function frontmatter(content: string): string[] {
+		const lines = content.split("\n");
+		return lines.slice(1, lines.indexOf("---", 1));
+	}
+
+	function totalsBlock(content: string): string[] {
+		const lines = frontmatter(content);
+		return lines.slice(lines.indexOf("totals:") + 1);
+	}
+
+	/** The top-level `refused:` lines of the frontmatter (exactly one is expected). */
+	function refusedField(content: string): string[] {
+		return frontmatter(content).filter((l) => l.startsWith("refused:"));
+	}
+
+	it("writes `refused` as a top-level field right after log_format_version, never under totals", async () => {
+		// Kokoro ADR-014: a new key under `totals` would need a version bump,
+		// a new optional top-level field does not. So the count sits beside
+		// `totals`, and the `totals` block keeps its version-1 keys.
+		const { vault, path } = await finalizedLog([refused, { kind: "applied" }]);
+
+		expect(frontmatter(await vault.read(path))).toEqual([
+			"log_format_version: 1",
+			"refused: 1",
+			"tomo_skip_inbox_analysis: true",
+			"started: 2026-04-29T14:32:00",
+			"ended:   2026-04-29T14:32:18",
+			"mode: confirm",
+			"sources:",
+			"  - 2026-04-29_1432_instructions.json",
+			"totals:",
+			"  applied: 1",
+			"  skipped-already: 0",
+			"  skipped-dependency: 0",
+			"  skipped-cancelled: 0",
+			"  failed: 1",
+		]);
+	});
+
+	it("`refused` is the subset of `totals.failed` that are refusals", async () => {
+		// Decision (ADR-2): a refusal IS a failed outcome, so `failed` keeps
+		// counting it and `refused` says how many of those were refusals.
+		// 2 refusals + 1 ordinary failure → failed: 3, refused: 2.
+		const { vault, path } = await finalizedLog([
+			refused,
+			{ kind: "failed", reason: "target missing" },
+			refused,
+			{ kind: "applied" },
+		]);
+
+		const content = await vault.read(path);
+		expect(totalsBlock(content)).toEqual([
+			"  applied: 1",
+			"  skipped-already: 0",
+			"  skipped-dependency: 0",
+			"  skipped-cancelled: 0",
+			"  failed: 3",
+		]);
+		expect(refusedField(content)).toEqual(["refused: 2"]);
+	});
+
+	it("writes `refused: 0` when nothing was refused", async () => {
+		const { vault, path } = await finalizedLog([{ kind: "failed", reason: "target missing" }]);
+
+		const content = await vault.read(path);
+		expect(totalsBlock(content)).toContain("  failed: 1");
+		expect(refusedField(content)).toEqual(["refused: 0"]);
+	});
+
+	it("writes `refused: 0` for a run without any failure", async () => {
+		const { vault, path } = await finalizedLog([{ kind: "applied" }]);
+
+		expect(refusedField(await vault.read(path))).toEqual(["refused: 0"]);
+	});
+
+	it("counts a refusal from the marker, not from the reason text", async () => {
+		// A failure whose reason merely reads like a refusal carries no marker.
+		const { vault, path } = await finalizedLog([{ kind: "failed", reason: REFUSAL_REASON }]);
+
+		expect(refusedField(await vault.read(path))).toEqual(["refused: 0"]);
+	});
+
+	it("a validation failure is failed, never refused", async () => {
+		const vault = new FakeVaultFS();
+		const writer = new RunLogWriter(vault);
+		const path = await writer.start(makeStartMeta());
+		writer.appendValidationFailure({ fileId: FILE, message: "bad set" });
+		await writer.finalize(FIXED_END, "always");
+
+		const content = await vault.read(path);
+		expect(totalsBlock(content)).toContain("  failed: 1");
+		expect(refusedField(content)).toEqual(["refused: 0"]);
+	});
+
+	it("the table row of a refusal stays `failed` with the refusal reason", async () => {
+		const { vault, path } = await finalizedLog([refused]);
+
+		const row = (await vault.read(path)).split("\n").find((l) => l.startsWith("| I01 |"));
+		expect(row).toBe(`| I01 | update_tracker | tracker | failed | ${REFUSAL_REASON} |`);
+	});
+
+	it("retention=only-after-failed keeps a refusal-only log", async () => {
+		const { vault, path } = await finalizedLog([refused, { kind: "applied" }], "only-after-failed");
+
+		expect(await vault.exists(path)).toBe(true);
+	});
+
+	it("log_format_version stays 1 with the added field", async () => {
+		const { vault, path } = await finalizedLog([refused]);
+
+		expect(await vault.read(path)).toContain("log_format_version: 1\n");
+	});
+});
+
+// ---------------------------------------------------------------------------
 // I## column is plain text (deep-link removed, ADR-8, T4.3)
 // ---------------------------------------------------------------------------
 //
@@ -556,6 +699,50 @@ describe("RunLogWriter.finalize — retention", () => {
 // exists. `outcomeSource.parseIdCell` (Phase 2) keeps parsing the legacy
 // wikilink form for logs already written to users' vaults — see
 // outcomeSource.test.ts's dual-format guard.
+
+describe("RunLogWriter — single-action marker (spec 009 T5.3)", () => {
+	const SOURCE = "2026-04-29_1432_instructions.json";
+
+	async function logOf(meta: RunLogStartMeta): Promise<string> {
+		const vault = new FakeVaultFS();
+		const writer = new RunLogWriter(vault);
+		const path = await writer.start(meta);
+		writer.appendRecord(makeRecord(SOURCE, "I07", "update_tracker", "Set mood", { kind: "applied" }));
+		await writer.finalize(FIXED_END, "always");
+		return vault.read(path);
+	}
+
+	it("names the one action as a top-level field right after `refused:`", async () => {
+		const lines = (await logOf(makeStartMeta({ singleAction: "I07" }))).split("\n");
+
+		expect(lines.slice(0, 4)).toEqual([
+			"---",
+			"log_format_version: 1",
+			"refused: 0",
+			"single_action: I07",
+		]);
+	});
+
+	it("omits the field for a run of the whole set", async () => {
+		const content = await logOf(makeStartMeta());
+
+		expect(content).not.toContain("single_action");
+		expect(content.split("\n").slice(0, 4)).toEqual([
+			"---",
+			"log_format_version: 1",
+			"refused: 0",
+			"tomo_skip_inbox_analysis: true",
+		]);
+	});
+
+	it("keeps the format version and adds no key to `totals`", async () => {
+		const content = await logOf(makeStartMeta({ singleAction: "I07" }));
+		const totals = content.slice(content.indexOf("totals:"), content.indexOf("\n---", 4));
+
+		expect(content).toContain("log_format_version: 1");
+		expect(totals).not.toContain("single_action");
+	});
+});
 
 describe("RunLogWriter — I## column is plain text", () => {
 	const SOURCE = "2026-05-01_1008_instructions.json";
@@ -693,6 +880,7 @@ describe("RunLogWriter — cleanup section (#146)", () => {
 			fileId: SRC,
 			trashed: ["tomo-inbox/s.md", "tomo-inbox/2026-04-29_1432_instructions.md", SRC],
 			warnings: ["source already gone: tomo-inbox/p.md"],
+			stopped: false,
 		});
 		await writer.finalize(FIXED_END, "always");
 		const content = await vault.read(path);
@@ -728,7 +916,7 @@ describe("RunLogWriter — cleanup section (#146)", () => {
 		const writer2 = new RunLogWriter(vault2);
 		const path2 = await writer2.start(makeStartMeta({ sources: [SRC] }));
 		writer2.appendRecord(makeRecord(SRC, "I01", "create_moc", "a → b", { kind: "applied" }));
-		writer2.appendCleanup({ fileId: SRC, trashed: [], warnings: ["trash failed: x"] });
+		writer2.appendCleanup({ fileId: SRC, trashed: [], warnings: ["trash failed: x"], stopped: true });
 		await writer2.finalize(FIXED_END, "only-after-failed");
 		expect(await vault2.exists(path2)).toBe(false);
 	});

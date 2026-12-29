@@ -16,6 +16,7 @@ import {
 	extractFrontmatter,
 	ObsidianSuggestionsDoc,
 } from "../../../src/suggestions/ObsidianSuggestionsDoc.js";
+import { setDailyTrackerAccepted } from "../../../src/suggestions/transforms/daily.js";
 import type { EditModel, SuggestionsWire } from "../../../src/types/suggestions.js";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import type { VaultFS } from "../../../src/vault/VaultFS.js";
@@ -115,6 +116,42 @@ describe("ObsidianSuggestionsDoc.save()", () => {
 		expect(written.daily_updates).toEqual(rawFixture.daily_updates);
 		expect(written.tag_handler_groups).toEqual(rawFixture.tag_handler_groups);
 		expect(written.run_id).toBe("edited-run-id");
+	});
+
+	// spec 009: trackers[].current_value is Tomo's read-only field. A save
+	// after an edit must write each of its three states back as loaded.
+	it("writes trackers' current_value back untouched: a value, the empty string, null and absent", async () => {
+		const tracker = {
+			field: "mood",
+			value: "6",
+			reason: "mentioned in log",
+			source_stem: "call-vendor",
+			source_item_key: "100 Inbox/call-vendor.md",
+			accepted: false,
+		};
+		const trackers = [
+			{ ...tracker, current_value: "7" },
+			{ ...tracker, field: "sleep", current_value: "" },
+			{ ...tracker, field: "steps", current_value: null },
+			{ ...tracker, field: "water" },
+		];
+		const [firstDaily, ...otherDailies] = rawFixture.daily_updates;
+		const raw = {
+			...rawFixture,
+			daily_updates: [{ ...firstDaily, trackers }, ...otherDailies],
+		};
+		const vault = new FakeVaultFS();
+		await vault.create(DOC_PATH, JSON.stringify(raw, null, 2) + "\n");
+		const adapter = new ObsidianSuggestionsDoc(vault);
+		const model = await adapter.load(DOC_PATH);
+
+		await adapter.save(setDailyTrackerAccepted(model, firstDaily?.date ?? "", 0, true));
+
+		const written = JSON.parse(await vault.read(DOC_PATH)) as SuggestionsWire;
+		const writtenTrackers = written.daily_updates[0]?.trackers ?? [];
+		expect(writtenTrackers[0]).toEqual({ ...trackers[0], accepted: true });
+		expect(writtenTrackers.slice(1)).toEqual(trackers.slice(1));
+		expect(writtenTrackers[3]).not.toHaveProperty("current_value");
 	});
 
 	it("does not write when the model is not dirty", async () => {

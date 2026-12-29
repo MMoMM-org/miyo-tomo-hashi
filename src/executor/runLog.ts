@@ -51,6 +51,13 @@ export interface RunLogStartMeta {
 	readonly startedAt: Date;
 	readonly mode: ExecutionMode;
 	readonly sources: readonly string[];
+	/**
+	 * Set for a run of ONE action of a set (spec 009 ADR-6, "Apply anyway"):
+	 * the id of that action. Such a log holds one row and says nothing about
+	 * the set's other actions, so a reader must not take it for the last run
+	 * of the set — `outcomeSource` lays it over that run instead.
+	 */
+	readonly singleAction?: string;
 }
 
 export interface ValidationFailure {
@@ -141,14 +148,8 @@ export class RunLogWriter {
 
 		// Retention gate first — under write-once, a suppressed log is simply
 		// never created (the pre-write-once design created a placeholder in
-		// start() and trashed it here). No failures + only-after-failed → no
-		// file, no I/O.
-		if (
-			retention === "only-after-failed" &&
-			computeTotals(this.entries).failed === 0
-		) {
-			return;
-		}
+		// start() and trashed it here). Nothing to keep → no file, no I/O.
+		if (!keepsLog(retention, computeTotals(this.entries))) return;
 
 		const content = renderLog(this.meta, endedAt, this.entries, this.cleanups);
 		await this.vault.create(this.logPath, content);
@@ -209,6 +210,13 @@ function renderFrontmatter(
 	return [
 		"---",
 		`log_format_version: ${LOG_FORMAT_VERSION}`,
+		// Top-level, not under `totals`: by the version policy of Kokoro
+		// ADR-014 a new `totals` key needs a version bump, a new optional
+		// top-level field does not. Always written, `0` included.
+		`refused: ${totals?.refused ?? 0}`,
+		// Optional and top-level for the same reason; a run of the whole set
+		// omits it, so the logs of such runs are byte-identical to before.
+		...(meta.singleAction !== undefined ? [`single_action: ${meta.singleAction}`] : []),
 		// Run-logs land in the ingested inbox folder Tomo's /inbox scans.
 		// This producer-declared flag is the Tomo↔Hashi contract: Tomo's
 		// Step 2b skip-flag pre-filter marks the item done without
@@ -345,7 +353,25 @@ interface Totals {
 	"skipped-already": number;
 	"skipped-dependency": number;
 	"skipped-cancelled": number;
+	/** Every failed outcome, guard refusals included (a refusal IS a failure). */
 	failed: number;
+	/**
+	 * The subset of `failed` that are guard refusals — never added on top.
+	 * Counted with the totals, but rendered as its own top-level frontmatter
+	 * field, never as a key of the `totals:` block (Kokoro ADR-014).
+	 */
+	refused: number;
+}
+
+/**
+ * Retention predicate. `only-after-failed` keeps the log of any run with a
+ * failed outcome. A refusal-only run must keep its log (it is the user's only
+ * record of what was refused), so refusals are named here on their own: the
+ * log survives even if `failed` ever stops counting them.
+ */
+function keepsLog(retention: RunLogRetention, totals: Totals): boolean {
+	if (retention === "always") return true;
+	return totals.failed > 0 || totals.refused > 0;
 }
 
 function computeTotals(entries: readonly BufferedEntry[]): Totals {
@@ -355,6 +381,7 @@ function computeTotals(entries: readonly BufferedEntry[]): Totals {
 		"skipped-dependency": 0,
 		"skipped-cancelled": 0,
 		failed: 0,
+		refused: 0,
 	};
 
 	for (const entry of entries) {
@@ -369,7 +396,11 @@ function computeTotals(entries: readonly BufferedEntry[]): Totals {
 			case "skipped-already": t["skipped-already"]++; break;
 			case "skipped-dependency": t["skipped-dependency"]++; break;
 			case "skipped-cancelled": t["skipped-cancelled"]++; break;
-			case "failed": t.failed++; break;
+			case "failed":
+				t.failed++;
+				// The marker decides, never the reason text.
+				if (outcome.refusal !== undefined) t.refused++;
+				break;
 		}
 	}
 

@@ -10,8 +10,10 @@
  *
  * Two trusted sources, in priority order:
  *   1. the in-session `executionStore` summary, when it covers this exact set;
- *   2. otherwise the newest run log whose frontmatter `sources:` includes this
- *      exact set path, parsed row by row out of that set's own table section.
+ *   2. otherwise the newest run log OF THE WHOLE SET whose frontmatter
+ *      `sources:` includes this exact set path, parsed row by row out of that
+ *      set's own table section — with every newer single-action log of the
+ *      set laid over it (see "The overlay" below).
  * Anything else — no log, an unreadable log, a log about another set, a log
  * without a section for this set — is `NO_TRUSTED_SIGNAL`.
  *
@@ -28,9 +30,27 @@
  * unlocking an action the newer run already applied). Both branches therefore
  * return no signal instead of reaching further back. The cost is bounded: the
  * user runs the set, and the in-session summary outranks the run-log path
- * anyway. Note the traversal is newest-first and stops at the first match, so
- * only a candidate NEWER than the newest matching log can block resolution —
- * a corrupt older log is never even opened.
+ * anyway. Note the traversal is newest-first and stops at the first log of
+ * the whole set, so only a candidate NEWER than that log can block resolution
+ * — a corrupt older log is never even opened.
+ *
+ * The overlay (spec 009 T5.3). "Apply anyway" runs ONE action and writes a
+ * run log of its own, marked `single_action: <id>` in the frontmatter. That
+ * log is the last word on its one action and has no word at all on the
+ * others, so it is not "the newest matching log" of the rule above: read as
+ * one, it would leave every other card without an outcome and take their
+ * refusals — and the Drop they offer — off the screen after a reload. So the
+ * traversal collects the marked logs it passes, keeps going to the newest log
+ * of the whole set, and lays the collected rows over that log's outcomes,
+ * newest first per action. Nothing but the marked action's row is taken from
+ * a marked log. This is not reaching back past an answer: for every other
+ * action the log of the whole set IS still the newest answer there is.
+ *
+ * The same policy holds for each log the overlay needs. An unreadable
+ * candidate, a marked log without this set's section or without an action
+ * id, a missing or sectionless log of the whole set: no signal. In
+ * particular marked logs ALONE are no signal — one known action among
+ * unknown ones would show the others as "not attempted", which nothing says.
  *
  * Pure with respect to its injected `deps` (vault + run-state accessor), so it
  * is testable without an Obsidian runtime or the module-level store singleton.
@@ -39,7 +59,8 @@
  * View/Secondary Flow; SDD/Implementation Gotchas — run-log source matching]
  */
 
-import type { ActionOutcome, RunState } from "../../executor/state.js";
+import { parseRefusalReason } from "../../actions/guards/refusal.js";
+import type { ActionOutcome, Refusal, RunState } from "../../executor/state.js";
 import type { Action, InstructionSet } from "../../schema/types.js";
 import type { VaultFS } from "../../vault/VaultFS.js";
 
@@ -125,7 +146,8 @@ function outcomesFromSummary(
 }
 
 // ---------------------------------------------------------------------------
-// Source 2 — the newest confidently source-matched run log
+// Source 2 — the newest confidently source-matched run log of the whole set,
+// under the single-action logs written since
 // ---------------------------------------------------------------------------
 
 /**
@@ -153,6 +175,11 @@ async function outcomesFromRunLog(
 		return null;
 	}
 
+	// What the single-action logs newer than the set's last run say, each
+	// about its one action. Filled newest-first, so the first entry per id is
+	// the one that stands.
+	const overlay = new Map<ActionId, ActionOutcome | null>();
+
 	for (const candidate of sortNewestFirst(children)) {
 		let raw: string;
 		try {
@@ -166,12 +193,54 @@ async function outcomesFromRunLog(
 		}
 		if (!sourcesInclude(raw, sourcePath)) continue;
 
-		// The newest matching log IS the last word on this set. If its table
-		// cannot be located, refuse for the same reason — falling back to an
-		// older log would present superseded outcomes as current.
-		return parseSectionRows(raw, sourcePath, knownIds);
+		const rows = parseSectionRows(raw, sourcePath, knownIds);
+		// The newest matching log IS the last word on what it covers. If its
+		// table cannot be located, refuse for the same reason — falling back
+		// to an older log would present superseded outcomes as current.
+		if (rows === null) return null;
+
+		const single = singleActionOf(raw);
+		if (single === null) {
+			// The newest log of the whole set: the base the overlay lies on.
+			const map = new Map(rows);
+			for (const [id, outcome] of overlay) {
+				if (outcome === null) map.delete(id);
+				else map.set(id, outcome);
+			}
+			return map;
+		}
+
+		// A marked log that does not say which action it ran is a log we
+		// cannot understand.
+		if (single === "") return null;
+		// An id the set no longer has never enters `rows`, so it adds nothing.
+		// A row without a usable outcome (`pending`) is kept as "no outcome":
+		// it still supersedes what older logs say about this action.
+		if (knownIds.has(single) && !overlay.has(single)) {
+			overlay.set(single, rows.get(single) ?? null);
+		}
 	}
 
+	// No log of the whole set — with or without single-action logs.
+	return null;
+}
+
+/**
+ * The action a single-action run log is about (`single_action: <id>`, a
+ * top-level frontmatter field `RunLogWriter` writes for such a run only):
+ * the id, `""` when the field is there without one, `null` when the log has
+ * no such field and is therefore the log of a run of the whole set.
+ */
+function singleActionOf(raw: string): ActionId | null {
+	const lines = raw.split(/\r?\n/); // CRLF-tolerant, as in sourcesInclude
+	if (lines[0]?.trim() !== "---") return null;
+	for (let i = 1; i < lines.length; i++) {
+		const line = lines[i] ?? "";
+		if (line.trim() === "---") return null; // end of frontmatter
+		// Top-level only: an indented line belongs to `sources:` or `totals:`.
+		const field = /^single_action:(.*)$/.exec(line);
+		if (field !== null) return (field[1] ?? "").trim();
+	}
 	return null;
 }
 
@@ -298,12 +367,22 @@ function parseIdCell(cell: string): ActionId | null {
  * failure / hook note; they ride along in `reason` because they are part of
  * what the run reported about that action, and the card shows the reason
  * verbatim.
+ *
+ * A guard refusal is a `failed` row too (spec 009 ADR-2): the log keeps only
+ * its reason, so the `refusal` marker the in-session summary carries is
+ * rebuilt here. After a reload both sources then answer alike, and the Fixer
+ * keeps branching on the marker, never on the text.
  */
 function parseOutcome(outcomeCell: string, errorCell: string): ActionOutcome | null {
 	if (outcomeCell === "applied") return { kind: "applied" };
 	if (outcomeCell === "skipped-already") return { kind: "skipped-already" };
 	if (outcomeCell === "skipped-cancelled") return { kind: "skipped-cancelled" };
-	if (outcomeCell === "failed") return { kind: "failed", reason: errorCell };
+	if (outcomeCell === "failed") {
+		const refusal = refusalIn(errorCell);
+		return refusal === null
+			? { kind: "failed", reason: errorCell }
+			: { kind: "failed", reason: errorCell, refusal };
+	}
 
 	const dependency = /^skipped-dependency(?:\s+\(dependsOn:\s*(.*)\))?$/.exec(outcomeCell);
 	if (dependency !== null) return { kind: "skipped-dependency", dependsOn: dependency[1] ?? "" };
@@ -312,23 +391,56 @@ function parseOutcome(outcomeCell: string, errorCell: string): ActionOutcome | n
 	return null;
 }
 
+/**
+ * What `renderEntryRow` may append to a row's own failure reason, in the order
+ * it appends them. The refusal text is always the reason itself, so it ends
+ * where the first of these begins.
+ */
+const APPENDED_TO_REASON = ["; after-hook failed: ", "; hook note: "] as const;
+
+/**
+ * The refusal marker of a `failed` row's error column, or null for any other
+ * failure. `parseRefusalReason` is anchored at both ends, so a refusal quoted
+ * inside another failure or inside a hook note is not one.
+ */
+function refusalIn(errorCell: string): Refusal | null {
+	const whole = parseRefusalReason(errorCell);
+	if (whole !== null) return whole;
+
+	// Every occurrence is tried: a note path may itself hold the separator text.
+	for (const separator of APPENDED_TO_REASON) {
+		for (
+			let at = errorCell.indexOf(separator);
+			at !== -1;
+			at = errorCell.indexOf(separator, at + 1)
+		) {
+			const refusal = parseRefusalReason(errorCell.slice(0, at));
+			if (refusal !== null) return refusal;
+		}
+	}
+	return null;
+}
+
 // ---------------------------------------------------------------------------
 // editGate — the fail-closed per-action editability decision (T2.2)
 // ---------------------------------------------------------------------------
 
 /**
- * The three states an action's edit affordance can be in. `editable` is the
- * ONLY state that unlocks the target-field controls; everything else renders
- * read-only (with `frozen-applied` vs. `read-only-no-signal` only changing
- * the explanatory copy, never the write permission).
+ * The states an action's edit affordance can be in. `editable` is the ONLY
+ * state that unlocks the target-field controls; everything else renders
+ * read-only (with `frozen-applied`, `dropped` and `read-only-no-signal` only
+ * changing the explanatory copy, never the write permission).
  */
-export type EditGateResult = "editable" | "frozen-applied" | "read-only-no-signal";
+export type EditGateResult = "editable" | "frozen-applied" | "dropped" | "read-only-no-signal";
 
 /**
  * `editGate(action, outcomeMapResult, appliedFlag)` — SDD "Runtime View /
  * Complex Logic — the fail-closed edit gate", matched line for line:
  *
  * 1. `appliedFlag === true`                     → `frozen-applied` (nothing to repair)
+ * 1a. `action.dropped === true` (spec 009)       → `dropped` (the user dropped
+ *    this change; it is never run again, so a repair could never take effect.
+ *    Like `applied`, the flag is a fact on disk and needs no run signal)
  * 2. `outcomeMapResult === NO_TRUSTED_SIGNAL`    → `read-only-no-signal` (offer to run)
  * 3. `o = outcomeMapResult.get(action.id)`
  * 4. `o` undefined (never-attempted; `pending` is this absence, not a real
@@ -342,15 +454,19 @@ export type EditGateResult = "editable" | "frozen-applied" | "read-only-no-signa
  * 6th `ActionOutcome` variant into a compile error here instead of a silent
  * fall-through to `editable`.
  *
+ * A refusal is a `failed` outcome and is gated like one. What replaces its
+ * repair fields is the card's business, not the gate's.
+ *
  * The bias is the same as `resolveOutcomes`': every branch that is not
  * provably a trusted `failed`/`skipped-*` on `!applied` returns read-only.
  */
 export function editGate(
-	action: Pick<Action, "id">,
+	action: Pick<Action, "id" | "dropped">,
 	outcomeMapResult: OutcomeResolution,
 	appliedFlag: boolean | undefined,
 ): EditGateResult {
 	if (appliedFlag === true) return "frozen-applied";
+	if (action.dropped === true) return "dropped";
 	if (outcomeMapResult === NO_TRUSTED_SIGNAL) return "read-only-no-signal";
 
 	const o = outcomeMapResult.get(action.id);

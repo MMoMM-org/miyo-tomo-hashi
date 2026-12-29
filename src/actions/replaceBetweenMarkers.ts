@@ -23,15 +23,24 @@
  * When the markers do not resolve, or the block already equals `content`,
  * process() writes nothing.
  *
+ * Block guard (schema_version 5, Tomo spec 052): when the action carries
+ * `expected_block_sha256`, the lines between the markers are hashed on that
+ * same content and compared. A mismatch means the block was edited after Tomo
+ * read it, so this action is refused and nothing is written; other actions of
+ * the set are not affected. Order (contract §1): locate, "block already equals
+ * content" (skipped-already), compare, write. The hash ignores CRLF.
+ *
  * Line endings: new lines take the start-marker line's ending, so a CRLF note
  * stays CRLF.
  *
- * [ref: Tomo handoff 2026-11-14 replace-between-markers; Tomo spec 046]
+ * [ref: Tomo handoff 2026-11-14 replace-between-markers; Tomo spec 046;
+ *  spec 009 PRD F3, SDD/ADR-3]
  */
 
 import type { ReplaceBetweenMarkersAction } from "../schema/types.js";
 import { type HandlerContext } from "./types.js";
-import { fencedLineMask, parseHeadings } from "./markdownStructure.js";
+import { EXPECTATIONS, guard } from "./guards/expectations.js";
+import { locateMarkerBlock } from "./guards/locators.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 
 export async function replaceBetweenMarkers(
@@ -53,31 +62,11 @@ export async function replaceBetweenMarkers(
 
 /** The rewritten content, or the outcome to report without writing. */
 function replaceBlock(content: string, action: ReplaceBetweenMarkersAction): ResolvedEdit {
+	const block = locateMarkerBlock(content, action.start_marker, action.end_marker, action.scope);
+	if (!block.found) return { kind: "failed", reason: block.reason };
+	const { start, end } = block;
+
 	const lines = content.split("\n");
-	const fenced = fencedLineMask(lines);
-	const markerLines = (marker: string): number[] =>
-		lines.flatMap((line, i) => (!fenced[i] && line.trimEnd() === marker ? [i] : []));
-
-	const starts = markerLines(action.start_marker);
-	if (starts.length === 0) return { kind: "failed", reason: "start marker not found" };
-	if (starts.length > 1) return { kind: "failed", reason: "start marker duplicated" };
-	const start = starts[0]!;
-
-	const ends = markerLines(action.end_marker);
-	const end = ends.find((i) => i > start);
-	if (end === undefined) return { kind: "failed", reason: "end marker missing" };
-	if (ends.length > 1) {
-		return { kind: "failed", reason: "end marker duplicated or out of order" };
-	}
-
-	if (action.scope !== undefined) {
-		const range = scopeRange(lines, action.scope);
-		if (range === null) return { kind: "failed", reason: "scope heading not found" };
-		if (start <= range.heading || end >= range.endExclusive) {
-			return { kind: "failed", reason: "markers outside scope" };
-		}
-	}
-
 	const eol = lines[start]!.endsWith("\r") ? "\r" : "";
 	const wanted = action.content === "" ? [] : action.content.split("\n");
 	const existing = lines.slice(start + 1, end);
@@ -86,20 +75,16 @@ function replaceBlock(content: string, action: ReplaceBetweenMarkersAction): Res
 		existing.every((line, i) => stripCr(line) === wanted[i]);
 	if (unchanged) return { kind: "skipped-already" };
 
+	// The registry locates the block with `locateMarkerBlock` as well, so it
+	// observes the lines found above; `null` is unreachable while the handler
+	// and the registry share the locator.
+	const observed = EXPECTATIONS.replace_between_markers.observe(content, action);
+	if (observed === null) return { kind: "failed", reason: "start marker not found" };
+	const refusal = guard(action, observed);
+	if (refusal) return refusal;
+
 	lines.splice(start + 1, end - start - 1, ...wanted.map((line) => line + eol));
 	return lines.join("\n");
-}
-
-/** The scoped heading's line and the index where its section ends. */
-function scopeRange(
-	lines: readonly string[],
-	scope: { readonly heading: string; readonly level: number },
-): { heading: number; endExclusive: number } | null {
-	const headings = parseHeadings(lines);
-	const at = headings.findIndex((h) => h.heading === scope.heading && h.level === scope.level);
-	if (at === -1) return null;
-	const next = headings.slice(at + 1).find((h) => h.level <= scope.level);
-	return { heading: headings[at]!.line, endExclusive: next?.line ?? lines.length };
 }
 
 function stripCr(line: string): string {

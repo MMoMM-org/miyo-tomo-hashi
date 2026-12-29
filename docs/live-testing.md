@@ -1,6 +1,6 @@
 # Live testing
 
-Most of Hashi's tests run against a fake of Obsidian (`npm test`). The live suite checks the parts only real Obsidian can show: the declarative settings tab of spec 007, settings search, the IDE bridge rows, and the docs screenshots. It starts a throw-away Obsidian with a temporary profile and vault, loads the freshly built Hashi plugin into it and drives it over the Chrome DevTools Protocol (CDP).
+Most of Hashi's tests run against a fake of Obsidian (`npm test`). The live suite checks the parts only real Obsidian can show: the declarative settings tab of spec 007, settings search, the IDE bridge rows, the docs screenshots, and the [stale-write guard walks](#stale-write-guard-walks-spec-009) of spec 009. It starts a throw-away Obsidian with a temporary profile and vault, loads the freshly built Hashi plugin into it and drives it over the Chrome DevTools Protocol (CDP).
 
 The live suite runs on the maintainer's macOS host only. Everywhere else (the Docker dev container, CI) every live check skips with the reason and the run exits 0. It is never part of `npm test` and never a CI gate.
 
@@ -18,6 +18,7 @@ The live suite runs on the maintainer's macOS host only. Everywhere else (the Do
 ```bash
 npm run build                                          # required first, every time
 npm run test:obsidian                                  # run the live checks
+npm run test:obsidian:guards                           # only the stale-write guard walks of spec 009
 npm run docs:screenshots                               # regenerate the 12 docs images in assets/
 npm run obsidian:open                                  # open a temporary instance for manual inspection
 node scripts/fetch-obsidian-asar.mjs <x.y.z|latest>    # download an Obsidian app version (prints its path)
@@ -58,7 +59,7 @@ A shot that fails keeps its previous image, is named with its reason in the term
 Two images are staged or composed:
 
 - `status-bar-tomo.png` (友): the disconnected state is real; connected and reconnecting are staged with the status bar's CSS classes, because no Tomo container is attached.
-- `status-bar-bridge.png` (橋): idle, running and error are real executor states, composed into one strip.
+- `status-bar-bridge.png` (橋): idle, running and error are real executor states, composed into one strip. The attention state (a run that ended with refusals only) is not captured yet.
 
 Images that need a real Tomo container (a populated instance picker, the session view, the active file in Claude) and the other hand-made images in `assets/` are not generated.
 
@@ -106,6 +107,7 @@ test/obsidian-live/output/<stamp>/
 │                                   # the Obsidian version and the self-test's discovery block
 ├── summary.md                      # per spec 007 row: PASS / FAIL / SKIP (reason) / MISSING, links to
 │                                   # failure folders, the Isolation line, and the manual rows (always)
+├── guard-walks.md                  # one row per stale-write guard walk (only when that suite ran)
 ├── obsidian-<label>-<n>.log        # stdout/stderr of each Obsidian launch
 ├── failures/<row>-<slug>/          # one per failed check (first row id + a slug of the title): <window>.png (main + settings window),
 │                                   # console.txt (console since the check started), state.json
@@ -135,6 +137,54 @@ Manual: 6.3, 6.4, 6.5, 10.2
 ```
 
 A row covered by several checks is FAIL if any of them fails and SKIP only if all skip. MISSING means no check with that row id ran. When the isolation check finds that one of your real files changed, it names the file and the run exits 1.
+
+## Stale-write guard walks (spec 009)
+
+The walks answer the two questions spec 009 is measured by, in a real Obsidian: does Hashi refuse nothing when no note changed (**0 needless refusals**), and does it leave a note alone that you edited after Tomo read it (**0 user edits overwritten**)?
+
+```bash
+npm run build && npm run test:obsidian -- test/obsidian-live/stale-write-guards.test.ts
+npm run build && npm run test:obsidian:guards        # the same, shorter
+```
+
+The suite `stale-write-guards.test.ts` runs on an invented vault (`guardWalkSeed.ts`): a Tomo inbox, a few notes and one `schema_version` 5 instruction set with ten actions, one of each guarded kind among them. Deleted sources go to the temporary vault's own `.trash/`, never to your system trash. It starts Obsidian three times (four with walk E). A full `npm run test:obsidian` runs these walks too.
+
+| Walk | What happens | What it proves |
+|---|---|---|
+| A | The set is applied; no note was touched. | All 10 actions apply; the run log says `refused: 0`; the summary shows no ⚠. |
+| B | Seven notes are edited first (through Obsidian's vault, one per guarded kind), then the set is applied. | The 7 edited actions are refused; each edited note is byte for byte as the edit left it; the other actions apply. Summary (`⚠ 7`, "Open instruction fixer (7 refused)"), run-end notice, status bar 橋 (attention state) and run log (`refused: 7`) name note and kind and hold none of the note text or values. |
+| D.1 to D.5 | In the same Obsidian as B, in the Instruction Fixer. | A refused card shows **Current in note** beside **Tomo proposes**; **Apply anyway** with its confirmation writes only that change; when the note changed again, nothing is written and the card says "The note changed again — review the new text."; **Drop** mutes the card; frontmatter and absent-marker refusals offer Drop only; applying the set again enters nothing twice, does not try the dropped change and skips its dependent. |
+| C | The MOC one action targets is renamed, then the set is applied. | That action fails plainly (no ⚠, no refusal), its dependent waits, and no file appears at the old path. |
+| E | Optional: walk A on a real Tomo-built set (see below). | No refusal on an unedited real set. |
+
+Walk D continues from walk B on purpose; when walk B fails before its summary, the D checks fail and say so. The titles of these checks carry no `[007 …]` row id, because they prove no row of the spec 007 checklist.
+
+### Walk E: a real Tomo-built set
+
+Walk E is skipped unless `HASHI_LIVE_SET` names a folder:
+
+```bash
+npm run build && HASHI_LIVE_SET=/path/to/folder npm run test:obsidian:guards
+```
+
+The folder is a copy of the vault content the set needs, laid out as in the vault: the Tomo inbox with the `*_instructions.json`, its `.md` peer, the rendered notes and the inbox sources, and every folder the set's actions target. For the QA vault that is, for example, a copy of `test/Hashi/` after you put a fresh set into `100 Inbox/`. `.obsidian/`, `.trash/`, `*.zip` and `*.sh` are left out. The folder is only read; the walk runs on a temporary copy, with Hashi's Tomo inbox folder set to the folder that holds the set.
+
+Every `schema_version` 5 set in the folder is applied without an edit. A refusal fails the walk as a "needless refusal" and is named by action id, kind and guard field. Sets of another schema version are not run and are counted in the result. The walk also fails when the sets have no open action left: use a set Hashi has not applied yet.
+
+> **Warning:** the result file of walk E holds no note text, values, note paths or failure reasons. The other files of that run can: `run.log` and `failures/` may show note paths and a screenshot of the vault. They stay in the gitignored output folder; do not paste them anywhere.
+
+### The result
+
+Each walk appends one row to `test/obsidian-live/output/<stamp>/guard-walks.md`, and the terminal prints the row and the file's path:
+
+```
+| Walk | What | Result | Counts | Notes |
+|---|---|---|---|---|
+| A | no edits | PASS | 10 applied · 0 refused · 0 failed · 0 skipped | run log refused: 0 |
+| B | one edit per guarded kind | PASS | 2 applied · 7 refused · 0 failed · 1 skipped | run log refused: 7 |
+```
+
+Paste the table into `docs/XDD/specs/009-v5-stale-write-guards/plan/phase-6.md` under T6.2. A row says PASS only when the walk's checks held and Obsidian logged no error meanwhile. For a FAIL, the row carries the first line of the failure; the rest is in `run.log` and `failures/` as for every live check.
 
 ## Choosing the Obsidian version
 

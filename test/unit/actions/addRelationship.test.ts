@@ -13,10 +13,12 @@
  * [ref: PRD/F4 add_relationship; Tomo docs/instructions-json.md § add_relationship]
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { changedUnderneath } from "./changedUnderneath.js";
 import { addRelationship } from "../../../src/actions/addRelationship.js";
+import { EXPECTATIONS } from "../../../src/actions/guards/expectations.js";
+import { parseRefusalReason } from "../../../src/actions/guards/refusal.js";
 import type { AddRelationshipAction } from "../../../src/schema/types.js";
 
 const makeAction = (overrides?: Partial<AddRelationshipAction>): AddRelationshipAction => ({
@@ -359,5 +361,139 @@ describe("addRelationship — CRLF notes", () => {
 
 		expect(outcome.kind).toBe("applied");
 		expect(await vault.read(MOC_PATH)).toBe("> [!info]\r\n> up:: [[Hobbies (MOC)]]\r\nbody\r\n");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// spec 009 — stale-write guard on `expected_line` (schema_version 5)
+// ---------------------------------------------------------------------------
+
+describe("addRelationship — expected_line guard (v5)", () => {
+	const NBSP = "\u00a0";
+
+	const run = async (doc: string, overrides: Partial<AddRelationshipAction>) => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, doc);
+		const outcome = await addRelationship(makeAction(overrides), makeCtx(vault));
+		return { outcome, after: await vault.read(MOC_PATH) };
+	};
+
+	it("the marker line is what Tomo read → replaced [F1-AC1]", async () => {
+		const { outcome, after } = await run(
+			"> [!connect]\n> - up:: [[Old]]\nbody\n",
+			{ expected_line: "up:: [[Old]]" },
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("> [!connect]\n> - up:: [[Hobbies (MOC)]]\nbody\n");
+	});
+
+	it("the marker line changed since Tomo read it → nothing written, refusal [F1-AC2]", async () => {
+		const doc = "# MOC\nup:: [[Edited by the user]]\nbody\n";
+		const { outcome, after } = await run(doc, { expected_line: "up:: [[Old]]" });
+
+		expect(after).toBe(doc);
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind === "failed") {
+			expect(outcome.refusal).toEqual({ field: "expected_line", path: MOC_PATH });
+			expect(parseRefusalReason(outcome.reason)).toEqual({ field: "expected_line", path: MOC_PATH });
+			expect(outcome.reason).not.toContain("Edited by the user");
+			expect(outcome.reason).not.toContain("[[Old]]");
+		}
+	});
+
+	it("the line is already the proposed one → skipped-already, even with a stale expected_line [F1-AC4]", async () => {
+		const doc = "# MOC\nup:: [[Hobbies (MOC)]]\nbody\n";
+		const { outcome, after } = await run(doc, { expected_line: "up:: [[Old]]" });
+
+		expect(outcome.kind).toBe("skipped-already");
+		expect(after).toBe(doc);
+	});
+
+	it("the proposed line behind uncanonical prefix spacing is already done, not refused [F1-AC4]", async () => {
+		const doc = ">   -   up:: [[Hobbies (MOC)]]  \nbody\n";
+		const { outcome, after } = await run(doc, { expected_line: "up:: [[Old]]" });
+
+		expect(outcome.kind).toBe("skipped-already");
+		expect(after).toBe(doc);
+	});
+
+	it("a difference in trailing spaces only is not a change [F1-AC5]", async () => {
+		const { outcome, after } = await run(
+			"# MOC\nup:: [[Old]]   \nbody\n",
+			{ expected_line: "up:: [[Old]]" },
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("# MOC\nup:: [[Hobbies (MOC)]]\nbody\n");
+	});
+
+	it("a trailing NBSP on either side is not a change [F1-AC5]", async () => {
+		const onNote = await run(`# MOC\nup:: [[Old]]${NBSP}\nbody\n`, { expected_line: "up:: [[Old]]" });
+		expect(onNote.outcome.kind).toBe("applied");
+		expect(onNote.after).toBe("# MOC\nup:: [[Hobbies (MOC)]]\nbody\n");
+
+		const onExpectation = await run("# MOC\nup:: [[Old]]\nbody\n", { expected_line: `up:: [[Old]]${NBSP} ` });
+		expect(onExpectation.outcome.kind).toBe("applied");
+		expect(onExpectation.after).toBe("# MOC\nup:: [[Hobbies (MOC)]]\nbody\n");
+	});
+
+	it("a CRLF note: unchanged line → replaced, CRLF kept", async () => {
+		const { outcome, after } = await run(
+			"# MOC\r\nup:: [[Old]]\r\nbody\r\n",
+			{ expected_line: "up:: [[Old]]" },
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("# MOC\r\nup:: [[Hobbies (MOC)]]\r\nbody\r\n");
+	});
+
+	it("a CRLF note: changed line → refused, bytes untouched", async () => {
+		const doc = "# MOC\r\nup:: [[Edited]]\r\nbody\r\n";
+		const { outcome, after } = await run(doc, { expected_line: "up:: [[Old]]" });
+
+		expect(outcome.kind).toBe("failed");
+		if (outcome.kind === "failed") {
+			expect(outcome.refusal).toEqual({ field: "expected_line", path: MOC_PATH });
+		}
+		expect(after).toBe(doc);
+	});
+
+	it("no expected_line (v3/v4) → replaced whatever the line holds", async () => {
+		const { outcome, after } = await run("# MOC\nup:: [[Edited by the user]]\nbody\n", {});
+
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("# MOC\nup:: [[Hobbies (MOC)]]\nbody\n");
+	});
+
+	it("no expected_line (v3/v4) → uncanonical prefix spacing is still normalised", async () => {
+		const { outcome, after } = await run(">   -   up:: [[Hobbies (MOC)]]\nbody\n", {});
+
+		expect(outcome.kind).toBe("applied");
+		expect(after).toBe("> - up:: [[Hobbies (MOC)]]\nbody\n");
+	});
+
+	it("marker missing → today's 'Marker not found', no refusal", async () => {
+		const doc = "# MOC\nbody\n";
+		const { outcome, after } = await run(doc, { expected_line: "up:: [[Old]]" });
+
+		expect(outcome).toEqual({ kind: "failed", reason: "Marker not found: up::" });
+		expect(after).toBe(doc);
+	});
+
+	// Unreachable while handler and registry share the locator; pinned so a
+	// registry that cannot observe never lets the write through unguarded.
+	describe("registry cannot observe the line", () => {
+		afterEach(() => vi.restoreAllMocks());
+
+		it("fails closed: no write, no refusal", async () => {
+			vi.spyOn(EXPECTATIONS.add_relationship, "observe").mockReturnValue(null);
+			const doc = "# MOC\nup:: [[Old]]\nbody\n";
+
+			const { outcome, after } = await run(doc, { expected_line: "up:: [[Old]]" });
+
+			expect(outcome).toEqual({ kind: "failed", reason: "Marker not found: up::" });
+			expect(after).toBe(doc);
+		});
 	});
 });

@@ -28,7 +28,7 @@ The modal's **Disable** button is the auto-focused primary action so a reflexive
 Place `.cjs` files in the configured **Hooks directory** (default: `.tomo-hashi/hooks/`). The filename selects when the hook fires:
 
 - `before-<action>.cjs` — runs *before* the action's handler. A non-empty `errors` return short-circuits the handler and the action is recorded as `failed`.
-- `after-<action>.cjs` — runs *after* the action's handler succeeds, and **only** then. Errors here do not retroactively fail the action; they are recorded as a separate log entry.
+- `after-<action>.cjs` — runs *after* the action's handler succeeds, and **only** then. Errors here do not retroactively fail the action; they are added to the action's row in the run log as `after-hook failed: …`.
 
 Which outcomes count as "succeeds" for `after-`:
 
@@ -37,8 +37,19 @@ Which outcomes count as "succeeds" for `after-`:
 | `applied` | yes | **yes** | the change was written |
 | `skipped-already` | yes | **yes** | the desired end-state was already present |
 | `failed` | yes | **no** | nothing was written — a hook named `after-move_note` must not fire when the move did not happen |
-| `skipped-dependency` | no | no | withheld before the handler dispatched ([`depends_on`](instruction-executor.md)) |
+| `failed`, refused by a guard | yes | **no** | a refusal is a `failed` outcome: the note changed since Tomo read it and nothing was written |
+| `skipped-dependency` | no | no | withheld before the handler dispatched ([dependencies](instruction-executor.md#halt-on-dependency)) |
 | `skipped-cancelled` | no | no | the run was cancelled before this action |
+
+### Refused and dropped actions
+
+From instructions `schema_version` 5 on, Hashi protects text you changed after Tomo read it: an action that would overwrite or delete it is **refused**, with the reason `<kind> refused: <field> in <note> changed since Tomo read it — decide in the Instruction Fixer`. What is protected and how you decide a refusal (**Apply anyway** or **Drop** in the Instruction Fixer) is described in [Stale-write guards](instruction-executor.md#stale-write-guards). For a hook this means:
+
+- **A refused action** fires its `before-` hook and not its `after-` hook, like any other failed action. The `before-` hook cannot tell that a refusal is coming: the comparison happens after it, at the moment of writing.
+- **Apply anyway** runs that one action through the same executor, so both hooks fire again — `before-` a second time, `after-` if the action is now applied.
+- **A dropped action** is never run again, so neither hook fires for it. Actions that depend on it are `skipped-dependency`: no hooks either.
+- **A `before-` hook that edits the note** the action is about to change counts as a change since Tomo read it. If it touches the guarded line, value, section, block or body, the action is refused. Do such edits in an `after-` hook.
+- `ctx.action` carries the guard fields (`expected_line`, `expected_value`, the `expected_*_sha256` fingerprints) as the action holds them at that moment. Treat them as read-only context.
 
 Your hook therefore does **not** need to guard on outcome — if it ran, the action's end-state is present. This is a deliberate contract: until 0.25.1 the executor invoked `after-` hooks on failed actions too, which let a hook write into a file the action had never touched (a failed `move_note` whose destination was occupied fired `after-move_note`, stamping an alias for the un-moved note onto the unrelated occupant).
 
@@ -69,8 +80,10 @@ module.exports = async (ctx) => {
   //               (vault, metadataCache, workspace, vault.adapter),
   //               so handle it with the same care as in-process plugin code.
   // ctx.logger  — { info, warn, error } — each takes a string and writes
-  //               into the run log. Prefer these over console for
-  //               messages the user should see in the run-log UI.
+  //               to the developer console, prefixed with [hashi/hook]
+  //               (info only while Debug logging is on). Nothing written
+  //               here reaches the run log: return the strings the user
+  //               should see there (see "Return shape").
 
   if (ctx.action.action === "create_moc") {
     ctx.logger.info(`will create MOC at ${ctx.action.destination}`);
@@ -84,10 +97,10 @@ module.exports = async (ctx) => {
 
 ```ts
 {
-  info?: string[];      // recorded in the run log as informational lines
-  warnings?: string[];  // recorded as warnings, do not fail the action
+  info?: string[];      // added to the action's row in the run log as a hook note
+  warnings?: string[];  // added to the same hook note, do not fail the action
   errors?: string[];    // before-* hooks: short-circuit, action recorded as failed
-                        // after-*  hooks: recorded as a separate log entry
+                        // after-*  hooks: added to the action's row, outcome unchanged
 }
 ```
 
@@ -138,14 +151,22 @@ Esc, click outside the modal, or click the X chrome → resolves to **Disable**.
 
 ## Run-log integration
 
-Hooks emit lines into the run log via `ctx.logger`. The log records:
+A hook gets no row of its own in the [run log](run-log.md). What it **returns** is added to the `error` cell of the action's row; the full format is described in [Run log — Hook output](run-log.md#hook-output).
 
-- File path of the hook
-- Decision made by the disclosure modal (when ask-mode)
-- Each line returned in `info` / `warnings` / `errors`
-- Total elapsed time inside the hook
+| What the hook does | What the action's row shows |
+|---|---|
+| returns `info` / `warnings` | `hook note: before-warn: …; before-info: …` (or `after-warn` / `after-info`); the outcome is the handler's |
+| `before-` hook returns `errors` | outcome `failed`, reason `hook returned errors: …`; the handler does not run |
+| `before-` hook throws | outcome `failed`, reason `before-hook threw: <message>` |
+| `after-` hook returns `errors` or throws | `after-hook failed: hook returned errors: …` or `after-hook failed: after-hook threw: <message>`; the outcome stays the handler's (for example `applied`) |
 
-A hook timeout (default 30 s, hard-coded in v0.1) records a `failed` outcome with the reason `hook-timeout`. The action's outcome follows the same `before-` short-circuit / `after-` separate-log rules.
+When a hook returns `errors`, the `info` and `warnings` of the same return are not recorded.
+
+A hook that runs longer than 30 seconds (fixed, no setting) is treated like one that throws, with the message `Hook exceeded 30000ms timeout`: a `before-` hook fails the action with `before-hook threw: Hook exceeded 30000ms timeout`, an `after-` hook adds `after-hook failed: after-hook threw: Hook exceeded 30000ms timeout` to the row. Hashi stops waiting; it cannot stop the hook's code, which may still finish in the background.
+
+The run log does **not** record the hook's file path, your decision in the disclosure modal or how long the hook ran. A hook you disabled leaves no trace in the row: the action runs as if no hook existed.
+
+`ctx.logger` writes to the developer console only (`Ctrl+Shift+I` / `Cmd+Option+I` → **Console**), prefixed with `[hashi/hook]`; `info` lines appear only while Settings → **Debug logging** is on. The strings a hook returns in `info` and `warnings` are echoed there the same way.
 
 ## Working examples
 
@@ -170,7 +191,7 @@ The same pattern works for both `after-move_note.cjs` and `after-create_moc.cjs`
 //     are serialised back to the file automatically.
 //
 // Return shape:
-//   { info: string[] }   — logged to the Hashi run log
+//   { info: string[] }   — added to the action's row in the Hashi run log
 //   { errors: string[] } — recorded as hook failure (action still applied)
 //
 module.exports = async (ctx) => {
@@ -193,7 +214,9 @@ module.exports = async (ctx) => {
     return { errors: [`processFrontMatter failed: ${err}`] };
   }
 
-  logger.info(`alias → "${action.title} (HASHI)"`);
+  // logger writes to the developer console; the returned info is what
+  // reaches the run log.
+  logger.info(`alias set on ${action.destination}`);
   return { info: [`alias → "${action.title} (HASHI)"`] };
 };
 ```
