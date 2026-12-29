@@ -1,6 +1,6 @@
 ---
 title: "Phase 6: Integration, docs and release"
-status: in_progress
+status: completed
 version: "1.0"
 phase: 6
 ---
@@ -124,7 +124,7 @@ Proves the whole flow, documents it and ships it in the agreed order.
   4. Validate: doc review; `/validate` drift check across PRD, SDD, plan
   5. Success: F7-AC4, F8-AC1, F8-AC2
 
-- [ ] **T6.4 Release and reply to Tomo** `[activity: integration]`
+- [x] **T6.4 Release and reply to Tomo** `[activity: integration]`
 
   1. Prime: T1.2 handoff and Tomo's answer
   2. Test: `src/schema/*.json` byte-identical to the text sent to Tomo, or the deviation sent first `[ref: PRD/F7-AC5]`
@@ -132,7 +132,7 @@ Proves the whole flow, documents it and ships it in the agreed order.
   4. Validate: release exists; Tomo handoff `pending`
   5. Success: F7-AC5; Tomo can vendor and merge
 
-- [ ] **T6.5 Phase Validation** `[activity: validate]`
+- [x] **T6.5 Phase Validation** `[activity: validate]`
 
   - Full suite, build, lint on the release commit. Spec README finalized via xdd-meta.
 
