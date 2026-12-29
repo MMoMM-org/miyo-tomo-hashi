@@ -55,7 +55,7 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
   4. Validate: writer tests
   5. Success: replaced expectations and drops persist `[ref: SDD/Internal API Changes]`
 
-- [ ] **T4.4 Expectation ledger** `[activity: backend-api]` `[model: frontier]`
+- [x] **T4.4 Expectation ledger** `[activity: backend-api]` `[model: frontier]`
 
   1. Prime: `[ref: SDD/Complex Logic]`, `[ref: SDD/Implementation Examples; the set's own change]`, `InstructionExecutor.ts` (:452-549, flush :583-596); depends on T4.2, T4.3
   2. Test: `expectationLedger.test.ts` with `FakeVaultFS` - earlier non-rename change re-expected and persisted, second run uses it `[ref: PRD/F5-AC7]`; rename with link-only difference absorbed, `[[Old]]` → `[[folder/New|Old]]` `[ref: PRD/F5-AC8]`; user edit before the run stays a conflict, text change across a rename stays a conflict, hook edit stays a conflict `[ref: PRD/F5-AC9]`; `expected_absent_marker` never registered; note missing at snapshot never replaced; zero reads for a set without guarded actions
