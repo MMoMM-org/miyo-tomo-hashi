@@ -58,6 +58,15 @@ export function v5Set(actions: readonly RawAction[]): Record<string, unknown> {
 	};
 }
 
+/** Creates `files` in `vault`, each with its parent folder when that is missing. */
+export async function writeFiles(vault: FakeVaultFS, files: Readonly<Record<string, string>>): Promise<void> {
+	for (const [path, content] of Object.entries(files)) {
+		const folder = path.slice(0, path.lastIndexOf("/"));
+		if (!(await vault.exists(folder))) await vault.createFolder(folder);
+		await vault.create(path, content);
+	}
+}
+
 /**
  * A vault with `files`, the set at JSON_PATH and its `.md` peer naming
  * `sources` (the suggestions doc first, as in real sets).
@@ -69,11 +78,7 @@ export async function seedVault(
 ): Promise<FakeVaultFS> {
 	const vault = new FakeVaultFS();
 	await vault.createFolder(INBOX);
-	for (const [path, content] of Object.entries(files)) {
-		const folder = path.slice(0, path.lastIndexOf("/"));
-		if (!(await vault.exists(folder))) await vault.createFolder(folder);
-		await vault.create(path, content);
-	}
+	await writeFiles(vault, files);
 	await vault.create(JSON_PATH, JSON.stringify(set, null, 2) + "\n");
 	await vault.create(MD_PATH, "# Instructions");
 	await vault.create(SUGGESTIONS, "# Suggestions");

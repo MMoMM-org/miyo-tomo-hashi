@@ -41,6 +41,7 @@ import {
 	seedVault,
 	TOPIC,
 	v5Set,
+	writeFiles,
 	type Harness,
 	type NoticeCall,
 	type RawAction,
@@ -280,11 +281,15 @@ describe("journey: the Silent execution mode", () => {
 		expect(log).toContain(`update_tracker refused: expected_value in ${DAILY}`);
 	});
 
-	it("a run with a modal counts the refusals in the notice too, without keeping it up", async () => {
+	it("a run with a preview reaches previewing and counts the refusals in the notice without keeping it up", async () => {
 		const vault = await seedVault(EDITED, v5Set(actions));
 		const { run, notices } = makeHarness(vault, { executionMode: "auto-run" });
 
-		await run();
+		const result = await run();
+
+		// Positive control for the silent run above: the same set does pass
+		// through the state a modal waits in when the mode has a preview.
+		expect(result.states).toContain("previewing");
 
 		expect(notices).toEqual([
 			{
@@ -414,11 +419,7 @@ describe("older formats: waiting v3 and v4 sets run as before, without the check
 	): Promise<{ vault: FakeVaultFS; result: RunResult; notices: NoticeCall[] }> {
 		const vault = new FakeVaultFS();
 		await vault.createFolder(OLD_INBOX);
-		for (const [path, content] of Object.entries(files)) {
-			const folder = path.slice(0, path.lastIndexOf("/"));
-			if (!(await vault.exists(folder))) await vault.createFolder(folder);
-			await vault.create(path, content);
-		}
+		await writeFiles(vault, files);
 		await vault.create(setPath, JSON.stringify(fixture, null, 2) + "\n");
 		const { run, notices } = makeHarness(vault, { tomoInboxFolder: OLD_INBOX });
 		return { vault, result: await run(setPath), notices };
