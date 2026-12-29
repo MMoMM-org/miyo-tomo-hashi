@@ -376,7 +376,7 @@ describe("replaceBetweenMarkers — expected_block_sha256", () => {
 		const vector = vectors.blocks.find((block) => block.name === "CRLF lines hash like section A");
 		if (vector === undefined) throw new Error("vector missing from texts.json");
 		const [first = "", ...rest] = vector.lines;
-		const editedLines = [first.replace("\r", " edited by the user\r"), ...rest];
+		const editedLines = [first.replace(/\r$/, " edited by the user\r"), ...rest];
 		const crlf = ["intro\r", `${START}\r`, ...editedLines, `${END}\r`, "outro\r", ""].join("\n");
 
 		const { outcome, after } = await run(crlf, guarded({ expected_block_sha256: vector.sha256 }));

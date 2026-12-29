@@ -41,6 +41,10 @@ describe("walk result lines", () => {
 		expect(walkLine({ walk: "C", what: "rename", pass: false, notes: ["a | b", "second\nline"] })).toBe("| C | rename | FAIL | — | a \\| b; second line |");
 	});
 
+	it("escapes a backslash before a pipe so the pipe stays escaped", () => {
+		expect(walkLine({ walk: "C", what: "rename", pass: true, notes: ["a\\|b"] })).toBe("| C | rename | PASS | — | a\\\\\\|b |");
+	});
+
 	it("keeps the first line of an error, shortened", () => {
 		expect(failureNote(new Error("first\nsecond"))).toBe("first");
 		expect(failureNote("x".repeat(400))).toHaveLength(300);

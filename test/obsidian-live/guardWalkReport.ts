@@ -46,7 +46,7 @@ export function countOutcomes(outcomes: readonly WalkOutcome[]): WalkCounts {
 	};
 }
 
-const cell = (text: string): string => text.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
+const cell = (text: string): string => text.replace(/\s+/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim();
 
 export function walkLine(report: WalkReport): string {
 	const c = report.counts;
