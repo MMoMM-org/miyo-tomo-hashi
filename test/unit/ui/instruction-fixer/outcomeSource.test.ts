@@ -1100,6 +1100,182 @@ describe("resolveOutcomes — guard refusals (spec 009, F6-AC8)", () => {
 	});
 });
 
+describe("resolveOutcomes — single-action run logs overlay the last run of the set (spec 009 T5.3)", () => {
+	const NOTE = "Atlas/202 Notes/Kanban.md";
+	const REFUSED: ActionOutcome = {
+		kind: "failed",
+		reason: refusalReason("update_tracker", "expected_value", NOTE),
+		refusal: { field: "expected_value", path: NOTE },
+	};
+
+	/** The run of the whole set: I01 and I02 refused, I03 withheld by I01. */
+	async function fullRun(vault: VaultFS, minute = 0): Promise<string> {
+		return writeRunLog(vault, {
+			startedAt: new Date(2026, 6, 20, 10, minute),
+			sources: [SET_PATH],
+			records: [
+				record("I01", REFUSED),
+				record("I02", REFUSED),
+				record("I03", { kind: "skipped-dependency", dependsOn: "I01" }),
+			],
+		});
+	}
+
+	/** The log of an "Apply anyway" on `id`: one row, marked with the action. */
+	async function singleActionRun(
+		vault: VaultFS,
+		id: string,
+		outcome: ActionOutcome,
+		minute: number,
+		sources: readonly string[] = [SET_PATH],
+	): Promise<string> {
+		const writer = new RunLogWriter(vault);
+		const startedAt = new Date(2026, 6, 20, 11, minute);
+		const path = await writer.start({
+			inboxFolder: INBOX,
+			startedAt,
+			mode: "silent",
+			sources,
+			singleAction: id,
+		});
+		writer.appendRecord(record(id, outcome, sources[0]));
+		await writer.finalize(new Date(startedAt.getTime() + 1000), "always");
+		return path;
+	}
+
+	const SET = setWithIds("I01", "I02", "I03");
+
+	it("keeps the other actions' refusals and takes the one action from its own log", async () => {
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual({ kind: "applied" });
+		expect(map.get("I02")).toEqual(REFUSED);
+		expect(map.get("I03")).toEqual({ kind: "skipped-dependency", dependsOn: "I01" });
+	});
+
+	it("overlays several single-action logs, the newest winning per action", async () => {
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		await singleActionRun(vault, "I01", REFUSED, 0);
+		await singleActionRun(vault, "I02", { kind: "applied" }, 1);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 2);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual({ kind: "applied" });
+		expect(map.get("I02")).toEqual({ kind: "applied" });
+		expect(map.get("I03")).toEqual({ kind: "skipped-dependency", dependsOn: "I01" });
+	});
+
+	it("takes nothing but the marked action's row from a single-action log", async () => {
+		// A hand-edited log: the marker says I01, the table also carries I02.
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		const marked = handWrittenLog([
+			"| I01 | skip | s | applied |  |",
+			"| I02 | skip | s | applied |  |",
+		]).replace("log_format_version: 1", "log_format_version: 1\nrefused: 0\nsingle_action: I01");
+		await vault.create(`${INBOX}/tomo-hashi-run-log_2026-07-20T1200.md`, marked);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual({ kind: "applied" });
+		expect(map.get("I02")).toEqual(REFUSED);
+	});
+
+	it("ignores a single-action log older than the last run of the set", async () => {
+		const vault = new FakeVaultFS();
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0); // 11:00
+		await writeRunLog(vault, {
+			startedAt: new Date(2026, 6, 20, 12, 0),
+			sources: [SET_PATH],
+			records: [record("I01", REFUSED)],
+		});
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual(REFUSED);
+	});
+
+	it("skips a single-action log of another set", async () => {
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0, [OTHER_SET_PATH]);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual(REFUSED);
+	});
+
+	it("fails closed when only single-action logs exist", async () => {
+		const vault = new FakeVaultFS();
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+		await singleActionRun(vault, "I02", REFUSED, 1);
+
+		expect(await resolveOutcomes(SET, SET_PATH, deps(vault))).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("fails closed when the underlying log of the set cannot be read", async () => {
+		const vault = new FakeVaultFS();
+		const underlying = await fullRun(vault);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+
+		const result = await resolveOutcomes(SET, SET_PATH, deps(withUnreadable(vault, underlying)));
+
+		expect(result).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("fails closed when the underlying log has no section for the set", async () => {
+		const vault = new FakeVaultFS();
+		const sectionless = handWrittenLog(["| I01 | skip | s | failed | boom |"]).replace(
+			`## ${SET_PATH}`,
+			"## some/other/heading.json",
+		);
+		await vault.create(`${INBOX}/tomo-hashi-run-log_2026-07-20T1000.md`, sectionless);
+		await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+
+		expect(await resolveOutcomes(SET, SET_PATH, deps(vault))).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("fails closed when a single-action log cannot be read", async () => {
+		const vault = new FakeVaultFS();
+		await fullRun(vault);
+		const single = await singleActionRun(vault, "I01", { kind: "applied" }, 0);
+
+		const result = await resolveOutcomes(SET, SET_PATH, deps(withUnreadable(vault, single)));
+
+		expect(result).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("fails closed when a single-action log has no section for the set or names no action", async () => {
+		const sectionless = new FakeVaultFS();
+		await fullRun(sectionless);
+		const single = await singleActionRun(sectionless, "I01", { kind: "applied" }, 0);
+		await sectionless.process(single, (raw) => raw.replace(`## ${SET_PATH}`, "## elsewhere.json"));
+		expect(await resolveOutcomes(SET, SET_PATH, deps(sectionless))).toBe(NO_TRUSTED_SIGNAL);
+
+		const nameless = new FakeVaultFS();
+		await fullRun(nameless);
+		const blank = await singleActionRun(nameless, "I01", { kind: "applied" }, 0);
+		await nameless.process(blank, (raw) => raw.replace("single_action: I01", "single_action:"));
+		expect(await resolveOutcomes(SET, SET_PATH, deps(nameless))).toBe(NO_TRUSTED_SIGNAL);
+	});
+
+	it("does not read a `single_action` line in the body as the marker", async () => {
+		const vault = new FakeVaultFS();
+		const full = await fullRun(vault);
+		await vault.process(full, (raw) => `${raw}\nsingle_action: I01\n`);
+
+		const map = asMap(await resolveOutcomes(SET, SET_PATH, deps(vault)));
+
+		expect(map.get("I02")).toEqual(REFUSED);
+	});
+});
+
 describe("editGate — refused and dropped actions (spec 009 T5.2)", () => {
 	const NOTE = "Atlas/202 Notes/Kanban.md";
 	const REFUSED: ActionOutcome = {

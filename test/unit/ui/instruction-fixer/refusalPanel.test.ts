@@ -20,6 +20,7 @@ import {
 	readCurrent,
 	refusalDecisionFor,
 	renderRefusalPanel,
+	type ReadableDecision,
 	type RefusalDecision,
 	type RefusalPanelContext,
 	type RefusalReading,
@@ -85,6 +86,25 @@ const INSERT: Action = {
 	expected_absent_marker: "tomo::",
 };
 
+const FRONTMATTER: Action = {
+	action: "edit_frontmatter",
+	id: "I09",
+	path: "notes/Board.md",
+	property: "status",
+	operation: "set",
+	value: "done",
+	expected: "open",
+};
+
+const FRONTMATTER_REMOVE: Action = {
+	action: "edit_frontmatter",
+	id: "I10",
+	path: "notes/Board.md",
+	property: "status",
+	operation: "remove",
+	expected: "open",
+};
+
 function refused(action: Action, field: string, path: string): ActionOutcome {
 	return {
 		kind: "failed",
@@ -96,6 +116,13 @@ function refused(action: Action, field: string, path: string): ActionOutcome {
 function decisionOf(action: Action, field: string, path: string): RefusalDecision {
 	const decision = refusalDecisionFor(action, refused(action, field, path), "editable");
 	if (decision === null) throw new Error(`no decision for ${action.id}`);
+	return decision;
+}
+
+/** A decision whose panel reads the note; the Drop-only variant reads nothing. */
+function readableOf(action: Action, field: string, path: string): ReadableDecision {
+	const decision = decisionOf(action, field, path);
+	if (decision.kind === "drop-only") throw new Error(`${action.id} reads no current text`);
 	return decision;
 }
 
@@ -138,23 +165,32 @@ describe("refusalDecisionFor", () => {
 		expect(refusalDecisionFor(RELATIONSHIP, outcome, "read-only-no-signal")).toBeNull();
 	});
 
-	it("offers no decision when the refusal names a field the action does not guard", () => {
-		const frontmatter: Action = {
-			action: "edit_frontmatter",
-			id: "I09",
+	it("offers Drop alone for a refusal it has no text to show for: a frontmatter edit (F6-AC5, F6-AC7)", () => {
+		expect(decisionOf(FRONTMATTER, "expected", "notes/Board.md")).toEqual({
+			kind: "drop-only",
 			path: "notes/Board.md",
-			property: "up",
-			operation: "set",
-			value: "x",
-			expected: "y",
-		};
-		expect(
-			refusalDecisionFor(frontmatter, refused(frontmatter, "expected", "notes/Board.md"), "editable"),
-		).toBeNull();
+			field: "expected",
+		});
+		const absent: Action = { ...FRONTMATTER_REMOVE, expected_absent: true };
+		expect(decisionOf(absent, "expected_absent", "notes/Board.md").kind).toBe("drop-only");
+	});
+
+	it("offers Drop alone for any other refusal no variant handles, whatever the kind", () => {
+		// The expectation the refusal names is gone from the action.
 		const { expected_line: _gone, ...unguarded } = RELATIONSHIP as Action & { expected_line: string };
 		expect(
 			refusalDecisionFor(unguarded as Action, refused(RELATIONSHIP, "expected_line", "notes/Topic.md"), "editable"),
-		).toBeNull();
+		).toEqual({ kind: "drop-only", path: "notes/Topic.md", field: "expected_line" });
+		// A refusal on a field this build knows no panel for.
+		expect(decisionOf(INSERT, "expected_something_new", "notes/Board.md").kind).toBe("drop-only");
+	});
+
+	it("offers no Drop-only decision without a refusal marker or behind a closed gate", () => {
+		const plain: ActionOutcome = { kind: "failed", reason: "Property not found" };
+		expect(refusalDecisionFor(FRONTMATTER, plain, "editable")).toBeNull();
+		const outcome = refused(FRONTMATTER, "expected", "notes/Board.md");
+		expect(refusalDecisionFor(FRONTMATTER, outcome, "dropped")).toBeNull();
+		expect(refusalDecisionFor(FRONTMATTER, outcome, "frozen-applied")).toBeNull();
 	});
 
 	it("offers no decision without an outcome", () => {
@@ -166,7 +202,7 @@ describe("refusalDecisionFor", () => {
 
 describe("readCurrent — the live current text per guarded kind (F6-AC2)", () => {
 	it("add_relationship: the found marker line, also inside a callout", async () => {
-		const decision = decisionOf(RELATIONSHIP, "expected_line", "notes/Topic.md");
+		const decision = readableOf(RELATIONSHIP, "expected_line", "notes/Topic.md");
 		const plain = await readCurrent(
 			reader({ "notes/Topic.md": "# Topic\nup:: [[Home]] [[Mine]]\n" }),
 			RELATIONSHIP,
@@ -183,7 +219,7 @@ describe("readCurrent — the live current text per guarded kind (F6-AC2)", () =
 	});
 
 	it("update_tracker: the value, and an empty value as the empty string", async () => {
-		const decision = decisionOf(TRACKER, "expected_value", "daily/2026-03-01.md");
+		const decision = readableOf(TRACKER, "expected_value", "daily/2026-03-01.md");
 		const set = await readCurrent(
 			reader({ "daily/2026-03-01.md": "# Day\nmood:: 4\n" }),
 			TRACKER,
@@ -200,7 +236,7 @@ describe("readCurrent — the live current text per guarded kind (F6-AC2)", () =
 	});
 
 	it("replace_between_markers: the block between the markers", async () => {
-		const decision = decisionOf(BLOCK, "expected_block_sha256", "weekly/2026-W13.md");
+		const decision = readableOf(BLOCK, "expected_block_sha256", "weekly/2026-W13.md");
 		const reading = await readCurrent(
 			reader({
 				"weekly/2026-W13.md": "# Week\n%% tomo:s1 %%\n- mine one\n- mine two\n%% /tomo:s1 %%\n",
@@ -213,7 +249,7 @@ describe("readCurrent — the live current text per guarded kind (F6-AC2)", () =
 	});
 
 	it("replace_section: the section body", async () => {
-		const decision = decisionOf(SECTION, "expected_section_sha256", "notes/Board.md");
+		const decision = readableOf(SECTION, "expected_section_sha256", "notes/Board.md");
 		const reading = await readCurrent(
 			reader({ "notes/Board.md": "# Board\n## Summary\nmy words\n## Next\nmore\n" }),
 			SECTION,
@@ -224,7 +260,7 @@ describe("readCurrent — the live current text per guarded kind (F6-AC2)", () =
 	});
 
 	it("delete_source: the source's body, hashed as the handler hashes it", async () => {
-		const decision = decisionOf(DELETION, "expected_body_sha256", "inbox/Kanban.md");
+		const decision = readableOf(DELETION, "expected_body_sha256", "inbox/Kanban.md");
 		const content = "# Kanban\n\nedited by me\n";
 		const reading = await readCurrent(reader({ "inbox/Kanban.md": content }), DELETION, decision);
 		expect(ready(reading).text).toBe(canonicalBody(content));
@@ -232,7 +268,7 @@ describe("readCurrent — the live current text per guarded kind (F6-AC2)", () =
 	});
 
 	it("insert_under_marker: the existing marker line", async () => {
-		const decision = decisionOf(INSERT, "expected_absent_marker", "notes/Board.md");
+		const decision = readableOf(INSERT, "expected_absent_marker", "notes/Board.md");
 		const reading = await readCurrent(
 			reader({ "notes/Board.md": "# Board\n## Log\n- tomo:: [[Mine]]\n" }),
 			INSERT,
@@ -242,7 +278,7 @@ describe("readCurrent — the live current text per guarded kind (F6-AC2)", () =
 	});
 
 	it("reads a CRLF note as the handler does", async () => {
-		const decision = decisionOf(RELATIONSHIP, "expected_line", "notes/Topic.md");
+		const decision = readableOf(RELATIONSHIP, "expected_line", "notes/Topic.md");
 		const reading = await readCurrent(
 			reader({ "notes/Topic.md": "# Topic\r\nup:: [[Home]] [[Mine]]\r\n" }),
 			RELATIONSHIP,
@@ -252,13 +288,13 @@ describe("readCurrent — the live current text per guarded kind (F6-AC2)", () =
 	});
 
 	it("answers not-found when the guarded place is no longer in the note", async () => {
-		const decision = decisionOf(RELATIONSHIP, "expected_line", "notes/Topic.md");
+		const decision = readableOf(RELATIONSHIP, "expected_line", "notes/Topic.md");
 		const reading = await readCurrent(reader({ "notes/Topic.md": "# Topic\n" }), RELATIONSHIP, decision);
 		expect(reading.status).toBe("not-found");
 	});
 
 	it("answers unreadable instead of throwing when the note cannot be read", async () => {
-		const decision = decisionOf(DELETION, "expected_body_sha256", "inbox/Kanban.md");
+		const decision = readableOf(DELETION, "expected_body_sha256", "inbox/Kanban.md");
 		const reading = await readCurrent(reader({}), DELETION, decision);
 		expect(reading.status).toBe("unreadable");
 	});
@@ -409,6 +445,49 @@ describe("renderRefusalPanel", () => {
 		expect(root.querySelector(".hashi-if-refusal-head")?.textContent).toBe(
 			"The marker already has a line — notes/Board.md · tomo::",
 		);
+	});
+
+	it("offers Drop alone, with Tomo's proposal and no current text, for a frontmatter refusal", () => {
+		const { root, ctx } = renderPanel(FRONTMATTER, decisionOf(FRONTMATTER, "expected", "notes/Board.md"), {
+			reading: { status: "loading" },
+		});
+
+		expect(button(root, "Apply anyway")).toBeNull();
+		expect(button(root, "Refresh")).toBeNull();
+		expect(paneTexts(root)).toEqual({ titles: ["Tomo proposes"], texts: ["status: done"] });
+		expect(root.textContent).not.toContain("Current in note");
+		expect(root.textContent).not.toContain("Reading");
+		expect(root.querySelector(".hashi-if-refusal-read")?.textContent).toBe("The current value is not shown here");
+		expect(root.querySelector(".hashi-if-refusal-head")?.textContent).toBe(
+			"Changed since Tomo read it — notes/Board.md · status",
+		);
+
+		const drop = button(root, "Drop");
+		expect(drop?.disabled).toBe(false);
+		drop?.click();
+		expect(ctx.onDrop).toHaveBeenCalledTimes(1);
+	});
+
+	it("names a removal as Tomo's proposal, and the refused field when the kind has no place of its own", () => {
+		const removal = renderPanel(FRONTMATTER_REMOVE, decisionOf(FRONTMATTER_REMOVE, "expected", "notes/Board.md"));
+		expect(paneTexts(removal.root).texts).toEqual(["(remove this property)"]);
+
+		const other = renderPanel(INSERT, decisionOf(INSERT, "expected_something_new", "notes/Board.md"));
+		expect(other.root.querySelector(".hashi-if-refusal-head")?.textContent).toBe(
+			"Changed since Tomo read it — notes/Board.md · expected_something_new",
+		);
+	});
+
+	it("disables Drop with the reason as a described hint on a Drop-only panel", () => {
+		const { root } = renderPanel(FRONTMATTER, decisionOf(FRONTMATTER, "expected", "notes/Board.md"), {
+			blocked: "Save your repairs first",
+		});
+
+		const drop = button(root, "Drop");
+		const hint = root.querySelector(".hashi-if-refusal-hint");
+		expect(drop?.disabled).toBe(true);
+		expect(hint?.textContent).toBe("Save your repairs first");
+		expect(drop?.getAttribute("aria-describedby")).toBe(hint?.getAttribute("id"));
 	});
 
 	it("disables both decisions with the reason as a described hint when blocked", () => {

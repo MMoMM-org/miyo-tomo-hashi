@@ -337,6 +337,22 @@ describe("executeAction — a silent run like any other", () => {
 		expect(log).not.toContain("I02");
 		expect(h.notify).toHaveBeenCalledWith("Hashi run complete — 1 applied, 0 failed");
 	});
+
+	it("marks its run log as the log of that one action; a run of the set does not", async () => {
+		const h = await harness([move("I01", "inbox/a.md", "notes/a.md"), move("I02", "inbox/b.md", "notes/b.md")], {
+			settings: { executionMode: "silent" },
+		});
+		await h.vault.create("inbox/a.md", "a");
+		await h.vault.create("inbox/b.md", "b");
+
+		await h.executor.executeAction(h.json, "I01");
+		const [single] = await h.runLogs();
+		await h.executor.execute({ kind: "single-file", sourcePath: h.json });
+		const full = (await h.runLogs()).find((p) => p !== single);
+
+		expect((await h.vault.read(single as string)).split("\n")).toContain("single_action: I01");
+		expect(await h.vault.read(full as string)).not.toContain("single_action");
+	});
 });
 
 // ---------------------------------------------------------------------------

@@ -89,9 +89,11 @@
  *    (`running`), and they end in the same reload — but their awaits and the
  *    guards around them are in `refusalDecisions.ts`, complete, and reach this
  *    view only through the `DecisionHost` built in the constructor. That
- *    reload KEEPS the outcomes instead of resolving them anew: a single-action
- *    run reports on one action, and a resolution taken from its run log would
- *    take every other card's refusal off the screen.
+ *    reload KEEPS the outcomes instead of resolving them anew: nothing but
+ *    the one action changed, and where the run log of an applied single
+ *    action is not retained, a new resolution would not know of it. (After a
+ *    reopen `outcomeSource` rebuilds the same picture from the logs: the
+ *    single-action log laid over the set's last run.)
  */
 
 import { ItemView, type ViewStateResult, type WorkspaceLeaf } from "obsidian";

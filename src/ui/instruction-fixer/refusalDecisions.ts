@@ -39,6 +39,7 @@ import {
 	DEPENDENCY_TEXT,
 	readCurrent,
 	refusalDecisionFor,
+	type ReadableDecision,
 	type RefusalDecision,
 	type RefusalReading,
 } from "./refusalPanel.js";
@@ -121,11 +122,13 @@ function outcomeNote(outcome: ActionOutcome): string | null {
 }
 
 /**
- * The outcomes the reload keeps. A single-action run reports on one action,
- * so resolving anew would read a run log that knows nothing of the other
- * cards and take their refusals off the screen. Only an applied action
- * changes its entry; any other answer leaves the refusal standing, with the
- * card's note saying what happened.
+ * The outcomes the reload keeps, so the cards do not wait on a new
+ * resolution. A resolution from the run logs comes to the same answer after
+ * a reopen (`outcomeSource` lays the single-action log over the set's last
+ * run) — where the logs are kept: with retention "only after failed" an
+ * applied single action leaves no log, and this is the only place that knows.
+ * Only an applied action changes its entry; any other answer leaves the
+ * refusal standing, with the card's note saying what happened.
  */
 function carriedOutcomes(
 	base: OutcomeResolution,
@@ -175,7 +178,10 @@ export class RefusalDecisions {
 		this.adopt(snap.session);
 		for (const action of snap.model.doc.actions) {
 			const decision = decisionOf(snap, action);
-			if (decision !== null) void this.read(snap.session, action, decision);
+			// A Drop-only decision shows no current text: nothing to read.
+			if (decision !== null && decision.kind !== "drop-only") {
+				void this.read(snap.session, action, decision);
+			}
 		}
 	}
 
@@ -184,7 +190,7 @@ export class RefusalDecisions {
 		const snap = this.host.snapshot();
 		if (snap === null) return;
 		const target = targetOf(snap, actionId);
-		if (target === null) return;
+		if (target === null || target.decision.kind === "drop-only") return;
 		this.adopt(snap.session);
 		this.readings.set(actionId, { status: "loading" });
 		this.host.render();
@@ -193,7 +199,7 @@ export class RefusalDecisions {
 
 	// One read per card at a time: a card that is "loading" offers neither
 	// Refresh nor Apply anyway, so no second read can start under this one.
-	private async read(session: object, action: Action, decision: RefusalDecision): Promise<void> {
+	private async read(session: object, action: Action, decision: ReadableDecision): Promise<void> {
 		const reading = await readCurrent((path) => this.deps.readNote(path), action, decision);
 		if (this.stale(session)) return;
 		this.adopt(session);

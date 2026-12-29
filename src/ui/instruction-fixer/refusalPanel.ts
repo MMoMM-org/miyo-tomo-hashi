@@ -9,8 +9,10 @@
  *
  *   - WHICH decision a card offers (`refusalDecisionFor`): Apply anyway and
  *     Drop for a refused expectation, Drop only for an
- *     `expected_absent_marker` refusal, nothing for any other failure
- *     (PRD F6-AC8). It reads the `refusal` marker, never the reason text.
+ *     `expected_absent_marker` refusal and for every other refusal (a
+ *     frontmatter edit: PRD F6-AC5 holds for "any refusal"), nothing for a
+ *     failure that is not a refusal (PRD F6-AC8). It reads the `refusal`
+ *     marker, never the reason text.
  *   - WHAT is in the note right now (`readCurrent`), through the same
  *     expectation registry the handlers and the ledger use (ADR-3), so the
  *     panel shows exactly the text the guard would compare.
@@ -38,6 +40,8 @@ export const DROPPED_TEXT = "You dropped this change. It will not be attempted a
 export const CHANGED_AGAIN_TEXT = "The note changed again — review the new text.";
 /** Panel message when Apply anyway met the action's own pending dependency. */
 export const DEPENDENCY_TEXT = "Run its dependencies first by applying the set";
+/** In place of the read line on a panel that shows no current text. */
+export const NOT_SHOWN_TEXT = "The current value is not shown here";
 /** The header tag of a card that waits for the user's decision. */
 export const DECISION_TAG = "needs your decision";
 
@@ -46,14 +50,25 @@ export type RefusalDecision =
 	/** A refused expectation: Apply anyway against the shown text, or Drop. */
 	| { readonly kind: "expectation"; readonly spec: ExpectationSpec; readonly path: string }
 	/** The marker the action would add already has a line: Drop only. */
-	| { readonly kind: "absent-marker"; readonly path: string; readonly marker: string };
+	| { readonly kind: "absent-marker"; readonly path: string; readonly marker: string }
+	/**
+	 * A refusal the panel has no current text for — a frontmatter edit, or an
+	 * action whose refused expectation is no longer on it: Drop only, and
+	 * nothing is read. `path` and `field` are the refusal marker's own.
+	 */
+	| { readonly kind: "drop-only"; readonly path: string; readonly field: string };
+
+/** The decisions whose panel shows the note's current text. */
+export type ReadableDecision = Exclude<RefusalDecision, { readonly kind: "drop-only" }>;
 
 /**
  * The decision `action`'s card offers, or `null` when it offers none: the
- * action is not open for repair, its outcome is not a refusal, or the refusal
- * names a guard the panel cannot show a text for (`edit_frontmatter` keeps its
- * repair fields; an action whose expectation field is gone has nothing to
- * re-expect).
+ * action is not open for repair, or its outcome is not a refusal.
+ *
+ * Every refusal offers at least Drop (PRD F6-AC5: "the user drops a refused
+ * change", of any kind). The last return is therefore not tied to a kind: it
+ * takes whatever refusal the two variants above it did not, so a guard added
+ * later is never left without a way out of the set.
  */
 export function refusalDecisionFor(
 	action: Action,
@@ -64,15 +79,16 @@ export function refusalDecisionFor(
 	if (outcome === null || outcome.kind !== "failed" || outcome.refusal === undefined) return null;
 	const { field } = outcome.refusal;
 
-	if (action.action === "insert_under_marker") {
+	if (action.action === "insert_under_marker" && field === "expected_absent_marker") {
 		const marker = action.expected_absent_marker;
-		if (field !== "expected_absent_marker" || marker === undefined) return null;
-		return { kind: "absent-marker", path: action.target_path, marker };
+		if (marker !== undefined) return { kind: "absent-marker", path: action.target_path, marker };
 	}
 
 	const spec = expectationFor(action);
-	if (spec === null || spec.field !== field) return null;
-	return { kind: "expectation", spec, path: spec.path(action) };
+	if (spec !== null && spec.field === field) {
+		return { kind: "expectation", spec, path: spec.path(action) };
+	}
+	return { kind: "drop-only", path: outcome.refusal.path, field };
 }
 
 /** What the panel knows about the guarded place right now. */
@@ -95,7 +111,7 @@ export type RefusalReading =
 export async function readCurrent(
 	readNote: (path: string) => Promise<string>,
 	action: Action,
-	decision: RefusalDecision,
+	decision: ReadableDecision,
 ): Promise<RefusalReading> {
 	let content: string;
 	try {
@@ -110,7 +126,7 @@ export async function readCurrent(
 		: { status: "ready", observed, readAt: Date.now() };
 }
 
-function observe(content: string, action: Action, decision: RefusalDecision): Observed | null {
+function observe(content: string, action: Action, decision: ReadableDecision): Observed | null {
 	if (decision.kind === "absent-marker") {
 		const line = locateMarkerLine(lfView(content), decision.marker);
 		return line === null ? null : { text: line.stripped, value: line.stripped };
@@ -132,9 +148,19 @@ export function proposalText(action: Action): string {
 			return action.content;
 		case "delete_source":
 			return "(delete this note)";
+		case "edit_frontmatter":
+			return action.operation === "remove"
+				? "(remove this property)"
+				: `${action.property}: ${valueText(action.value)}`;
 		default:
 			return "";
 	}
+}
+
+/** A frontmatter value as one line: text as it is, anything else as JSON. */
+function valueText(value: unknown): string {
+	if (typeof value === "string") return value;
+	return JSON.stringify(value) ?? "";
 }
 
 /** The part of the note the refusal is about, in the user's words. */
@@ -158,6 +184,12 @@ function guardedPlace(action: Action): string {
 function headline(action: Action, decision: RefusalDecision): string {
 	if (decision.kind === "absent-marker") {
 		return `The marker already has a line — ${decision.path} · ${decision.marker}`;
+	}
+	if (decision.kind === "drop-only") {
+		// Only a frontmatter edit names its place; any other refusal that ends
+		// here is named by the field the guard refused on.
+		const place = action.action === "edit_frontmatter" ? action.property : decision.field;
+		return `Changed since Tomo read it — ${decision.path} · ${place}`;
 	}
 	return `Changed since Tomo read it — ${decision.path} · ${guardedPlace(action)}`;
 }
@@ -267,21 +299,32 @@ export function renderRefusalPanel(parent: HTMLElement, action: Action, ctx: Ref
 
 	const block = isBlock(decision);
 	const idBase = `hashi-if-refusal-${action.id}`;
+	// A Drop-only decision has read nothing: no current text, and so neither
+	// a "Current in note" pane nor a Refresh.
+	const reads = decision.kind !== "drop-only";
 	const panels = panel.createDiv({ cls: "hashi-if-refusal-panels" });
-	renderPane(panels, `${idBase}-current`, "Current in note", currentText(reading), block);
-	renderPane(panels, `${idBase}-proposal`, "Tomo proposes", { text: proposalText(action), placeholder: false }, block);
+	if (reads) renderPane(panels, `${idBase}-current`, "Current in note", currentText(reading), block);
+	const proposal = proposalText(action);
+	if (reads || proposal !== "") {
+		renderPane(panels, `${idBase}-proposal`, "Tomo proposes", { text: proposal, placeholder: false }, block);
+	}
 
 	const hintId = ctx.blocked === null ? null : `${idBase}-hint`;
 	const bar = panel.createDiv({ cls: "hashi-if-refusal-actions" });
 
-	const read = bar.createDiv({ cls: "hashi-if-refusal-read" });
-	read.createSpan({ text: `${readLabel(reading)} · ` });
-	const refresh = read.createEl("button", { cls: "hashi-if-refusal-refresh", text: "Refresh" });
-	refresh.setAttr("type", "button");
-	refresh.disabled = reading.status === "loading";
-	refresh.addEventListener("click", () => {
-		ctx.onRefresh();
-	});
+	if (reads) {
+		const read = bar.createDiv({ cls: "hashi-if-refusal-read" });
+		read.createSpan({ text: `${readLabel(reading)} · ` });
+		const refresh = read.createEl("button", { cls: "hashi-if-refusal-refresh", text: "Refresh" });
+		refresh.setAttr("type", "button");
+		refresh.disabled = reading.status === "loading";
+		refresh.addEventListener("click", () => {
+			ctx.onRefresh();
+		});
+	} else {
+		// The same slot, so the buttons stay where they are on every panel.
+		bar.createDiv({ cls: "hashi-if-refusal-read", text: NOT_SHOWN_TEXT });
+	}
 
 	const buttons = bar.createDiv({ cls: "hashi-if-refusal-buttons" });
 	if (decision.kind === "expectation") {

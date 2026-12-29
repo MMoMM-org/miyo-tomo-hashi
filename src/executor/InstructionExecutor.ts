@@ -407,6 +407,8 @@ export class InstructionExecutor {
 			startedAt,
 			mode,
 			sources: resolvedSources.map((s) => s.sourcePath),
+			// One row only: the Fixer must not read this log as the set's last run.
+			...(invocation.kind === "single-action" ? { singleAction: invocation.actionId } : {}),
 		});
 
 		// Append validation failures to log

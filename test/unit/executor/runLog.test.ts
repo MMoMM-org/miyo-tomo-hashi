@@ -700,6 +700,50 @@ describe("RunLogWriter — guard refusals (spec 009)", () => {
 // wikilink form for logs already written to users' vaults — see
 // outcomeSource.test.ts's dual-format guard.
 
+describe("RunLogWriter — single-action marker (spec 009 T5.3)", () => {
+	const SOURCE = "2026-04-29_1432_instructions.json";
+
+	async function logOf(meta: RunLogStartMeta): Promise<string> {
+		const vault = new FakeVaultFS();
+		const writer = new RunLogWriter(vault);
+		const path = await writer.start(meta);
+		writer.appendRecord(makeRecord(SOURCE, "I07", "update_tracker", "Set mood", { kind: "applied" }));
+		await writer.finalize(FIXED_END, "always");
+		return vault.read(path);
+	}
+
+	it("names the one action as a top-level field right after `refused:`", async () => {
+		const lines = (await logOf(makeStartMeta({ singleAction: "I07" }))).split("\n");
+
+		expect(lines.slice(0, 4)).toEqual([
+			"---",
+			"log_format_version: 1",
+			"refused: 0",
+			"single_action: I07",
+		]);
+	});
+
+	it("omits the field for a run of the whole set", async () => {
+		const content = await logOf(makeStartMeta());
+
+		expect(content).not.toContain("single_action");
+		expect(content.split("\n").slice(0, 4)).toEqual([
+			"---",
+			"log_format_version: 1",
+			"refused: 0",
+			"tomo_skip_inbox_analysis: true",
+		]);
+	});
+
+	it("keeps the format version and adds no key to `totals`", async () => {
+		const content = await logOf(makeStartMeta({ singleAction: "I07" }));
+		const totals = content.slice(content.indexOf("totals:"), content.indexOf("\n---", 4));
+
+		expect(content).toContain("log_format_version: 1");
+		expect(totals).not.toContain("single_action");
+	});
+});
+
 describe("RunLogWriter — I## column is plain text", () => {
 	const SOURCE = "2026-05-01_1008_instructions.json";
 	const PEER = "2026-05-01_1008_instructions.md";

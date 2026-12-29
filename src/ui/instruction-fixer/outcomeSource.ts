@@ -10,8 +10,10 @@
  *
  * Two trusted sources, in priority order:
  *   1. the in-session `executionStore` summary, when it covers this exact set;
- *   2. otherwise the newest run log whose frontmatter `sources:` includes this
- *      exact set path, parsed row by row out of that set's own table section.
+ *   2. otherwise the newest run log OF THE WHOLE SET whose frontmatter
+ *      `sources:` includes this exact set path, parsed row by row out of that
+ *      set's own table section — with every newer single-action log of the
+ *      set laid over it (see "The overlay" below).
  * Anything else — no log, an unreadable log, a log about another set, a log
  * without a section for this set — is `NO_TRUSTED_SIGNAL`.
  *
@@ -28,9 +30,27 @@
  * unlocking an action the newer run already applied). Both branches therefore
  * return no signal instead of reaching further back. The cost is bounded: the
  * user runs the set, and the in-session summary outranks the run-log path
- * anyway. Note the traversal is newest-first and stops at the first match, so
- * only a candidate NEWER than the newest matching log can block resolution —
- * a corrupt older log is never even opened.
+ * anyway. Note the traversal is newest-first and stops at the first log of
+ * the whole set, so only a candidate NEWER than that log can block resolution
+ * — a corrupt older log is never even opened.
+ *
+ * The overlay (spec 009 T5.3). "Apply anyway" runs ONE action and writes a
+ * run log of its own, marked `single_action: <id>` in the frontmatter. That
+ * log is the last word on its one action and has no word at all on the
+ * others, so it is not "the newest matching log" of the rule above: read as
+ * one, it would leave every other card without an outcome and take their
+ * refusals — and the Drop they offer — off the screen after a reload. So the
+ * traversal collects the marked logs it passes, keeps going to the newest log
+ * of the whole set, and lays the collected rows over that log's outcomes,
+ * newest first per action. Nothing but the marked action's row is taken from
+ * a marked log. This is not reaching back past an answer: for every other
+ * action the log of the whole set IS still the newest answer there is.
+ *
+ * The same policy holds for each log the overlay needs. An unreadable
+ * candidate, a marked log without this set's section or without an action
+ * id, a missing or sectionless log of the whole set: no signal. In
+ * particular marked logs ALONE are no signal — one known action among
+ * unknown ones would show the others as "not attempted", which nothing says.
  *
  * Pure with respect to its injected `deps` (vault + run-state accessor), so it
  * is testable without an Obsidian runtime or the module-level store singleton.
@@ -126,7 +146,8 @@ function outcomesFromSummary(
 }
 
 // ---------------------------------------------------------------------------
-// Source 2 — the newest confidently source-matched run log
+// Source 2 — the newest confidently source-matched run log of the whole set,
+// under the single-action logs written since
 // ---------------------------------------------------------------------------
 
 /**
@@ -154,6 +175,11 @@ async function outcomesFromRunLog(
 		return null;
 	}
 
+	// What the single-action logs newer than the set's last run say, each
+	// about its one action. Filled newest-first, so the first entry per id is
+	// the one that stands.
+	const overlay = new Map<ActionId, ActionOutcome | null>();
+
 	for (const candidate of sortNewestFirst(children)) {
 		let raw: string;
 		try {
@@ -167,12 +193,54 @@ async function outcomesFromRunLog(
 		}
 		if (!sourcesInclude(raw, sourcePath)) continue;
 
-		// The newest matching log IS the last word on this set. If its table
-		// cannot be located, refuse for the same reason — falling back to an
-		// older log would present superseded outcomes as current.
-		return parseSectionRows(raw, sourcePath, knownIds);
+		const rows = parseSectionRows(raw, sourcePath, knownIds);
+		// The newest matching log IS the last word on what it covers. If its
+		// table cannot be located, refuse for the same reason — falling back
+		// to an older log would present superseded outcomes as current.
+		if (rows === null) return null;
+
+		const single = singleActionOf(raw);
+		if (single === null) {
+			// The newest log of the whole set: the base the overlay lies on.
+			const map = new Map(rows);
+			for (const [id, outcome] of overlay) {
+				if (outcome === null) map.delete(id);
+				else map.set(id, outcome);
+			}
+			return map;
+		}
+
+		// A marked log that does not say which action it ran is a log we
+		// cannot understand.
+		if (single === "") return null;
+		// An id the set no longer has never enters `rows`, so it adds nothing.
+		// A row without a usable outcome (`pending`) is kept as "no outcome":
+		// it still supersedes what older logs say about this action.
+		if (knownIds.has(single) && !overlay.has(single)) {
+			overlay.set(single, rows.get(single) ?? null);
+		}
 	}
 
+	// No log of the whole set — with or without single-action logs.
+	return null;
+}
+
+/**
+ * The action a single-action run log is about (`single_action: <id>`, a
+ * top-level frontmatter field `RunLogWriter` writes for such a run only):
+ * the id, `""` when the field is there without one, `null` when the log has
+ * no such field and is therefore the log of a run of the whole set.
+ */
+function singleActionOf(raw: string): ActionId | null {
+	const lines = raw.split(/\r?\n/); // CRLF-tolerant, as in sourcesInclude
+	if (lines[0]?.trim() !== "---") return null;
+	for (let i = 1; i < lines.length; i++) {
+		const line = lines[i] ?? "";
+		if (line.trim() === "---") return null; // end of frontmatter
+		// Top-level only: an indented line belongs to `sources:` or `totals:`.
+		const field = /^single_action:(.*)$/.exec(line);
+		if (field !== null) return (field[1] ?? "").trim();
+	}
 	return null;
 }
 

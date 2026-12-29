@@ -65,7 +65,8 @@ export interface FixerCardContext {
 	/**
 	 * Set when this card offers a decision on a refusal (spec 009 T5.3): the
 	 * card renders the refusal panel INSTEAD of the reason line and the repair
-	 * fields. The view decides whether a decision is offered
+	 * fields (a Drop-only panel without a current text keeps the fields). The
+	 * view decides whether a decision is offered
 	 * (`refusalDecisionFor`); the card only places the panel. Absent on every
 	 * other card, a dropped one included.
 	 */

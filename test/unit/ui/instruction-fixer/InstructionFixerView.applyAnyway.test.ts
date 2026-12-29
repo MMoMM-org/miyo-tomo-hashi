@@ -29,7 +29,7 @@ import {
 	InstructionFixerView,
 	type FixerDecisionDeps,
 } from "../../../../src/ui/instruction-fixer/InstructionFixerView";
-import { resolveOutcomes } from "../../../../src/ui/instruction-fixer/outcomeSource";
+import { NO_TRUSTED_SIGNAL, resolveOutcomes } from "../../../../src/ui/instruction-fixer/outcomeSource";
 import { Store } from "../../../../src/util/store";
 import { FakeVaultFS } from "../../../../src/vault/FakeVaultFS";
 
@@ -285,6 +285,112 @@ describe("Instruction Fixer — Apply anyway and Drop over the real executor", (
 		expect(counts["skipped-dependency"]).toBe(1);
 		expect(await h.vault.read(DAILY)).toBe("# Daily\nmood:: bad\n");
 		expect(await h.vault.exists(SOURCE)).toBe(true);
+	});
+
+	it("a refused frontmatter edit offers Drop alone, and Drop writes dropped: true (F6-AC5, F6-AC7)", async () => {
+		const frontmatter = {
+			action: "edit_frontmatter",
+			id: "I01",
+			path: DAILY,
+			property: "status",
+			operation: "set",
+			value: "done",
+			expected: "open",
+		};
+		const h = await makeHarness({ actions: [frontmatter] });
+		// Tomo read `open`; the user set it to `mine` before the run.
+		h.vault.seedFrontMatter(DAILY, { status: "mine" });
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const counts = await h.executor.execute({ kind: "single-file", sourcePath: SET_PATH });
+			expect(counts.failed).toBe(1);
+		} finally {
+			warn.mockRestore();
+		}
+		await h.view.onOpen();
+		await settle();
+
+		expect(badge(h.view, "I01")).toBe("refused");
+		const buttons = Array.from(card(h.view, "I01").querySelectorAll(".hashi-if-refusal button")).map(
+			(b) => b.textContent,
+		);
+		expect(buttons).toEqual(["Drop"]);
+		expect(paneTexts(h.view, "I01")).toEqual(["status: done"]);
+
+		press(h.view, "I01", "Drop");
+		await settle();
+
+		expect(confirms).toEqual([]);
+		expect(await actionOnDisk(h.vault, "I01")).toMatchObject({ dropped: true });
+		expect(badge(h.view, "I01")).toBe("dropped");
+		// The next run leaves it alone.
+		const counts = await h.executor.execute({ kind: "single-file", sourcePath: SET_PATH });
+		expect(counts.failed).toBe(0);
+		expect(counts.applied).toBe(0);
+		expect(await h.vault.readFrontMatter(DAILY)).toEqual({ status: "mine" });
+	});
+
+	it("still shows the other refusal after a reload: the single-action run log is an overlay (F6-AC8)", async () => {
+		const second = {
+			...(tracedSet().actions as Array<Record<string, unknown>>)[0],
+			id: "I03",
+			field: "energy",
+			value: "high",
+			expected_value: "mid",
+		};
+		const [tracker, deletion] = tracedSet().actions as unknown[];
+		const h = await makeHarness({ actions: [tracker, deletion, second] });
+		await h.vault.process(DAILY, () => "# Daily\nmood:: bad\nenergy:: low\n");
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const counts = await h.executor.execute({ kind: "single-file", sourcePath: SET_PATH });
+			expect(counts.failed).toBe(2);
+		} finally {
+			warn.mockRestore();
+		}
+		await h.view.onOpen();
+		await settle();
+
+		press(h.view, "I01", "Apply anyway");
+		await confirmLast();
+		expect(await h.vault.read(DAILY)).toBe("# Daily\nmood:: good\nenergy:: low\n");
+
+		// As after a reload or a restart: nothing in session, the run logs only.
+		const set = await h.vault.readJSON<InstructionSet>(SET_PATH);
+		const fresh = await resolveOutcomes(set, SET_PATH, {
+			vault: h.vault,
+			getRunState: () => ({ kind: "idle" }),
+			logFolder: INBOX,
+		});
+		if (fresh === NO_TRUSTED_SIGNAL) throw new Error("expected outcomes after a reload");
+		expect(fresh.get("I01")).toEqual({ kind: "applied" });
+		expect(fresh.get("I03")).toMatchObject({
+			kind: "failed",
+			refusal: { field: "expected_value", path: DAILY },
+		});
+		expect(fresh.get("I02")).toMatchObject({ kind: "skipped-dependency" });
+
+		// And a Fixer opened anew on the set offers the decision again.
+		const reopened = new InstructionFixerView(new WorkspaceLeaf(), {
+			adapter: new ObsidianInstructionSetDoc(h.vault, vi.fn()),
+			docPath: SET_PATH,
+			resolveOutcomes: (loaded, docPath) =>
+				resolveOutcomes(loaded, docPath, {
+					vault: h.vault,
+					getRunState: () => ({ kind: "idle" }),
+					logFolder: INBOX,
+				}),
+			card: actionCardRenderer,
+			decisions: h.deps,
+		});
+		reopened.app = new App();
+		await reopened.onOpen();
+		await settle();
+
+		expect(badge(reopened, "I03")).toBe("refused");
+		expect(paneTexts(reopened, "I03")).toEqual(["low", "high"]);
+		expect(Array.from(card(reopened, "I03").querySelectorAll("button")).map((b) => b.textContent)).toContain("Drop");
+		expect(badge(reopened, "I01")).toBe("applied");
 	});
 
 	it("ends cleanly when applying the last open change lets the clean-up trash the set", async () => {

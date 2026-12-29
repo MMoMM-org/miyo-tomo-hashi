@@ -334,6 +334,9 @@ function renderField(
  *   - A refused action that waits for a decision shows the refusal panel in
  *     place of the reason AND the repair fields: there is no target to repair,
  *     only a choice between the note's text and Tomo's.
+ *   - A Drop-only panel without a current text (a refused frontmatter edit)
+ *     replaces the reason but KEEPS the repair fields: correcting `expected`
+ *     there is the one way such an action can still be carried out.
  */
 export function renderActionCard(
 	body: HTMLElement,
@@ -366,7 +369,8 @@ export function renderActionCard(
 		status.setAttr("aria-live", "polite");
 	}
 
-	const fields = refusal !== undefined ? [] : targetFieldsFor(action);
+	const panelOnly = refusal !== undefined && refusal.decision.kind !== "drop-only";
+	const fields = panelOnly ? [] : targetFieldsFor(action);
 	if (fields.length > 0) {
 		const wrap = body.createDiv({ cls: "hashi-if-fields" });
 		for (const field of fields) renderField(wrap, action, field, ctx);

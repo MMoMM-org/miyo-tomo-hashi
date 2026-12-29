@@ -94,6 +94,23 @@ const I04: Action = {
 	expected_absent_marker: "tomo::",
 };
 
+/** A frontmatter refusal: no text to show, so Drop is the only decision. */
+const I05: Action = {
+	action: "edit_frontmatter",
+	id: "I05",
+	path: BOARD,
+	property: "status",
+	operation: "set",
+	value: "done",
+	expected: "open",
+};
+
+const REFUSED_I05: ActionOutcome = {
+	kind: "failed",
+	reason: refusalReason("edit_frontmatter", "expected", BOARD),
+	refusal: { field: "expected", path: BOARD },
+};
+
 const REFUSED_I01: ActionOutcome = {
 	kind: "failed",
 	reason: refusalReason("add_relationship", "expected_line", TOPIC),
@@ -105,6 +122,7 @@ function outcomes(): Map<string, ActionOutcome> {
 		["I01", REFUSED_I01],
 		["I02", { kind: "skipped-dependency", dependsOn: "I01" }],
 		["I03", { kind: "failed", reason: "Source missing — nothing to move" }],
+		["I05", REFUSED_I05],
 		[
 			"I04",
 			{
@@ -334,6 +352,27 @@ describe("Instruction Fixer — refusal card", () => {
 		expect(cardButton(h.view, "I04", "Apply anyway")).toBeNull();
 		expect(cardButton(h.view, "I04", "Drop")?.disabled).toBe(false);
 		expect(paneTexts(h.view, "I04")).toEqual(["tomo:: [[Mine]]", "tomo:: [[Kanban]]"]);
+	});
+
+	it("offers Drop alone on a refused frontmatter edit, with the proposal and no current text (F6-AC5, F6-AC7)", async () => {
+		const h = await opened([I01, I05]);
+
+		expect(badge(h.view, "I05")).toBe("refused");
+		expect(card(h.view, "I05").querySelector(".hashi-if-card-tag")?.textContent).toBe(
+			"needs your decision",
+		);
+		expect(card(h.view, "I05").classList.contains("hashi-if-refusal-card")).toBe(true);
+		expect(cardButton(h.view, "I05", "Apply anyway")).toBeNull();
+		expect(cardButton(h.view, "I05", "Refresh")).toBeNull();
+		expect(cardButton(h.view, "I05", "Drop")?.disabled).toBe(false);
+		expect(paneTexts(h.view, "I05")).toEqual(["status: done"]);
+		expect(card(h.view, "I05").textContent).not.toContain("Current in note");
+		// Nothing is read for it: the only read is I01's note.
+		expect(h.deps.readNote.mock.calls.map(([path]) => path)).toEqual([TOPIC]);
+		// The run's reason text is replaced by the panel's head line.
+		expect(card(h.view, "I05").textContent).not.toContain("decide in the Instruction Fixer");
+		// Its repair fields stay: correcting `expected` is how it can still run.
+		expect(card(h.view, "I05").querySelector(".hashi-if-fields")).not.toBeNull();
 	});
 
 	it("Refresh re-reads the note", async () => {
@@ -576,6 +615,32 @@ describe("Instruction Fixer — Drop", () => {
 
 		expect(h.deps.dropAction).toHaveBeenCalledWith(DOC_PATH, "I04");
 		expect(groupOf(h.view, "I04")).toBe("Dropped");
+	});
+
+	it("drops a refused frontmatter edit (F6-AC5)", async () => {
+		const h = await opened([I01, I05]);
+
+		press(h.view, "I05", "Drop");
+		await settle();
+
+		expect(dialogs).toEqual([]);
+		expect(h.calls).toEqual(["drop I05"]);
+		expect(h.sets.get(DOC_PATH)?.actions.find((a) => a.id === "I05")).toMatchObject({ dropped: true });
+		expect(groupOf(h.view, "I05")).toBe("Dropped");
+		expect(badge(h.view, "I05")).toBe("dropped");
+		// The other refusal is still there to decide.
+		expect(cardButton(h.view, "I01", "Drop")?.disabled).toBe(false);
+	});
+
+	it("never starts Apply anyway for a Drop-only decision", async () => {
+		const h = await opened([I01, I05]);
+
+		// No button leads here; the handler refuses on its own.
+		(h.view as unknown as { decisions: { applyAnyway(id: string): void } }).decisions.applyAnyway("I05");
+		await settle();
+
+		expect(dialogs).toEqual([]);
+		expect(h.calls).toEqual([]);
 	});
 
 	it("reloads and shows the current state when the writer answers false", async () => {
