@@ -573,14 +573,46 @@ describe("RunLogWriter — guard refusals (spec 009)", () => {
 		return { vault, path };
 	}
 
-	function totalsBlock(content: string): string[] {
+	function frontmatter(content: string): string[] {
 		const lines = content.split("\n");
-		const start = lines.indexOf("totals:");
-		const end = lines.indexOf("---", start);
-		return lines.slice(start + 1, end);
+		return lines.slice(1, lines.indexOf("---", 1));
 	}
 
-	it("totals add `refused` as the subset of `failed` that are refusals", async () => {
+	function totalsBlock(content: string): string[] {
+		const lines = frontmatter(content);
+		return lines.slice(lines.indexOf("totals:") + 1);
+	}
+
+	/** The top-level `refused:` lines of the frontmatter (exactly one is expected). */
+	function refusedField(content: string): string[] {
+		return frontmatter(content).filter((l) => l.startsWith("refused:"));
+	}
+
+	it("writes `refused` as a top-level field right after log_format_version, never under totals", async () => {
+		// Kokoro ADR-014: a new key under `totals` would need a version bump,
+		// a new optional top-level field does not. So the count sits beside
+		// `totals`, and the `totals` block keeps its version-1 keys.
+		const { vault, path } = await finalizedLog([refused, { kind: "applied" }]);
+
+		expect(frontmatter(await vault.read(path))).toEqual([
+			"log_format_version: 1",
+			"refused: 1",
+			"tomo_skip_inbox_analysis: true",
+			"started: 2026-04-29T14:32:00",
+			"ended:   2026-04-29T14:32:18",
+			"mode: confirm",
+			"sources:",
+			"  - 2026-04-29_1432_instructions.json",
+			"totals:",
+			"  applied: 1",
+			"  skipped-already: 0",
+			"  skipped-dependency: 0",
+			"  skipped-cancelled: 0",
+			"  failed: 1",
+		]);
+	});
+
+	it("`refused` is the subset of `totals.failed` that are refusals", async () => {
 		// Decision (ADR-2): a refusal IS a failed outcome, so `failed` keeps
 		// counting it and `refused` says how many of those were refusals.
 		// 2 refusals + 1 ordinary failure → failed: 3, refused: 2.
@@ -591,29 +623,36 @@ describe("RunLogWriter — guard refusals (spec 009)", () => {
 			{ kind: "applied" },
 		]);
 
-		expect(totalsBlock(await vault.read(path))).toEqual([
+		const content = await vault.read(path);
+		expect(totalsBlock(content)).toEqual([
 			"  applied: 1",
 			"  skipped-already: 0",
 			"  skipped-dependency: 0",
 			"  skipped-cancelled: 0",
 			"  failed: 3",
-			"  refused: 2",
 		]);
+		expect(refusedField(content)).toEqual(["refused: 2"]);
 	});
 
-	it("totals carry `refused: 0` when nothing was refused", async () => {
+	it("writes `refused: 0` when nothing was refused", async () => {
 		const { vault, path } = await finalizedLog([{ kind: "failed", reason: "target missing" }]);
 
-		const totals = totalsBlock(await vault.read(path));
-		expect(totals).toContain("  failed: 1");
-		expect(totals).toContain("  refused: 0");
+		const content = await vault.read(path);
+		expect(totalsBlock(content)).toContain("  failed: 1");
+		expect(refusedField(content)).toEqual(["refused: 0"]);
+	});
+
+	it("writes `refused: 0` for a run without any failure", async () => {
+		const { vault, path } = await finalizedLog([{ kind: "applied" }]);
+
+		expect(refusedField(await vault.read(path))).toEqual(["refused: 0"]);
 	});
 
 	it("counts a refusal from the marker, not from the reason text", async () => {
 		// A failure whose reason merely reads like a refusal carries no marker.
 		const { vault, path } = await finalizedLog([{ kind: "failed", reason: REFUSAL_REASON }]);
 
-		expect(totalsBlock(await vault.read(path))).toContain("  refused: 0");
+		expect(refusedField(await vault.read(path))).toEqual(["refused: 0"]);
 	});
 
 	it("a validation failure is failed, never refused", async () => {
@@ -623,9 +662,9 @@ describe("RunLogWriter — guard refusals (spec 009)", () => {
 		writer.appendValidationFailure({ fileId: FILE, message: "bad set" });
 		await writer.finalize(FIXED_END, "always");
 
-		const totals = totalsBlock(await vault.read(path));
-		expect(totals).toContain("  failed: 1");
-		expect(totals).toContain("  refused: 0");
+		const content = await vault.read(path);
+		expect(totalsBlock(content)).toContain("  failed: 1");
+		expect(refusedField(content)).toEqual(["refused: 0"]);
 	});
 
 	it("the table row of a refusal stays `failed` with the refusal reason", async () => {
@@ -641,7 +680,7 @@ describe("RunLogWriter — guard refusals (spec 009)", () => {
 		expect(await vault.exists(path)).toBe(true);
 	});
 
-	it("log_format_version stays 1 with the added total", async () => {
+	it("log_format_version stays 1 with the added field", async () => {
 		const { vault, path } = await finalizedLog([refused]);
 
 		expect(await vault.read(path)).toContain("log_format_version: 1\n");

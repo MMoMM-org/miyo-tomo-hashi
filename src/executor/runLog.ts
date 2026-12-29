@@ -197,13 +197,16 @@ function renderFrontmatter(
 					`  skipped-dependency: ${totals["skipped-dependency"]}`,
 					`  skipped-cancelled: ${totals["skipped-cancelled"]}`,
 					`  failed: ${totals.failed}`,
-					`  refused: ${totals.refused}`,
 			  ].join("\n")
 			: "  {}";
 
 	return [
 		"---",
 		`log_format_version: ${LOG_FORMAT_VERSION}`,
+		// Top-level, not under `totals`: by the version policy of Kokoro
+		// ADR-014 a new `totals` key needs a version bump, a new optional
+		// top-level field does not. Always written, `0` included.
+		`refused: ${totals?.refused ?? 0}`,
 		// Run-logs land in the ingested inbox folder Tomo's /inbox scans.
 		// This producer-declared flag is the Tomo↔Hashi contract: Tomo's
 		// Step 2b skip-flag pre-filter marks the item done without
@@ -342,7 +345,11 @@ interface Totals {
 	"skipped-cancelled": number;
 	/** Every failed outcome, guard refusals included (a refusal IS a failure). */
 	failed: number;
-	/** The subset of `failed` that are guard refusals — never added on top. */
+	/**
+	 * The subset of `failed` that are guard refusals — never added on top.
+	 * Counted with the totals, but rendered as its own top-level frontmatter
+	 * field, never as a key of the `totals:` block (Kokoro ADR-014).
+	 */
 	refused: number;
 }
 

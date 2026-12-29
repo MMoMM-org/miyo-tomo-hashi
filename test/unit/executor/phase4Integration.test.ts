@@ -231,7 +231,8 @@ describe("spec 009 Phase 4 — one set through the whole executor", () => {
 		expect(firstLog).toContain("  applied: 3\n");
 		expect(firstLog).toContain("  skipped-dependency: 1\n");
 		expect(firstLog).toContain("  failed: 1\n");
-		expect(firstLog).toContain("  refused: 1\n");
+		expect(firstLog).toContain("\nrefused: 1\n");
+		expect(firstLog).not.toContain("  refused:");
 		expect(firstLog).not.toContain("cleanup");
 		expect(notices).toEqual(["Hashi run complete — 3 applied, 1 failed"]);
 
@@ -271,7 +272,7 @@ describe("spec 009 Phase 4 — one set through the whole executor", () => {
 		const logsAfterSecond = await runLogs();
 		expect(logsAfterSecond).toHaveLength(2);
 		const secondLog = await vault.read(logsAfterSecond.find((p) => p !== logsAfterFirst[0]) as string);
-		expect(secondLog).toContain("  refused: 0\n");
+		expect(secondLog).toContain("\nrefused: 0\n");
 		expect(secondLog).toContain(`source kept: deletion not applied: ${SOURCE_B}`);
 		for (const p of [SUGGESTIONS, MD_PATH, JSON_PATH]) expect(secondLog).toContain(`- trashed: ${p}`);
 		expect(secondLog).not.toContain(`- trashed: ${SOURCE_B}`);
