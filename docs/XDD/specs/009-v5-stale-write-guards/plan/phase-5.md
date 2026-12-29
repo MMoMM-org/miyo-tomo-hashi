@@ -53,7 +53,7 @@ Lets the user see every refusal and decide it in Hashi.
   4. Validate: Fixer tests; manual check in the QA vault
   5. Success: F6-AC2, F6-AC3, F6-AC4, F6-AC5 (UI), F6-AC8
 
-- [ ] **T5.4 Tracker display** `[activity: frontend-ui]` `[parallel: true]`
+- [x] **T5.4 Tracker display** `[activity: frontend-ui]` `[parallel: true]`
 
   1. Prime: `src/ui/suggestions-view/tabs/DailyTab.ts` (:187-208)
   2. Test: `7 → 6` with aria label `[ref: PRD/F2-AC1]`; `current unknown → 6` `[ref: PRD/F2-AC2]`; `(empty) → 6`; absent → `6` as today `[ref: PRD/F2-AC3]`
