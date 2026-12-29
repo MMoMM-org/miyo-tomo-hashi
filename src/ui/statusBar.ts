@@ -40,7 +40,7 @@
 import type { Plugin } from "obsidian";
 
 import { executionStore, selectProgress } from "../executor/executionStore";
-import { countRefusals } from "../executor/state";
+import { splitFailures } from "../executor/state";
 import type { RunState } from "../executor/state";
 
 export interface StatusBarCallbacks {
@@ -71,9 +71,7 @@ function deriveVisual(state: RunState): VisualState {
 		return { kind: "running", current: progress.current, total: progress.total };
 	}
 	if (state.kind === "summary") {
-		// `counts.failed` holds every failure, refusals included.
-		const refusals = countRefusals(state.records);
-		const failures = state.counts.failed - refusals;
+		const { failed: failures, refused: refusals } = splitFailures(state.counts, state.records);
 		if (failures > 0) {
 			return {
 				kind: "error",

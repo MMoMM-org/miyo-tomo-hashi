@@ -11,7 +11,7 @@
  * [ref: spec 009 PRD/F6-AC1, F6-AC7; SDD/User Interface & UX]
  */
 
-import { isRefusal } from "./state.js";
+import { isRefusal, splitFailures } from "./state.js";
 import type { ActionRecord, RunCounts } from "./state.js";
 
 export interface RunEndNotice {
@@ -27,9 +27,7 @@ export function runEndNotice(run: {
 	readonly cleanupSkipped: number;
 }): RunEndNotice {
 	const refusals = run.records.filter((record) => isRefusal(record.outcome));
-	const refused = refusals.length;
-	// `counts.failed` holds every failure, refusals included.
-	const failed = Math.max(0, run.counts.failed - refused);
+	const { failed, refused } = splitFailures(run.counts, run.records);
 	const cleanupNote =
 		run.cleanupSkipped > 0
 			? ` · cleanup skipped for ${run.cleanupSkipped} set(s), see the developer console`

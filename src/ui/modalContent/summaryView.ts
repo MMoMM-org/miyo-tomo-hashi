@@ -15,7 +15,7 @@
  * [ref: PRD/F1-AC2, F3, F7; SDD/ADR-3, ADR-5; spec 009 PRD/F6-AC1, F6-AC7]
  */
 
-import { countRefusals, isRefusal } from "../../executor/state";
+import { countRefusals, isRefusal, splitFailures } from "../../executor/state";
 import type { ActionOutcome, ActionRecord, RunState } from "../../executor/state";
 
 import type { ModalCallbacks } from "./types";
@@ -60,10 +60,8 @@ function renderSummary(
 
 	const seconds = (state.counts.durationMs / 1000).toFixed(1);
 
-	// `counts.failed` holds every failure, refusals included (the run log
-	// reports it that way). Here the two are shown apart.
-	const refused = countRefusals(state.records);
-	const failed = Math.max(0, state.counts.failed - refused);
+	// Refusals are shown apart from the other failures.
+	const { failed, refused } = splitFailures(state.counts, state.records);
 	const refusedLabel = refused > 0 ? `, ${refused} refused` : "";
 	const refusedStat = refused > 0 ? ` · ${GLYPH_REFUSED} ${refused}` : "";
 

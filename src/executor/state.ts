@@ -84,6 +84,20 @@ export type RunCounts = Readonly<Record<ActionOutcome["kind"] | "pending", numbe
 	readonly durationMs: number;
 };
 
+/**
+ * A run's failures as the UI counts them (spec 009 ADR-2): `counts.failed`
+ * holds every failure, refusals included (the run log's totals do the same),
+ * so the refusals in `records` are taken out of it. Never negative, also for
+ * counts and records that do not come from the same run.
+ */
+export function splitFailures(
+	counts: Pick<RunCounts, "failed">,
+	records: readonly ActionRecord[],
+): { readonly failed: number; readonly refused: number } {
+	const refused = countRefusals(records);
+	return { failed: Math.max(0, counts.failed - refused), refused };
+}
+
 // ---------------------------------------------------------------------------
 // ResolvedSource — a validated _instructions.json file ready for execution
 // ---------------------------------------------------------------------------
