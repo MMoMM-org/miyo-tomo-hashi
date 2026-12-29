@@ -39,7 +39,8 @@
  * View/Secondary Flow; SDD/Implementation Gotchas — run-log source matching]
  */
 
-import type { ActionOutcome, RunState } from "../../executor/state.js";
+import { parseRefusalReason } from "../../actions/guards/refusal.js";
+import type { ActionOutcome, Refusal, RunState } from "../../executor/state.js";
 import type { Action, InstructionSet } from "../../schema/types.js";
 import type { VaultFS } from "../../vault/VaultFS.js";
 
@@ -298,12 +299,22 @@ function parseIdCell(cell: string): ActionId | null {
  * failure / hook note; they ride along in `reason` because they are part of
  * what the run reported about that action, and the card shows the reason
  * verbatim.
+ *
+ * A guard refusal is a `failed` row too (spec 009 ADR-2): the log keeps only
+ * its reason, so the `refusal` marker the in-session summary carries is
+ * rebuilt here. After a reload both sources then answer alike, and the Fixer
+ * keeps branching on the marker, never on the text.
  */
 function parseOutcome(outcomeCell: string, errorCell: string): ActionOutcome | null {
 	if (outcomeCell === "applied") return { kind: "applied" };
 	if (outcomeCell === "skipped-already") return { kind: "skipped-already" };
 	if (outcomeCell === "skipped-cancelled") return { kind: "skipped-cancelled" };
-	if (outcomeCell === "failed") return { kind: "failed", reason: errorCell };
+	if (outcomeCell === "failed") {
+		const refusal = refusalIn(errorCell);
+		return refusal === null
+			? { kind: "failed", reason: errorCell }
+			: { kind: "failed", reason: errorCell, refusal };
+	}
 
 	const dependency = /^skipped-dependency(?:\s+\(dependsOn:\s*(.*)\))?$/.exec(outcomeCell);
 	if (dependency !== null) return { kind: "skipped-dependency", dependsOn: dependency[1] ?? "" };
@@ -312,23 +323,55 @@ function parseOutcome(outcomeCell: string, errorCell: string): ActionOutcome | n
 	return null;
 }
 
+/**
+ * What `renderEntryRow` may append to a row's own failure reason, in the order
+ * it appends them. The refusal text is always the reason itself, so it ends
+ * where the first of these begins.
+ */
+const APPENDED_TO_REASON = ["; after-hook failed: ", "; hook note: "] as const;
+
+/**
+ * The refusal marker of a `failed` row's error column, or null for any other
+ * failure. `parseRefusalReason` is anchored at both ends, so a refusal quoted
+ * inside another failure or inside a hook note is not one.
+ */
+function refusalIn(errorCell: string): Refusal | null {
+	const whole = parseRefusalReason(errorCell);
+	if (whole !== null) return whole;
+
+	for (const separator of APPENDED_TO_REASON) {
+		for (
+			let at = errorCell.indexOf(separator);
+			at !== -1;
+			at = errorCell.indexOf(separator, at + 1)
+		) {
+			const refusal = parseRefusalReason(errorCell.slice(0, at));
+			if (refusal !== null) return refusal;
+		}
+	}
+	return null;
+}
+
 // ---------------------------------------------------------------------------
 // editGate — the fail-closed per-action editability decision (T2.2)
 // ---------------------------------------------------------------------------
 
 /**
- * The three states an action's edit affordance can be in. `editable` is the
- * ONLY state that unlocks the target-field controls; everything else renders
- * read-only (with `frozen-applied` vs. `read-only-no-signal` only changing
- * the explanatory copy, never the write permission).
+ * The states an action's edit affordance can be in. `editable` is the ONLY
+ * state that unlocks the target-field controls; everything else renders
+ * read-only (with `frozen-applied`, `dropped` and `read-only-no-signal` only
+ * changing the explanatory copy, never the write permission).
  */
-export type EditGateResult = "editable" | "frozen-applied" | "read-only-no-signal";
+export type EditGateResult = "editable" | "frozen-applied" | "dropped" | "read-only-no-signal";
 
 /**
  * `editGate(action, outcomeMapResult, appliedFlag)` — SDD "Runtime View /
  * Complex Logic — the fail-closed edit gate", matched line for line:
  *
  * 1. `appliedFlag === true`                     → `frozen-applied` (nothing to repair)
+ * 1a. `action.dropped === true` (spec 009)       → `dropped` (the user dropped
+ *    this change; it is never run again, so a repair could never take effect.
+ *    Like `applied`, the flag is a fact on disk and needs no run signal)
  * 2. `outcomeMapResult === NO_TRUSTED_SIGNAL`    → `read-only-no-signal` (offer to run)
  * 3. `o = outcomeMapResult.get(action.id)`
  * 4. `o` undefined (never-attempted; `pending` is this absence, not a real
@@ -342,15 +385,19 @@ export type EditGateResult = "editable" | "frozen-applied" | "read-only-no-signa
  * 6th `ActionOutcome` variant into a compile error here instead of a silent
  * fall-through to `editable`.
  *
+ * A refusal is a `failed` outcome and is gated like one. What replaces its
+ * repair fields is the card's business, not the gate's.
+ *
  * The bias is the same as `resolveOutcomes`': every branch that is not
  * provably a trusted `failed`/`skipped-*` on `!applied` returns read-only.
  */
 export function editGate(
-	action: Pick<Action, "id">,
+	action: Pick<Action, "id" | "dropped">,
 	outcomeMapResult: OutcomeResolution,
 	appliedFlag: boolean | undefined,
 ): EditGateResult {
 	if (appliedFlag === true) return "frozen-applied";
+	if (action.dropped === true) return "dropped";
 	if (outcomeMapResult === NO_TRUSTED_SIGNAL) return "read-only-no-signal";
 
 	const o = outcomeMapResult.get(action.id);

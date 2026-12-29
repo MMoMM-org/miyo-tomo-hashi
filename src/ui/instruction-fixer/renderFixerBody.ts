@@ -259,9 +259,12 @@ function renderSaveError(body: HTMLElement, error: SaveFailure | null): void {
  * This is a RENDER-layer suppression only: `editGate` and `resolveOutcomes`
  * are untouched and still fail closed. A single not-yet-applied action makes
  * the offer real again, and the banner comes back.
+ *
+ * A dropped action (spec 009) is as settled as an applied one: the planner
+ * leaves it out of every run, so it is nothing a run could report on.
  */
 function hasRunnableAction(actions: readonly Action[]): boolean {
-	return actions.some((action) => action.applied !== true);
+	return actions.some((action) => action.applied !== true && action.dropped !== true);
 }
 
 function renderNoSignalBanner(body: HTMLElement, ctx: FixerRenderContext): void {
@@ -322,7 +325,7 @@ function renderCard(section: HTMLElement, action: Action, ctx: FixerRenderContex
 		cls: "hashi-if-card-id",
 		text: `${action.id} · ${action.action}`,
 	});
-	header.createSpan({ cls: "hashi-if-badge", text: badgeText(outcome) });
+	header.createSpan({ cls: "hashi-if-badge", text: badgeText(outcome, action) });
 	const tag = gateTag(gate);
 	if (tag !== null) header.createSpan({ cls: "hashi-if-card-tag", text: tag });
 

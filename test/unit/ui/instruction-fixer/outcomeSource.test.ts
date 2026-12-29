@@ -16,6 +16,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { refusalReason } from "../../../../src/actions/guards/refusal.js";
 import { RunLogWriter } from "../../../../src/executor/runLog.js";
 import type {
 	ActionOutcome,
@@ -936,5 +937,195 @@ describe("editGate — per-action editability (T2.2)", () => {
 
 		expect(editGate(ACTION, map, false)).toBe("frozen-applied");
 		expect(editGate(ACTION, map, undefined)).toBe("frozen-applied");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Spec 009 T5.2 — a refusal keeps its marker through both trusted sources
+// ---------------------------------------------------------------------------
+
+describe("resolveOutcomes — guard refusals (spec 009, F6-AC8)", () => {
+	const NOTE = "Atlas/202 Notes/Kanban.md";
+
+	/** Every guarded kind with each field it can be refused on. */
+	const REFUSALS = [
+		{ kind: "add_relationship", reason: refusalReason("add_relationship", "expected_line", NOTE), field: "expected_line" },
+		{ kind: "update_tracker", reason: refusalReason("update_tracker", "expected_value", NOTE), field: "expected_value" },
+		{
+			kind: "replace_between_markers",
+			reason: refusalReason("replace_between_markers", "expected_block_sha256", NOTE),
+			field: "expected_block_sha256",
+		},
+		{
+			kind: "replace_section",
+			reason: refusalReason("replace_section", "expected_section_sha256", NOTE),
+			field: "expected_section_sha256",
+		},
+		{
+			kind: "delete_source",
+			reason: refusalReason("delete_source", "expected_body_sha256", NOTE),
+			field: "expected_body_sha256",
+		},
+		{
+			kind: "insert_under_marker",
+			reason: refusalReason("insert_under_marker", "expected_absent_marker", NOTE),
+			field: "expected_absent_marker",
+		},
+		{ kind: "edit_frontmatter", reason: refusalReason("edit_frontmatter", "expected", NOTE), field: "expected" },
+		{
+			kind: "edit_frontmatter",
+			reason: refusalReason("edit_frontmatter", "expected_absent", NOTE),
+			field: "expected_absent",
+		},
+	] as const;
+
+	async function fromLog(
+		reason: string,
+		opts?: { afterHookFailure?: { reason: string }; hookNote?: string },
+	): Promise<ActionOutcome | undefined> {
+		const vault = new FakeVaultFS();
+		const writer = new RunLogWriter(vault);
+		const startedAt = new Date(2026, 6, 20, 10, 30);
+		await writer.start({ inboxFolder: INBOX, startedAt, mode: "confirm", sources: [SET_PATH] });
+		writer.appendRecord(record("I01", { kind: "failed", reason }), opts);
+		await writer.finalize(new Date(startedAt.getTime() + 1000), "always");
+		const map = asMap(await resolveOutcomes(setWithIds("I01"), SET_PATH, deps(vault)));
+		return map.get("I01");
+	}
+
+	it.each(REFUSALS)(
+		"run log round trip: $kind refused on $field parses back to a refusal",
+		async ({ reason, field }) => {
+			expect(await fromLog(reason)).toEqual({
+				kind: "failed",
+				reason,
+				refusal: { field, path: NOTE },
+			});
+		},
+	);
+
+	it("run log round trip survives a pipe in the note path (the row escapes it)", async () => {
+		const path = "Atlas/A | B.md";
+		const reason = refusalReason("update_tracker", "expected_value", path);
+
+		expect(await fromLog(reason)).toEqual({
+			kind: "failed",
+			reason,
+			refusal: { field: "expected_value", path },
+		});
+	});
+
+	it.each([
+		["after-hook failure", { afterHookFailure: { reason: "hook threw" } }, "; after-hook failed: hook threw"],
+		["hook note", { hookNote: "careful" }, "; hook note: careful"],
+		[
+			"after-hook failure and hook note",
+			{ afterHookFailure: { reason: "hook threw" }, hookNote: "careful" },
+			"; after-hook failed: hook threw; hook note: careful",
+		],
+	] as const)("still recognises a refusal whose row also carries a %s", async (_label, opts, appended) => {
+		const reason = refusalReason("add_relationship", "expected_line", NOTE);
+
+		expect(await fromLog(reason, opts)).toEqual({
+			kind: "failed",
+			reason: reason + appended,
+			refusal: { field: "expected_line", path: NOTE },
+		});
+	});
+
+	it.each([
+		["a locate failure", "Marker not found: up::"],
+		["a heading not found", "anchor not found: ## Tools"],
+		["an empty reason", ""],
+		["a refusal for a kind that has no guard", `move_note refused: expected_line in ${NOTE} changed since Tomo read it — decide in the Instruction Fixer`],
+		["a refusal on a field the kind does not guard", `update_tracker refused: expected_line in ${NOTE} changed since Tomo read it — decide in the Instruction Fixer`],
+		["refusal words inside another failure", `write failed: ${refusalReason("update_tracker", "expected_value", NOTE)} (retry)`],
+		["a hook note that only quotes a refusal", `Marker not found: up::; hook note: ${refusalReason("update_tracker", "expected_value", NOTE)}`],
+	])("run log: %s is a plain failure, not a refusal", async (_label, reason) => {
+		const outcome = await fromLog(reason);
+
+		expect(outcome).toEqual({ kind: "failed", reason });
+		expect(outcome).not.toHaveProperty("refusal");
+	});
+
+	it("only a failed row can be a refusal — an applied row with refusal text in its error column stays applied", async () => {
+		const vault = new FakeVaultFS();
+		const reason = refusalReason("update_tracker", "expected_value", NOTE);
+		await vault.create(
+			`${INBOX}/tomo-hashi-run-log_2026-07-20T1030.md`,
+			handWrittenLog([`| I01 | update_tracker | s | applied | ${reason} |`]),
+		);
+
+		const map = asMap(await resolveOutcomes(setWithIds("I01"), SET_PATH, deps(vault)));
+
+		expect(map.get("I01")).toEqual({ kind: "applied" });
+	});
+
+	it("in-session summary: the refusal marker is passed through untouched", async () => {
+		const reason = refusalReason("update_tracker", "expected_value", NOTE);
+		const refused: ActionOutcome = {
+			kind: "failed",
+			reason,
+			refusal: { field: "expected_value", path: NOTE },
+		};
+		const state = summaryState([
+			record("I01", refused),
+			record("I02", { kind: "failed", reason: "Marker not found: up::" }),
+		]);
+
+		const map = asMap(
+			await resolveOutcomes(setWithIds("I01", "I02"), SET_PATH, deps(new FakeVaultFS(), state)),
+		);
+
+		expect(map.get("I01")).toEqual(refused);
+		expect(map.get("I02")).toEqual({ kind: "failed", reason: "Marker not found: up::" });
+	});
+
+	it("in-session summary and run log agree on the same refusal", async () => {
+		const reason = refusalReason("delete_source", "expected_body_sha256", NOTE);
+		const refused: ActionOutcome = {
+			kind: "failed",
+			reason,
+			refusal: { field: "expected_body_sha256", path: NOTE },
+		};
+		const fromSummary = asMap(
+			await resolveOutcomes(
+				setWithIds("I01"),
+				SET_PATH,
+				deps(new FakeVaultFS(), summaryState([record("I01", refused)])),
+			),
+		).get("I01");
+
+		expect(await fromLog(reason)).toEqual(fromSummary);
+	});
+});
+
+describe("editGate — refused and dropped actions (spec 009 T5.2)", () => {
+	const NOTE = "Atlas/202 Notes/Kanban.md";
+	const REFUSED: ActionOutcome = {
+		kind: "failed",
+		reason: refusalReason("update_tracker", "expected_value", NOTE),
+		refusal: { field: "expected_value", path: NOTE },
+	};
+
+	it("a refused action is gated exactly like any other failed one", () => {
+		const map = new Map<string, ActionOutcome>([["I01", REFUSED]]);
+
+		expect(editGate({ id: "I01" }, map, false)).toBe("editable");
+		expect(editGate({ id: "I01" }, map, undefined)).toBe("editable");
+		expect(editGate({ id: "I01" }, map, true)).toBe("frozen-applied");
+	});
+
+	it("a dropped action is never editable, whatever the last run said about it", () => {
+		const dropped = { id: "I01", dropped: true } as const;
+
+		expect(editGate(dropped, new Map([["I01", REFUSED]]), false)).toBe("dropped");
+		expect(editGate(dropped, new Map([["I01", { kind: "skipped-cancelled" }]]), undefined)).toBe("dropped");
+		expect(editGate(dropped, new Map(), undefined)).toBe("dropped");
+		expect(editGate(dropped, NO_TRUSTED_SIGNAL, undefined)).toBe("dropped");
+	});
+
+	it("applied wins over dropped (the schema forbids both; the change was made)", () => {
+		expect(editGate({ id: "I01", dropped: true }, NO_TRUSTED_SIGNAL, true)).toBe("frozen-applied");
 	});
 });

@@ -11,7 +11,8 @@
  * Group membership is derived from the Phase-2 edit gate (`editGate`,
  * `outcomeSource.ts`), never re-derived independently: `editable` → "Needs
  * repair", `frozen-applied` → "Applied", `read-only-no-signal` → "Not
- * attempted", failed-first because that's the whole point of the surface. A
+ * attempted", `dropped` → "Dropped" (spec 009), failed-first because that's
+ * the whole point of the surface. A
  * `NO_TRUSTED_SIGNAL` resolution collapses everything into one read-only "All
  * actions" group instead — see `outcomeSource.ts` for why that state exists.
  */
@@ -34,12 +35,16 @@ const GATE_SECTIONS: readonly { readonly gate: EditGateResult; readonly label: s
 	{ gate: "editable", label: "Needs repair" },
 	{ gate: "frozen-applied", label: "Applied" },
 	{ gate: "read-only-no-signal", label: "Not attempted" },
+	// Last: the user decided these; nothing is left to do on them.
+	{ gate: "dropped", label: "Dropped" },
 ];
 
 /** Per-card state tag, or null when the card needs none (it is editable). */
 const GATE_TAGS: Record<EditGateResult, string | null> = {
 	editable: null,
 	"frozen-applied": "frozen",
+	// No tag: the badge already reads "dropped".
+	dropped: null,
 	"read-only-no-signal": "read-only",
 };
 
@@ -59,9 +64,28 @@ export function gateTag(gate: EditGateResult): string | null {
 	return GATE_TAGS[gate];
 }
 
-/** The outcome's own `kind`, verbatim — no lookup table to drift out of sync. */
-export function badgeText(outcome: ActionOutcome | null): string {
-	return outcome === null ? "—" : outcome.kind;
+/**
+ * The card badge. The outcome's own `kind`, verbatim — no lookup table to
+ * drift out of sync — with the two states spec 009 adds on top:
+ *
+ *   - `dropped` for an action the user dropped. It reads off the set entry,
+ *     not off an outcome: a dropped action is planned out of every later run,
+ *     so the last outcome it has (if any) is the refusal it was dropped for.
+ *   - `refused` for a `failed` outcome that carries the `refusal` marker
+ *     (ADR-2). The marker decides, never the reason text.
+ *
+ * `applied` outranks `dropped`, in the same order as `editGate`.
+ */
+export function badgeText(
+	outcome: ActionOutcome | null,
+	action?: Pick<Action, "applied" | "dropped">,
+): string {
+	if (action?.dropped === true && action.applied !== true && outcome?.kind !== "applied") {
+		return "dropped";
+	}
+	if (outcome === null) return "—";
+	if (outcome.kind === "failed" && outcome.refusal !== undefined) return "refused";
+	return outcome.kind;
 }
 
 /** The one-line "why" beneath a card header, or null when there is nothing to say. */

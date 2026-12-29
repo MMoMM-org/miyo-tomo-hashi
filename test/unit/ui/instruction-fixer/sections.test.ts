@@ -139,6 +139,67 @@ describe("gateTag", () => {
 		expect(gateTag("frozen-applied")).toBe("frozen");
 		expect(gateTag("read-only-no-signal")).toBe("read-only");
 	});
+
+	it("is null for dropped — the badge already says it", () => {
+		expect(gateTag("dropped")).toBeNull();
+	});
+});
+
+describe("refused and dropped actions (spec 009 T5.2)", () => {
+	const REFUSED: ActionOutcome = {
+		kind: "failed",
+		reason: "update_tracker refused: expected_value in Daily/2026-03-01.md changed since Tomo read it — decide in the Instruction Fixer",
+		refusal: { field: "expected_value", path: "Daily/2026-03-01.md" },
+	};
+	const I07_DROPPED: Action = { ...I07, dropped: true };
+
+	it("badge: a failed outcome with a refusal reads 'refused'", () => {
+		expect(badgeText(REFUSED)).toBe("refused");
+		expect(badgeText(REFUSED, I07)).toBe("refused");
+	});
+
+	it("badge: a failure without the marker stays 'failed', even with refusal-like text", () => {
+		expect(badgeText({ kind: "failed", reason: REFUSED.reason })).toBe("failed");
+		expect(badgeText({ kind: "failed", reason: "Marker not found: up::" }, I07)).toBe("failed");
+	});
+
+	it("badge: a dropped action reads 'dropped' with or without an outcome", () => {
+		expect(badgeText(null, I07_DROPPED)).toBe("dropped");
+		expect(badgeText(REFUSED, I07_DROPPED)).toBe("dropped");
+		expect(badgeText({ kind: "skipped-dependency", dependsOn: "I01" }, I07_DROPPED)).toBe("dropped");
+	});
+
+	it("badge: an applied action is never 'dropped'", () => {
+		expect(badgeText({ kind: "applied" }, { ...I09, dropped: true } as Action)).toBe("applied");
+	});
+
+	it("a refused action stays under 'Needs repair' and keeps its reason", () => {
+		const outcomes = new Map<string, ActionOutcome>([["I07", REFUSED]]);
+
+		expect(gateFor(I07, outcomes)).toBe("editable");
+		expect(groupActionsByGate([I07], outcomes)).toEqual([
+			{ label: "Needs repair", tag: null, actions: [I07] },
+		]);
+		expect(outcomeReason(REFUSED)).toBe(REFUSED.reason);
+	});
+
+	it("a dropped action gets its own read-only 'Dropped' group, last", () => {
+		const outcomes = new Map<string, ActionOutcome>([
+			["I07", REFUSED],
+			["I09", { kind: "applied" }],
+		]);
+
+		expect(gateFor(I07_DROPPED, outcomes)).toBe("dropped");
+		expect(groupActionsByGate([I07_DROPPED, I09, I12], outcomes)).toEqual([
+			{ label: "Applied", tag: null, actions: [I09] },
+			{ label: "Not attempted", tag: null, actions: [I12] },
+			{ label: "Dropped", tag: null, actions: [I07_DROPPED] },
+		]);
+	});
+
+	it("a dropped action is dropped without any trusted signal too", () => {
+		expect(gateFor(I07_DROPPED, NO_TRUSTED_SIGNAL)).toBe("dropped");
+	});
 });
 
 describe("badgeText", () => {
