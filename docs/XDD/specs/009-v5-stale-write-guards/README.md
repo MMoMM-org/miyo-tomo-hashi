@@ -5,7 +5,7 @@
 | Field | Value |
 |-------|-------|
 | **Created** | 2026-12-27 |
-| **Current Phase** | Ready |
+| **Current Phase** | Implemented |
 | **Decomposition tier** | Incremental |
 | **Model tier** | frontier |
 | **Last Updated** | 2026-12-29 |
@@ -59,6 +59,8 @@
 | 2026-12-29 | Phase 5 drift: update SDD, docs to T6.3 | Drift check 0 FAIL, 12 WARN (all LOW for code). Owner: no code change. SDD brought in line: buttons disabled for this leaf's runs, other runs refused on press with a note; Apply anyway disabled while the current text is unavailable; per-refusal summary list; attention state expires after 10 s; Directory Map and Internal API gain runEndNotice.ts, refusalDecisions.ts, state.ts helpers, `busy`, `notify` sticky, `single_action`, `previewing.dropped`, decision deps, `markActionsApplied` returning ids, the "dropped" gate and Drop-only panel, the clean-up end state. Seven doc locations added to T6.3. Accepted gap: no test makes the run-log write fail (pre-existing, also for full runs). |
 | 2026-12-29 | Phase 5 complete | Outcome reporting (⚠ refusals, hint and list, Fixer button, polite banner, notice wired for every mode and sticky for silent runs with refusals, status bar `is-attention`), Fixer refusal recognition (run log and summary, `dropped` gate), refusal panel with Apply anyway and Drop (Drop for every refusal, `single_action` overlay so a reload keeps the other refusals, busy checks before every write), tracker `current → new`. Writer never sets applied on a dropped action and returns the ids it flagged. Gate: npm test 5133 passed / 0 failed (baseline 4000/0), build and lint clean, bundle 1,037,451 bytes (~1013 of 1030 KB). Every implementer served on fable. Manual QA-vault check of the Fixer panel is for the owner. |
 | 2026-12-29 | Phase 6 drift: fix docs, SDD and the F7-AC2 test; hook-note gap as an issue; release waits for the live walk (owner) | Drift check 1 FAIL (stale Counts reference in troubleshooting.md), 13 WARN. Fixed: docs gaps (Fixer disabled states, move_asset, .md any case, live-testing caption), SDD (run-log sections, clean-up warning in the run log, guards keyed on the field, handled.ts in the Directory Map), and a schema test that pins additionalProperties:false behind F7-AC2. A before-hook note dropped when a handler throws predates this spec: filed as an issue, fixed after the release. The owner runs T6.2 before the release PR is opened. |
+| 2026-12-29 | Phase 6 complete | T6.1 end-to-end journeys (2678ee5, c411923); T6.2 automated as a live suite (`npm run test:obsidian:guards`), owner's host run on Obsidian 1.15.0: A, B, C, D.1-D.5 pass, walk E (real Tomo set) an accepted gap; T6.3 docs and release notes; T6.4 release PR #240. CodeQL on the PR: two test-code findings fixed (07dcab8). Gate on the release commit: npm test 5231 passed / 0 failed (baseline 4000/0), build and lint clean, bundle 1,037,451 bytes. Every implementer served on fable. |
+| 2026-12-29 | Implementation complete | Released as Hashi 0.36.0 (merge bd029b2, PR #240). Schema files byte-identical to c1eca6a, the text Tomo confirmed. Replies sent: Tomo (vendor from 0.36.0; forward depends_on refused in every version) and Kokoro (final schema commit, run-log fields `refused` and `single_action`). Follow-up: #239. |
 
 ## Context
 
