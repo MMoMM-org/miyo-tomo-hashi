@@ -234,6 +234,7 @@ export class DailyTab implements EditorTab {
 		const value = row.createSpan({
 			cls: "hashi-se-tracker-value",
 			attr: {
+				role: "img",
 				"aria-label": `Current value ${current.spoken}, new value ${tracker.value}`,
 			},
 		});

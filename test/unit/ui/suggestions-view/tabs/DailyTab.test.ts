@@ -601,6 +601,7 @@ describe("DailyTab", () => {
 
 			expect(value.textContent).toBe("7 → 6");
 			expect(value.getAttribute("aria-label")).toBe("Current value 7, new value 6");
+			expect(value.getAttribute("role")).toBe("img");
 		});
 
 		it("hides the arrow from assistive technology", () => {
@@ -616,6 +617,7 @@ describe("DailyTab", () => {
 
 			expect(value.textContent).toBe("current unknown → 6");
 			expect(value.getAttribute("aria-label")).toBe("Current value unknown, new value 6");
+			expect(value.getAttribute("role")).toBe("img");
 		});
 
 		it("shows `(empty)` when the tracker has no value in the note", () => {
@@ -623,6 +625,7 @@ describe("DailyTab", () => {
 
 			expect(value.textContent).toBe("(empty) → 6");
 			expect(value.getAttribute("aria-label")).toBe("Current value empty, new value 6");
+			expect(value.getAttribute("role")).toBe("img");
 		});
 
 		it("shows only the new value, as before, for a document without current values (F2-AC3)", () => {
@@ -630,6 +633,7 @@ describe("DailyTab", () => {
 
 			expect(value.textContent).toBe("6");
 			expect(value.hasAttribute("aria-label")).toBe(false);
+			expect(value.hasAttribute("role")).toBe(false);
 			expect(value.querySelector("[aria-hidden]")).toBeNull();
 		});
 
