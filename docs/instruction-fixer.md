@@ -9,6 +9,10 @@ instruction set for a one-line fix. It never adds, removes, or reorders actions,
 accepts free-form JSON — only a curated set of target fields on the action kinds where a
 mechanical mismatch is the realistic failure mode.
 
+It is also where you decide a **refused change**: an action Hashi did not carry out because
+the note changed after Tomo read it. There the question is not "which detail is wrong" but
+"your text or Tomo's", and the card offers [Apply anyway or Drop](#refused-changes-apply-anyway-or-drop).
+
 > Screenshots pending.
 
 ## Opening it
@@ -19,7 +23,7 @@ Three entry points (no click-to-open, no `obsidian://` handler):
 |---|---|
 | Command palette → **"Open instruction fixer"**, with an `_instructions.json` (or its `.md` peer) active | Opens that set directly |
 | Command palette → **"Open instruction fixer"**, with nothing relevant active | Opens a picker over every `_instructions.json` in the vault. Empty vault shows *"No instruction sets found — open a _instructions.json (or its .md) first"* |
-| Execute-result surface → **"Open instruction fixer"** button, shown once a run finishes with ≥1 failed/skipped action | Opens the Fixer on that run's source, with the run's outcomes still fresh in-session. A multi-source run shows one button per failing source, labelled `Open instruction fixer: <name>` |
+| Execute-result surface → **"Open instruction fixer"** button, shown once a run finishes with ≥1 failed/skipped action | Opens the Fixer on that run's source, with the run's outcomes still fresh in-session. A multi-source run shows one button per failing source, labelled `Open instruction fixer: <name>`. A source with refused changes adds `(N refused)`: `Open instruction fixer (2 refused)` |
 | Run log | An informational pointer line only — *"Errors can be viewed and repaired in the Instruction Fixer (command: 'Open instruction fixer')."* No link, nothing clickable |
 
 The editor is a **singleton leaf** — reopening it (from any entry point) retargets the
@@ -61,8 +65,11 @@ Actions are grouped by their gate result, failed/skipped first:
 | **Needs repair** | `editable` | Trusted `failed` or `skipped-*` outcome, not yet applied — target fields are editable |
 | **Applied** | `frozen-applied` | `applied: true` — nothing to repair; frozen read-only |
 | **Not attempted** | `read-only-no-signal` | Never run, or no trusted signal for this action specifically — read-only |
+| **Dropped** | `dropped` | You dropped this change (`dropped: true`) — read-only; no run attempts it again |
 
-When there is **no trusted signal for the whole set**, these three sections collapse into
+A refused action is in **Needs repair**, with the tag `needs your decision`.
+
+When there is **no trusted signal for the whole set**, these sections collapse into
 one **"All actions"** group, read-only, under a banner: *"No trusted outcome for this set.
 Hashi can't tell which actions failed until it runs them."* with a **Run** button. The
 banner is suppressed only when every action already has `applied: true` — there's nothing
@@ -81,9 +88,15 @@ target fields → note link.
   a `link_to_moc`/`insert_under_marker`/`replace_section` card was actually about to link
   or insert.
 - **Outcome badge** shows the trusted outcome's kind verbatim (`applied`, `failed`,
-  `skipped-already`, …), or `—` when there's no signal for that action.
+  `skipped-already`, …), or `—` when there's no signal for that action. Two badges are not
+  outcome kinds: `refused` for a failure that is a guard refusal, and `dropped` for a
+  change you dropped.
 - **Failure reason** appears under the intent line it explains — the error text from a
-  `failed` outcome, or the blocking action id for a `skipped-dependency` outcome.
+  `failed` outcome, or the blocking action id for a `skipped-dependency` outcome. A refused
+  action shows the [decision panel](#refused-changes-apply-anyway-or-drop) in its place; a
+  dropped one shows *"You dropped this change. It will not be attempted again."* An open
+  action that depends on a dropped one says *"Skipped in every run: it depends on I04,
+  which you dropped."*
 - **Target fields** render as editable controls only on cards whose gate is `editable`;
   everywhere else they render as read-only text, same values, no control.
 - **Note link** — clicking a card's affected-note link opens it beside the editor (a
@@ -110,7 +123,9 @@ mismatch — "what this points at isn't there anymore" — is the realistic fail
 Every other kind — `create_moc`, `move_note`, `update_tracker`, `update_log_entry`,
 `update_log_link`, `delete_source`, `skip` — renders view-only, regardless of gate. There
 is no free-form or per-field override for these; if one of them fails, the fix path is
-still a Tomo regeneration.
+still a Tomo regeneration. A **refusal** is the exception: a refused `update_tracker` or
+`delete_source` has no field to repair, but its card offers
+[Apply anyway or Drop](#refused-changes-apply-anyway-or-drop).
 
 Changing a target field marks the model dirty and activates **Save**; committing a value
 on a currently-editable card is the only way to produce a pending edit — nothing here adds,
@@ -171,6 +186,53 @@ Two things the pickers deliberately do *not* do:
   read — the usual reason being that it's the thing that went missing — you get a notice
   naming it instead of an empty picker.
 
+## Refused changes: Apply anyway or Drop
+
+**What is protected.** From instructions `schema_version` 5 on, the actions that overwrite
+or delete your text carry what Tomo read there, and Hashi compares it with the note right
+before writing: the marker line of `add_relationship`, the value of `update_tracker`, the
+section of `replace_section`, the block of `replace_between_markers`, the body of a Markdown
+note a `delete_source` trashes, and the property of `edit_frontmatter`. The full list, and
+what is not checked, is in [Stale-write guards](instruction-executor.md#stale-write-guards).
+
+**What a refusal looks like.** The run reports the action as failed with the reason
+`<kind> refused: <field> in <note> changed since Tomo read it — decide in the Instruction
+Fixer`. Nothing was written. In the Fixer its card carries the badge `refused` and the tag
+`needs your decision`, and a panel replaces the failure reason and the repair fields:
+
+- a headline, `Changed since Tomo read it — <note> · <place>`
+- **Current in note** — what the guarded place holds now, read from the file when the set
+  is loaded. *Read just now* / *Read at 14:07* says how old that reading is; **Refresh**
+  reads again. If the place is gone it says *(no longer in the note)*
+- **Tomo proposes** — what the action would write there; *(delete this note)* for a deletion
+- the buttons **Apply anyway** and **Drop**
+
+**How to decide it.**
+
+| Button | What it does |
+|---|---|
+| **Apply anyway** | Asks once: *"Overwrite the current text in <note> with Tomo's proposal? Only this change is made. Changes that depend on it wait for the next run."* Then Hashi reads the note again, records the text you were shown as the action's new expectation in the `.json`, and runs **that one action**. If the note changed again in the meantime nothing is written and the card says *"The note changed again — review the new text."* |
+| **Drop** | Keeps your text. Writes `dropped: true` on the action in the `.json`, without a confirmation and without an undo. The action moves to **Dropped**, no run attempts it again, and every action that depends on it is skipped in every run. |
+
+Apply anyway runs through the same executor as any run: hooks fire, a run log is written
+(marked `single_action`, see [Run log](run-log.md#frontmatter)), and if this was the set's
+last open action and *Clean up after full apply* is on, the set is cleaned up and the Fixer
+says so. If the action depends on another one that is still open, it is not applied and the
+card says *"Run its dependencies first by applying the set"*.
+
+**Drop only.** Two refusals have no Apply anyway:
+
+- `insert_under_marker` refused on `expected_absent_marker` — the headline reads
+  `The marker already has a line — <note> · <marker>`. Inserting anyway would add a second
+  marker line, which no later run could tell apart from the first.
+- `edit_frontmatter` — the panel shows Tomo's proposal and *"The current value is not
+  shown here"*. Its repair fields stay on the card: to carry the change out after all, press
+  **Read from note** on *Expected current value*, check that the action still makes sense,
+  **Save** and **Re-run**.
+
+Both buttons are disabled, with the reason beside them, while a run is in progress
+(*"A run is in progress"*) and while you have unsaved repairs (*"Save your repairs first"*).
+
 ## Saving — JSON only, `.md` peer untouched
 
 Unlike the Suggestions and Garden-Audit editors, **Save is not an approval step** — the
@@ -219,6 +281,8 @@ cards and outcomes you see afterward always reflect what's actually on disk.
 - An empty set (no actions) → *"No actions in this instruction set."*
 - Closing the leaf with unsaved repairs → a confirm modal: *"This instruction set has
   unsaved repairs. Closing now discards them."*
+- The set was cleaned up after an Apply anyway → *"Applied. That was the last open change,
+  so Hashi cleaned up this instruction set."*
 
 ## See also
 

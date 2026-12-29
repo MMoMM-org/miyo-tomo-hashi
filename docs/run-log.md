@@ -62,6 +62,44 @@ Errors can be viewed and repaired in the Instruction Fixer (command: 'Open instr
 
 The exact column set is stable across versions — additions go to the right, no rename or removal. A `Detail` cell may carry extra context (path-safety reason, hook IDs, dependency reference).
 
+## Frontmatter
+
+Every log starts with a YAML block. The counts in it are the same ones the summary shows:
+
+```yaml
+---
+log_format_version: 1
+refused: 1
+tomo_skip_inbox_analysis: true
+started: 2026-12-28T14:07:12
+ended:   2026-12-28T14:07:16
+mode: confirm
+sources:
+  - 100 Inbox/2026-12-28_1405_instructions.json
+totals:
+  applied: 18
+  skipped-already: 4
+  skipped-dependency: 1
+  skipped-cancelled: 0
+  failed: 2
+---
+```
+
+- **`refused`** — how many actions a [stale-write guard](instruction-executor.md#stale-write-guards) refused. Always written, also as `0`. It is a **subset of `totals.failed`**, never added on top: the example has two failures, one of which is a refusal.
+- **`single_action: <id>`** — present only in the log of an **Apply anyway** from the Instruction Fixer, which runs one action of a set. Such a log has one row and says nothing about the set's other actions. The Fixer lays it over the newest log of a whole run, so the other cards keep their outcomes.
+
+Both are optional top-level fields; `log_format_version` stays `1`.
+
+## Refused changes
+
+A refused action is a `failed` row. Its error cell holds the fixed refusal reason, which names the kind, the guard field and the note — never a value or note text:
+
+```markdown
+| I07 | update_tracker | Calendar/2026-12-28.md :: mood | failed | update_tracker refused: expected_value in Calendar/2026-12-28.md changed since Tomo read it — decide in the Instruction Fixer |
+```
+
+The note was protected because it changed after Tomo read it; nothing was written. The log is where you read *that* it happened. You decide it in the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop), with **Apply anyway** (Tomo's proposal replaces the current text) or **Drop** (your text stays, the action is never attempted again). A dropped action is not run any more, so later logs have no row for it; actions that depend on it appear as `skipped-dependency`.
+
 ## Instruction Fixer pointer
 
 Every log carries one informational line right below the `# Hashi run log` heading:
@@ -80,7 +118,7 @@ Settings → **Run log retention** controls when log files are kept:
 | **Always keep** *(default)* | Every run leaves a log file in the inbox folder. |
 | **Only after failed runs** | Zero-failure runs delete their log at the end. Inbox folder stays clean for routine sweeps; you only get a log file when something needs attention. |
 
-The retention check runs at the very end of a run, after the summary has been computed. A cancelled run is treated as a failure for retention purposes (so you can always inspect what was cancelled mid-flight).
+The retention check runs at the very end of a run, after the summary has been computed. A refusal is a failure here: a run whose only failures are refused changes keeps its log. A cancelled run is treated as a failure for retention purposes (so you can always inspect what was cancelled mid-flight).
 
 ## Hook output
 
@@ -125,7 +163,10 @@ When [Clean up after full apply](instruction-executor.md#cleanup-after-full-appl
 - trashed: 100 Inbox/2026-10-23_0915_instructions.md
 - trashed: 100 Inbox/2026-10-23_0915_instructions.json
 - warning: source already gone: 100 Inbox/2026-10-23_0858_moc-proposal.md
+- warning: source kept: deletion not applied: 100 Inbox/2026-10-23_0855_voice-memo.md
 ```
+
+`source kept: deletion not applied` marks a source that a `delete_source` of the set names, when that deletion was not applied — you dropped it, or it depends on a change you dropped. The clean-up leaves that file where it is and trashes the set's other sources.
 
 Cleanup warnings never count as failures, so **Only after failed runs** retention is unaffected.
 
@@ -145,7 +186,7 @@ If a hook accidentally puts secret values into a log line via `ctx.logger`, thos
 
 ## Inspecting via the modal
 
-The execution modal's **View errors** button (visible only when failures > 0) opens the run log in Obsidian's active leaf and closes the modal. This avoids the modal-overlay-hides-the-log bug and gets you reading the failure context immediately.
+The execution modal's **View errors** button opens the run log in Obsidian's active leaf and closes the modal. It is visible only when at least one failure is not a refusal; for refused changes the modal offers **Open instruction fixer (N refused)** instead. This avoids the modal-overlay-hides-the-log bug and gets you reading the failure context immediately.
 
 You can also open the file from the file explorer or via Obsidian's quick-switch (`Ctrl/Cmd+O`) — it's just a normal markdown file in your vault.
 
@@ -154,4 +195,4 @@ You can also open the file from the file explorer or via Obsidian's quick-switch
 - [Instruction Executor / Modal stages](instruction-executor.md#modal-stages) — where View errors is wired
 - [Hooks](hooks.md) — what `ctx.logger` lines look like
 - [Action reference](action-reference.md) — outcome semantics for each kind
-- [Instruction Fixer](instruction-fixer.md) — repair a failed/skipped action; parses this log's table when no in-session run summary is available
+- [Instruction Fixer](instruction-fixer.md) — repair a failed/skipped action, decide a refused one; parses this log's table when no in-session run summary is available

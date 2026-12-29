@@ -119,6 +119,16 @@ sync with the matching Suggestions card). A read-only reason line explains why T
 the entry and links its origin note. Tracker updates and log-links (links from the daily note
 to a promoted atomic) render read-only alongside.
 
+A tracker row shows the value as `current → new`, e.g. `7 → 6`: the value Tomo read in your
+daily note, then the one it proposes. So you see what an accepted update would replace before
+you approve it. `(empty) → 6` means the tracker has no value yet; `current unknown → 6` means
+Tomo could not tell. A document from before Tomo reported the current value shows the new
+value alone (`6`). Screen readers hear "Current value 7, new value 6".
+
+At apply time Hashi compares the tracker with the value Tomo read. If it holds something
+else by then, the update is refused and you decide it in the
+[Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop).
+
 > Screenshot — Daily tab: a date header with several log-entry cards, each with a content box, Position, time, Accept and Force Atomic Note controls.
 <p align="center">
   <img src="../assets/suggestions-editor-daily.png" alt="Suggestions Editor — Daily tab. A 2026-04-29 date header with three log-entry cards. Each has an editable content textarea, a grey reason line describing the source note and why it's an inline log, a Position dropdown (At time / After last line), an optional time field, an Accept checkbox, and a Force Atomic Note checkbox." width="720" />

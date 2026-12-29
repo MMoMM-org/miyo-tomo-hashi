@@ -78,14 +78,15 @@ Cut down on the busywork — with the peace of mind that Hashi does only what yo
 - **Preview → progress → summary** modal, all stages in one Modal instance
 - **Idempotent re-runs** with a partial-resume banner ("N of M remaining (X already applied)")
 - **Per-run log** as a markdown file in your inbox folder, with retention policy
-- **Optional cleanup after a full apply** (off by default) — trashes a fully applied set's source docs and instructions doc, honouring Obsidian's *Deleted files* preference
-- **Status bar 橋** indicator (idle / running / error)
+- **Stale-write guards** — from instructions `schema_version` 5 on, an action that would overwrite or delete text you changed after Tomo read it is refused instead: nothing is written, and you decide it in the Instruction Fixer with **Apply anyway** or **Drop**. See [Stale-write guards](docs/instruction-executor.md#stale-write-guards)
+- **Optional cleanup after a full apply** (off by default) — once every action of a set is handled (applied, already correct, or dropped by you), trashes its source docs and instructions doc, honouring Obsidian's *Deleted files* preference. A source whose deletion was not applied is kept
+- **Status bar 橋** indicator (idle / running / error / attention — changes wait for your decision)
 - **Path safety** — `.obsidian/`, `.git/`, `.trash/`, hooks dir, and traversal-escape paths are denied
 - **Optional hooks** — `.cjs` files in your vault, full plugin privilege, with an ask-mode disclosure modal
 - **Schema validation** — vendored Tomo schema, ajv-compiled at module load
 - **17 action kinds** — create_moc, move_note, move_asset, link_to_moc, insert_under_marker, replace_section, replace_between_markers, add_relationship, edit_note_text, edit_frontmatter, remove_up_link, resolve_dead_link, update_tracker, update_log_entry, update_log_link, delete_source, skip
 - **Tomo documents read right** — in notes Tomo marks with `cssclasses: [miyo-tomo-doc]` (suggestions, MOC proposal, instruction set, review document, garden audit) a checked box means "accepted", so Hashi turns off the strike-through and muted colour there; no CSS snippet needed, other notes unchanged
-- **Instruction Fixer** — a repair bench for actions that failed or were skipped: fix the mechanical detail (a wrong anchor, a moved target) and re-run, without a full Tomo regeneration. Anchors and markers are picked straight out of the target note, so every offered value is one the executor can resolve. Fail-closed — only opens for editing what a trusted run outcome says actually failed
+- **Instruction Fixer** — a repair bench for actions that failed or were skipped: fix the mechanical detail (a wrong anchor, a moved target) and re-run, without a full Tomo regeneration. Anchors and markers are picked straight out of the target note, so every offered value is one the executor can resolve. Fail-closed — only opens for editing what a trusted run outcome says actually failed. Also where a refused change is decided: the note's current text beside Tomo's proposal, **Apply anyway** or **Drop**
 
 ## Documentation
 
@@ -100,7 +101,7 @@ Cut down on the busywork — with the peace of mind that Hashi does only what yo
 | [Suggestions Editor](docs/suggestions-editor.md) | Tomo users | Tabbed review of `_suggestions.json`, worthy/suppressed cards, MOC placement, Save = approve — branch C |
 | [Garden-Audit Editor](docs/garden-audit-editor.md) | Tomo users | Tier-grouped review of `_garden-audit.json`, apply/skip targets, candidate chips, Save = approve — branch C |
 | [Instruction Executor](docs/instruction-executor.md) | Tomo users | Modal stages, modes, partial-resume, status bar 橋 — branch C |
-| [Instruction Fixer](docs/instruction-fixer.md) | Tomo users | Repair failed/skipped actions and re-run, fail-closed edit gate — branch C |
+| [Instruction Fixer](docs/instruction-fixer.md) | Tomo users | Repair failed/skipped actions and re-run, decide refused changes (Apply anyway / Drop), fail-closed edit gate — branch C |
 | [Action Reference](docs/action-reference.md) | Tomo users | All 17 action kinds with idempotency rules — branch C |
 | [Hooks](docs/hooks.md) | Power users | `.cjs` hook authoring, policy, disclosure modal — branch C |
 | [Run Log](docs/run-log.md) | Vault owners | Log format, retention, hook output — branch C |

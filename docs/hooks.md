@@ -37,8 +37,19 @@ Which outcomes count as "succeeds" for `after-`:
 | `applied` | yes | **yes** | the change was written |
 | `skipped-already` | yes | **yes** | the desired end-state was already present |
 | `failed` | yes | **no** | nothing was written — a hook named `after-move_note` must not fire when the move did not happen |
-| `skipped-dependency` | no | no | withheld before the handler dispatched ([`depends_on`](instruction-executor.md)) |
+| `failed`, refused by a guard | yes | **no** | a refusal is a `failed` outcome: the note changed since Tomo read it and nothing was written |
+| `skipped-dependency` | no | no | withheld before the handler dispatched ([dependencies](instruction-executor.md#halt-on-dependency)) |
 | `skipped-cancelled` | no | no | the run was cancelled before this action |
+
+### Refused and dropped actions
+
+From instructions `schema_version` 5 on, Hashi protects text you changed after Tomo read it: an action that would overwrite or delete it is **refused**, with the reason `<kind> refused: <field> in <note> changed since Tomo read it — decide in the Instruction Fixer`. What is protected and how you decide a refusal (**Apply anyway** or **Drop** in the Instruction Fixer) is described in [Stale-write guards](instruction-executor.md#stale-write-guards). For a hook this means:
+
+- **A refused action** fires its `before-` hook and not its `after-` hook, like any other failed action. The `before-` hook cannot tell that a refusal is coming: the comparison happens after it, at the moment of writing.
+- **Apply anyway** runs that one action through the same executor, so both hooks fire again — `before-` a second time, `after-` if the action is now applied.
+- **A dropped action** is never run again, so neither hook fires for it. Actions that depend on it are `skipped-dependency`: no hooks either.
+- **A `before-` hook that edits the note** the action is about to change counts as a change since Tomo read it. If it touches the guarded line, value, section, block or body, the action is refused. Do such edits in an `after-` hook.
+- `ctx.action` carries the guard fields (`expected_line`, `expected_value`, the `expected_*_sha256` fingerprints) as the action holds them at that moment. Treat them as read-only context.
 
 Your hook therefore does **not** need to guard on outcome — if it ran, the action's end-state is present. This is a deliberate contract: until 0.25.1 the executor invoked `after-` hooks on failed actions too, which let a hook write into a file the action had never touched (a failed `move_note` whose destination was occupied fired `after-move_note`, stamping an alias for the un-moved note onto the unrelated occupant).
 
