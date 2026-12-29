@@ -27,6 +27,10 @@
  * Cost: two reads per reachable guarded note per action; none for a note
  * without a pending expectation, none for a set without guarded actions.
  *
+ * The ledger is a convenience around the handler, never a reason to stop a
+ * run: `snapshot` and `reconcile` do not reject. When something inside them
+ * throws, nothing is replaced and the later action's own guard decides.
+ *
  * [ref: spec 009 SDD/Complex Logic, ExpectationLedger.reconcile; ADR-3,
  *  ADR-4; PRD F5-AC7, F5-AC8, F5-AC9, F7-AC3]
  */
@@ -123,9 +127,19 @@ export class ExpectationLedger {
 	/**
 	 * Which of the entries `action` can reach hold right now. Call after the
 	 * before-hook, directly before the handler. An entry whose note is missing
-	 * or whose place cannot be located is not in the result.
+	 * or whose place cannot be located is not in the result. Never rejects: a
+	 * failure gives the empty snapshot, so nothing is replaced afterwards.
 	 */
 	async snapshot(ref: LedgerRef, action: Action): Promise<LedgerSnapshot> {
+		try {
+			return await this.heldEntries(ref, action);
+		} catch {
+			warnLedgerFailure("snapshot");
+			return EMPTY_SNAPSHOT;
+		}
+	}
+
+	private async heldEntries(ref: LedgerRef, action: Action): Promise<LedgerSnapshot> {
 		const reachable = this.reachableEntries(ref, action);
 		if (reachable.size === 0) return EMPTY_SNAPSHOT;
 
@@ -149,8 +163,24 @@ export class ExpectationLedger {
 	 * that no longer holds gets the value found now (see the file header for
 	 * the rename rule). An action whose end-state is present (applied or
 	 * already done) gives up its own entry: its expectation has served.
+	 * Never rejects: the handler has already changed the vault, so a failure
+	 * here must not cost the run its `applied` flag. What was not replaced
+	 * before the failure stays as written.
 	 */
 	async reconcile(
+		ref: LedgerRef,
+		action: Action,
+		outcome: ActionOutcome,
+		snapshot: LedgerSnapshot,
+	): Promise<void> {
+		try {
+			await this.replaceChanged(ref, action, outcome, snapshot);
+		} catch {
+			warnLedgerFailure("reconcile");
+		}
+	}
+
+	private async replaceChanged(
 		ref: LedgerRef,
 		action: Action,
 		outcome: ActionOutcome,
@@ -226,6 +256,14 @@ export class ExpectationLedger {
 			return null;
 		}
 	}
+}
+
+/**
+ * Says which step failed and nothing else: an error from a vault read or an
+ * observation can carry a path or note text (Constitution L2).
+ */
+function warnLedgerFailure(step: "snapshot" | "reconcile"): void {
+	console.warn(`[hashi:exec] expectation ledger: ${step} failed, expectations stay as written`);
 }
 
 function keyOf(ref: LedgerRef): string {

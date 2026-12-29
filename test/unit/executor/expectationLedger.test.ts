@@ -21,6 +21,7 @@ import type { Mock } from "vitest";
 
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import { ExpectationLedger, type LedgerSource } from "../../../src/executor/expectationLedger.js";
+import { EXPECTATIONS } from "../../../src/actions/guards/expectations.js";
 import { InstructionExecutor } from "../../../src/executor/InstructionExecutor.js";
 import { Store } from "../../../src/util/store.js";
 import type { ActionOutcome, Clock, RunState, ValidationOutcome } from "../../../src/executor/state.js";
@@ -320,6 +321,133 @@ describe("ExpectationLedger", () => {
 
 		expect(read).not.toHaveBeenCalled();
 	});
+
+	describe("a read that fails never throws and replaces nothing", () => {
+		const draft = "up:: [[Home]] (draft)\n";
+		const edit = editText("I01", TOPIC, "(draft)", "(final)");
+		const rel = relationship("I02", TOPIC, "up:: [[Hub]]", "up:: [[Home]] (draft)");
+		const ref = { fileId: SET, id: "I01" };
+
+		it("the note is gone after the handler applied", async () => {
+			const { vault } = await vaultWith({ [TOPIC]: draft });
+			const set = source(SET, [edit, rel]);
+			const ledger = ExpectationLedger.build(vault, [set], refsOf(set));
+
+			const before = await ledger.snapshot(ref, edit);
+			await vault.trash(TOPIC);
+
+			await expect(ledger.reconcile(ref, edit, APPLIED, before)).resolves.toBeUndefined();
+			expect(before.size).toBe(1);
+			expect(ledger.patchesByFile().size).toBe(0);
+			expect(ledger.current({ fileId: SET, id: "I02" })).toBe(rel);
+		});
+
+		it("the read rejects after the handler applied", async () => {
+			const { vault, read } = await vaultWith({ [TOPIC]: draft });
+			const set = source(SET, [edit, rel]);
+			const ledger = ExpectationLedger.build(vault, [set], refsOf(set));
+
+			const before = await ledger.snapshot(ref, edit);
+			await vault.process(TOPIC, (c) => c.replace("(draft)", "(final)"));
+			read.mockRejectedValueOnce(new Error("EACCES"));
+
+			await expect(ledger.reconcile(ref, edit, APPLIED, before)).resolves.toBeUndefined();
+			expect(before.size).toBe(1);
+			expect(ledger.patchesByFile().size).toBe(0);
+			expect(ledger.current({ fileId: SET, id: "I02" })).toBe(rel);
+		});
+
+		it("the read rejects before the handler: the snapshot is empty", async () => {
+			const { vault, read } = await vaultWith({ [TOPIC]: draft });
+			const set = source(SET, [edit, rel]);
+			const ledger = ExpectationLedger.build(vault, [set], refsOf(set));
+			read.mockRejectedValueOnce(new Error("EACCES"));
+
+			const before = await ledger.snapshot(ref, edit);
+			await vault.process(TOPIC, (c) => c.replace("(draft)", "(final)"));
+			await ledger.reconcile(ref, edit, APPLIED, before);
+
+			expect(before.size).toBe(0);
+			expect(ledger.patchesByFile().size).toBe(0);
+			expect(ledger.current({ fileId: SET, id: "I02" })).toBe(rel);
+		});
+	});
+
+	it("replaces the same expectation twice: the second value stands, as one patch", async () => {
+		const { vault } = await vaultWith({ [TOPIC]: "up:: [[Home]] (draft)\n" });
+		const first = editText("I01", TOPIC, "(draft)", "(review)");
+		const second = editText("I02", TOPIC, "(review)", "(final)");
+		const rel = relationship("I03", TOPIC, "up:: [[Hub]]", "up:: [[Home]] (draft)");
+		const set = source(SET, [first, second, rel]);
+		const ledger = ExpectationLedger.build(vault, [set], refsOf(set));
+
+		for (const [edit, from, to] of [
+			[first, "(draft)", "(review)"],
+			[second, "(review)", "(final)"],
+		] as const) {
+			const ref = { fileId: SET, id: edit.id };
+			const before = await ledger.snapshot(ref, edit);
+			await vault.process(TOPIC, (c) => c.replace(from, to));
+			await ledger.reconcile(ref, edit, APPLIED, before);
+		}
+
+		expect(ledger.current({ fileId: SET, id: "I03" })).toMatchObject({ expected_line: "up:: [[Home]] (final)" });
+		expect(ledger.patchesByFile().get(SET)?.get("I03")).toEqual({ expected_line: "up:: [[Home]] (final)" });
+		expect(ledger.patchesByFile().get(SET)?.size).toBe(1);
+	});
+
+	describe("a failure inside the ledger never reaches the run", () => {
+		const draft = "up:: [[Home]] (draft)\n";
+		const edit = editText("I01", TOPIC, "(draft)", "(final)");
+		const rel = relationship("I02", TOPIC, "up:: [[Hub]]", "up:: [[Home]] (draft)");
+		const ref = { fileId: SET, id: "I01" };
+		const noteText = "SECRET NOTE TEXT";
+
+		async function failing(when: "snapshot" | "reconcile"): Promise<{ warnings: string; patches: number; held: number }> {
+			const { vault } = await vaultWith({ [TOPIC]: draft });
+			const set = source(SET, [edit, rel]);
+			const ledger = ExpectationLedger.build(vault, [set], refsOf(set));
+			const observe = vi.spyOn(EXPECTATIONS.add_relationship, "observe");
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			try {
+				const boom = (): never => {
+					throw new Error(`${noteText} in ${TOPIC}`);
+				};
+				if (when === "snapshot") observe.mockImplementationOnce(boom);
+				const before = await ledger.snapshot(ref, edit);
+				await vault.process(TOPIC, (c) => c.replace("(draft)", "(final)"));
+				if (when === "reconcile") observe.mockImplementationOnce(boom);
+				await ledger.reconcile(ref, edit, APPLIED, before);
+				expect(warn).toHaveBeenCalledTimes(1);
+				return {
+					warnings: warn.mock.calls.flat().map(String).join(" "),
+					patches: ledger.patchesByFile().size,
+					held: before.size,
+				};
+			} finally {
+				warn.mockRestore();
+				observe.mockRestore();
+			}
+		}
+
+		it("a throw in snapshot gives an empty snapshot and a warning without path or note text", async () => {
+			const result = await failing("snapshot");
+
+			expect(result).toMatchObject({ held: 0, patches: 0 });
+			expect(result.warnings).toContain("snapshot");
+			expect(result.warnings).not.toContain(noteText);
+			expect(result.warnings).not.toContain(TOPIC);
+		});
+
+		it("a throw in reconcile replaces nothing and warns without path or note text", async () => {
+			const result = await failing("reconcile");
+
+			expect(result).toMatchObject({ held: 1, patches: 0 });
+			expect(result.warnings).toContain("reconcile");
+			expect(result.warnings).not.toContain(noteText);
+			expect(result.warnings).not.toContain(TOPIC);
+		});
+	});
 });
 
 // ---------------------------------------------------------------------------
@@ -415,6 +543,57 @@ describe("the executor keeps expectations true to the set's own changes", () => 
 		expect(outcomes.get("I02")).toEqual({ kind: "applied" });
 		expect(await h.vault.read(TOPIC)).toBe("# Topic\nup:: [[Home]] (final) [[Hub]]\n");
 		expect(await h.action("I02")).toMatchObject({ applied: true, expected_line: "up:: [[Home]] (final)" });
+	});
+
+	it("two earlier changes to the same line: the second value is persisted and the guarded action applies", async () => {
+		const h = await harness(
+			[
+				editText("I01", TOPIC, "(draft)", "(review)"),
+				editText("I02", TOPIC, "(review)", "(final)"),
+				relationship("I03", TOPIC, "up:: [[Home]] (final) [[Hub]]", "up:: [[Home]] (draft)"),
+			],
+			{ [TOPIC]: draftTopic },
+		);
+
+		const outcomes = await h.run();
+
+		expect([...outcomes.values()]).toEqual([{ kind: "applied" }, { kind: "applied" }, { kind: "applied" }]);
+		expect(await h.vault.read(TOPIC)).toBe("# Topic\nup:: [[Home]] (final) [[Hub]]\n");
+		expect(await h.action("I03")).toMatchObject({ applied: true, expected_line: "up:: [[Home]] (final)" });
+	});
+
+	describe("a ledger failure never crashes the run or loses an applied action", () => {
+		// The ledger observes I02's line around I01: once before, once after.
+		it.each([
+			["before the handler (snapshot)", 1],
+			["after the handler (reconcile)", 2],
+		])("%s", async (_name, failingCall) => {
+			const h = await harness(draftSet(), { [TOPIC]: draftTopic });
+			const real = EXPECTATIONS.add_relationship.observe;
+			let calls = 0;
+			const observe = vi.spyOn(EXPECTATIONS.add_relationship, "observe").mockImplementation((content, action) => {
+				calls += 1;
+				if (calls === failingCall) throw new Error("observe broke");
+				return real(content, action);
+			});
+
+			let outcomes: Map<string, ActionOutcome | null>;
+			try {
+				outcomes = await h.run();
+			} finally {
+				observe.mockRestore();
+			}
+
+			// I01 went through and its flag is saved; nothing was replaced, so
+			// I02's own guard refuses the line I01 changed.
+			expect(outcomes.get("I01")).toEqual({ kind: "applied" });
+			expect(outcomes.get("I02")).toMatchObject(REFUSED_LINE);
+			expect(await h.vault.read(TOPIC)).toBe("# Topic\nup:: [[Home]] (final)\n");
+			expect(await h.action("I01")).toMatchObject({ applied: true });
+			const guarded = await h.action("I02");
+			expect(guarded).toMatchObject({ expected_line: "up:: [[Home]] (draft)" });
+			expect(guarded).not.toHaveProperty("applied");
+		});
 	});
 
 	it("reads the touched guarded note twice per action and no other note", async () => {
