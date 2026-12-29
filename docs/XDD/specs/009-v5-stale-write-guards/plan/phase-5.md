@@ -29,7 +29,7 @@ phase: 5
 
 Lets the user see every refusal and decide it in Hashi.
 
-- [ ] **T5.1 Outcome reporting** `[activity: frontend-ui]` `[parallel: true]`
+- [x] **T5.1 Outcome reporting** `[activity: frontend-ui]` `[parallel: true]`
 
   1. Prime: `src/ui/modalContent/{summaryView,progressView,previewView,shared}.ts`, `src/ui/statusBar.ts`, `InstructionExecutor.ts` notice (:675)
   2. Test: stats line and aria with ⚠ count, omitted at 0; hint line; Fixer button for sources with refusals, labelled with the count; View errors only for non-refusal failures; polite progress banner; `is-refused` rows; dropped rows in preview not counted as remaining; notice text, one-refusal variant, sticky in silent mode; status bar `is-attention`; privacy: no value in any of these `[ref: PRD/F6-AC1, F6-AC7]`
