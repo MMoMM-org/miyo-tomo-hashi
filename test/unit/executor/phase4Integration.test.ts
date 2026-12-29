@@ -234,7 +234,10 @@ describe("spec 009 Phase 4 — one set through the whole executor", () => {
 		expect(firstLog).toContain("\nrefused: 1\n");
 		expect(firstLog).not.toContain("  refused:");
 		expect(firstLog).not.toContain("cleanup");
-		expect(notices).toEqual(["Hashi run complete — 3 applied, 1 failed"]);
+		expect(notices).toEqual([
+			"Hashi run complete — 3 applied, 0 failed, 1 refused: update_tracker in daily/2026-12-29.md " +
+				"changed since Tomo read it — decide in the Instruction Fixer",
+		]);
 
 		// =====================================================================
 		// The user answers the refusal with Drop

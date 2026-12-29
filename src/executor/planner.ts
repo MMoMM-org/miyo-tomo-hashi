@@ -195,6 +195,17 @@ export function computeRemaining(
 	};
 }
 
+/**
+ * The dropped actions of `sources` as records, in the order of the plan. They
+ * are never run; the preview shows them so the user sees what a set leaves
+ * out (spec 009 F6-AC5).
+ */
+export function droppedRecords(sources: readonly ResolvedSource[]): ActionRecord[] {
+	return [...sources]
+		.sort((a, b) => a.fileId.localeCompare(b.fileId))
+		.flatMap((source) => buildFileRecords(source, (action) => action.dropped === true));
+}
+
 /** `fileId::id` — the key of one action across the sets of a run. */
 export function actionKey(fileId: string, id: string): string {
 	return `${fileId}::${id}`;
@@ -221,10 +232,12 @@ export function outcomeWithoutRun(action: Action | undefined, id: string): Actio
 // Private helpers
 // ---------------------------------------------------------------------------
 
-function buildFileRecords(source: ResolvedSource): ActionRecord[] {
-	const remaining = source.instructionSet.actions.filter(
-		(a) => a.applied !== true && a.dropped !== true,
-	);
+/** Pending by default: neither applied nor dropped. */
+function buildFileRecords(
+	source: ResolvedSource,
+	include: (action: Action) => boolean = (a) => a.applied !== true && a.dropped !== true,
+): ActionRecord[] {
+	const remaining = source.instructionSet.actions.filter(include);
 
 	const byKind = new Map<ActionKind, Action[]>();
 	for (const action of remaining) {

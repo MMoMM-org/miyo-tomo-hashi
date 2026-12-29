@@ -46,6 +46,7 @@ import {
 	resolveSingle,
 	resolveBatch,
 	computeRemaining,
+	droppedRecords,
 	actionKey,
 	outcomeWithoutRun,
 	refOfKey,
@@ -54,6 +55,7 @@ import {
 import { markActionsApplied } from "./jsonAppliedWriter.js";
 import { tickPeerCheckbox } from "./peerCheckboxSync.js";
 import { RunLogWriter } from "./runLog.js";
+import { runEndNotice } from "./runEndNotice.js";
 import {
 	maybeWarnPermanentDelete,
 	type PermanentDeleteWarningDeps,
@@ -79,6 +81,10 @@ interface RunResult {
 	readonly outcome?: ActionOutcome;
 }
 
+export interface NotifyOptions {
+	readonly sticky?: boolean;
+}
+
 export interface InstructionExecutorDeps {
 	readonly vault: VaultFS;
 	readonly validator: { validate(raw: unknown): ValidationOutcome };
@@ -97,7 +103,11 @@ export interface InstructionExecutorDeps {
 	readonly settings: PluginSettings | (() => PluginSettings);
 	readonly clock: Clock;
 	readonly store?: Store<RunState>;
-	readonly notify?: (msg: string) => void;
+	/**
+	 * Shows a notice. `sticky` asks for one that stays until dismissed: the
+	 * run-end notice of a silent run with refusals (spec 009 F6-AC1).
+	 */
+	readonly notify?: (msg: string, options?: NotifyOptions) => void;
 	/**
 	 * One-shot permanent-delete warning collaborator (Spec 002 F4 amendment,
 	 * Kokoro decision 2026-06-12). Optional: when omitted, the warning is never
@@ -121,7 +131,7 @@ export class InstructionExecutor {
 	private readonly settingsRef: () => PluginSettings;
 	private readonly clock: Clock;
 	readonly state: Store<RunState>;
-	private readonly notify: (msg: string) => void;
+	private readonly notify: (msg: string, options?: NotifyOptions) => void;
 	private readonly permanentDeleteWarning: PermanentDeleteWarningDeps | null;
 
 	private running = false;
@@ -336,6 +346,7 @@ export class InstructionExecutor {
 				records,
 				remaining: records.length,
 				total: records.length,
+				dropped: droppedRecords(resolvedSources),
 			});
 		}
 
@@ -765,11 +776,13 @@ export class InstructionExecutor {
 		}
 
 		// Step 11: fire run-end Notice
-		const cleanupNote =
-			cleanupIncomplete > 0
-				? ` · cleanup skipped for ${cleanupIncomplete} set(s), see the developer console`
-				: "";
-		this.notify(`Hashi run complete — ${counts.applied} applied, ${counts.failed} failed${cleanupNote}`);
+		const notice = runEndNotice({ counts, records, cleanupSkipped: cleanupIncomplete });
+		// A silent run has no modal: its refusals must not go by with a timed
+		// notice. A single action is run from the Instruction Fixer, which
+		// shows the refusal itself.
+		const sticky = mode === "silent" && invocation.kind !== "single-action" && notice.refused > 0;
+		if (sticky) this.notify(notice.text, { sticky: true });
+		else this.notify(notice.text);
 
 		// Steps 12 & 13 handled by locked()'s finally block
 		return invocation.kind === "single-action"

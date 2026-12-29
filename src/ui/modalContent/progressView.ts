@@ -4,9 +4,14 @@
  * Renders header (current/total), sticky error banner accumulating failures,
  * per-row glyphs (advancing as outcomes flow in), and a Cancel button.
  *
- * [ref: PRD/F3, F7; SDD/ADR-5]
+ * Refusals (spec 009 ADR-2) are kept out of the assertive error banner: they
+ * get a polite "N refused" banner of their own and `is-refused` rows, because
+ * they wait for a decision and are not an error to interrupt for.
+ *
+ * [ref: PRD/F3, F7; SDD/ADR-5; spec 009 SDD/User Interface & UX]
  */
 
+import { countRefusals, isRefusal } from "../../executor/state";
 import type { ActionRecord, RunState } from "../../executor/state";
 
 import type { ModalCallbacks } from "./types";
@@ -55,18 +60,9 @@ export function renderProgressView(
 	// forcing the entire subtree to be re-spoken.
 	header.setAttr("aria-live", "polite");
 
-	// Sticky error banner — accumulates every failure outcome seen so far.
-	// review round 2 / L37: replaced two-pass map+filter with a single
-	// for-loop accumulating into a pre-sized array.
-	const failures = collectFailures(state.records);
-	if (failures.length > 0) {
-		const banner = contentEl.createDiv({
-			cls: "hashi-execution-modal-error-banner",
-		});
-		banner.setAttr("aria-live", "assertive");
-		const lines = failures.map((f) => f.reason).join(" · ");
-		banner.setText(`${failures.length} failed: ${lines}`);
-	}
+	// Sticky banners — every failure and every refusal seen so far. The
+	// header is in place, so both land right after it.
+	syncBanners(contentEl, state);
 
 	const body = contentEl.createDiv({ cls: "hashi-execution-modal-body" });
 	// Build a record→index map once so the per-file render loop knows which
@@ -96,6 +92,7 @@ export function renderProgressView(
 				indexByRecord.get(record) === state.currentIndex;
 			const cls: string[] = ["hashi-execution-modal-row"];
 			if (record.outcome?.kind === "applied") cls.push("is-applied");
+			else if (isRefusal(record.outcome)) cls.push("is-refused");
 			else if (record.outcome?.kind === "failed") cls.push("is-failed");
 			const row = list.createEl("li", {
 				cls,
@@ -152,7 +149,7 @@ export function updateProgressView(
 		);
 	}
 
-	updateErrorBanner(contentEl, state);
+	syncBanners(contentEl, state);
 
 	// review round 2 / L38: read the cached row array populated by
 	// renderProgressView instead of re-running querySelectorAll on every
@@ -173,7 +170,9 @@ export function updateProgressView(
 		const row = rowList[i];
 		if (row === undefined) return;
 		row.classList.toggle("is-applied", record.outcome?.kind === "applied");
-		row.classList.toggle("is-failed", record.outcome?.kind === "failed");
+		const refused = isRefusal(record.outcome);
+		row.classList.toggle("is-refused", refused);
+		row.classList.toggle("is-failed", record.outcome?.kind === "failed" && !refused);
 		const isCurrent =
 			record.outcome === null && i === state.currentIndex;
 		// M11: keep aria-label in sync with the new outcome state on each
@@ -189,52 +188,76 @@ export function updateProgressView(
 	});
 }
 
-function updateErrorBanner(
+const ERROR_BANNER = "hashi-execution-modal-error-banner";
+const REFUSAL_BANNER = "hashi-execution-modal-refusal-banner";
+
+/**
+ * Bring both banners in line with the records: the assertive one for
+ * failures, the polite one for refusals, in that order below the header.
+ */
+function syncBanners(
 	contentEl: HTMLElement,
 	state: Extract<RunState, { kind: "running" }>,
 ): void {
 	// review round 2 / L37: single-pass collect, no intermediate map array.
 	const failures = collectFailures(state.records);
-	let banner = contentEl.querySelector<HTMLElement>(
-		".hashi-execution-modal-error-banner",
-	);
-	if (failures.length === 0) {
-		if (banner !== null) banner.remove();
-		return;
-	}
-	const lines = failures.map((f) => f.reason).join(" · ");
-	const text = `${failures.length} failed: ${lines}`;
-	if (banner === null) {
-		// review round 2 / L35: build the banner with text + aria-live
-		// already set BEFORE inserting into the live region. Inserting an
-		// empty assertive region first and then setting text after caused
-		// some AT to announce the empty insertion before the actual
-		// failure text on first failure.
-		// The global `createDiv` builds a DETACHED, fully-configured element
-		// (unlike the `parentEl.createDiv` method form, which appends to the
-		// parent) — so class + aria-live + text are all in place before the
-		// single insert below, preserving the build-before-insert a11y order.
-		banner = createDiv({
-			cls: "hashi-execution-modal-error-banner",
-			attr: { "aria-live": "assertive" },
-			text,
-		});
-		const headerEl = contentEl.querySelector(
-			".hashi-execution-modal-header",
-		);
-		if (headerEl !== null && headerEl.nextSibling !== null) {
-			contentEl.insertBefore(banner, headerEl.nextSibling);
-		} else {
-			contentEl.appendChild(banner);
-		}
-		return;
-	}
-	banner.setText(text);
+	const errorText =
+		failures.length === 0
+			? null
+			: `${failures.length} failed: ${failures.map((f) => f.reason).join(" · ")}`;
+	const header = contentEl.querySelector<HTMLElement>(".hashi-execution-modal-header");
+	const errorBanner = syncBanner(contentEl, ERROR_BANNER, "assertive", errorText, header);
+
+	// Count only: the reason of a refusal repeats per note and the summary
+	// lists them; the banner says how many wait for a decision.
+	const refused = countRefusals(state.records);
+	const refusalText =
+		refused === 0
+			? null
+			: `${refused} refused — changed since Tomo read ${refused === 1 ? "it" : "them"}`;
+	syncBanner(contentEl, REFUSAL_BANNER, "polite", refusalText, errorBanner ?? header);
 }
 
 /**
- * Single-pass collector for failed-outcome records (review round 2 /
- * L37). Pre-fix used a chained `.map(r => r.outcome).filter(...)` which
+ * Create, update or remove the banner `cls`; a new one is inserted right
+ * after `after`. Returns the banner, or `null` when there is none.
+ */
+function syncBanner(
+	contentEl: HTMLElement,
+	cls: string,
+	live: "assertive" | "polite",
+	text: string | null,
+	after: HTMLElement | null,
+): HTMLElement | null {
+	const existing = contentEl.querySelector<HTMLElement>(`.${cls}`);
+	if (text === null) {
+		existing?.remove();
+		return null;
+	}
+	if (existing !== null) {
+		if (existing.textContent !== text) existing.setText(text);
+		return existing;
+	}
+	// review round 2 / L35: build the banner with text + aria-live
+	// already set BEFORE inserting into the live region. Inserting an
+	// empty region first and then setting text after caused some AT to
+	// announce the empty insertion before the actual text.
+	// The global `createDiv` builds a DETACHED, fully-configured element
+	// (unlike the `parentEl.createDiv` method form, which appends to the
+	// parent) — so class + aria-live + text are all in place before the
+	// single insert below, preserving the build-before-insert a11y order.
+	const banner = createDiv({ cls, attr: { "aria-live": live }, text });
+	if (after !== null && after.nextSibling !== null) {
+		contentEl.insertBefore(banner, after.nextSibling);
+	} else {
+		contentEl.appendChild(banner);
+	}
+	return banner;
+}
+
+/**
+ * Single-pass collector for failed-outcome records that are not refusals
+ * (review round 2 / L37). Pre-fix used a chained `.map(r => r.outcome).filter(...)` which
  * allocated an intermediate array of N outcomes per call; for a 50-row
  * progress view this fired on every store tick (one per action
  * completion) so the wasted allocations added up across a full run.
@@ -245,7 +268,7 @@ function collectFailures(
 	const failures: { kind: "failed"; reason: string }[] = [];
 	for (const r of records) {
 		const o = r.outcome;
-		if (o !== null && o.kind === "failed") {
+		if (o !== null && o.kind === "failed" && !isRefusal(o)) {
 			failures.push(o);
 		}
 	}

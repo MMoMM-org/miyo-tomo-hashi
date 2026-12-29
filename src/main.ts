@@ -477,6 +477,12 @@ export default class TomoHashiPlugin extends Plugin {
 			hookRunner,
 			settings: () => this.settings,
 			clock: { now: () => new Date() },
+			// The run-end notice and "already in progress". Sticky (timeout 0)
+			// when the executor asks for it: a silent run with refusals has no
+			// modal, so the notice stays until dismissed (spec 009 F6-AC1).
+			notify: (msg, options) => {
+				new Notice(msg, options?.sticky === true ? 0 : undefined);
+			},
 			// One-shot permanent-delete warning (Spec 002 F4 amendment, Kokoro
 			// decision 2026-06-12). `getConfig("trashOption")` is an internal,
 			// untyped Vault method — values: "system" (OS trash), "local"

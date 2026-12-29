@@ -5,7 +5,10 @@
  * (with already-applied rendering), footer disclosure, and Execute + Cancel
  * buttons. Execute is disabled when remaining === 0 (PRD F6 line 193).
  *
- * [ref: PRD/F3, F6; SDD/ADR-5; SDD/Component States]
+ * Actions the user dropped (spec 009 F6-AC5) are shown in their set as
+ * `⊘ … dropped`; they are never run and are not counted as remaining.
+ *
+ * [ref: PRD/F3, F6; SDD/ADR-5; SDD/Component States; spec 009 SDD/User Interface & UX]
  */
 
 import type { ActionRecord, RunState } from "../../executor/state";
@@ -18,14 +21,17 @@ import {
 	createRowGlyph,
 	GLYPH_APPLIED,
 	GLYPH_PENDING,
+	GLYPH_SKIPPED,
 	groupByFile,
 	rowAriaLabel,
+	rowLabel,
 } from "./shared";
 
 interface PreviewState {
 	readonly records: readonly ActionRecord[];
 	readonly remaining: number;
 	readonly total: number;
+	readonly dropped?: readonly ActionRecord[];
 }
 
 function isPreviewing(
@@ -45,26 +51,36 @@ export function renderPreviewView(
 	if (!isPreviewing(state)) return;
 	const ps: PreviewState = state;
 
-	// Header — file count
-	const fileCount = countDistinctFiles(ps.records);
+	const dropped = ps.dropped ?? [];
+	const droppedSet = new Set<ActionRecord>(dropped);
+	// Pending rows first, then the dropped ones; `groupByFile` keeps that
+	// order inside each set.
+	const shown = [...ps.records, ...dropped];
+
+	// Header — file count; the action count is the pending actions only.
+	const fileCount = countDistinctFiles(shown);
 	createHeader(contentEl, `${fileCount} ${fileCount === 1 ? "file" : "files"} · ${ps.records.length} actions`);
 
 	// Banner — partial-resume / 0-of-M
-	if (ps.remaining < ps.total) {
-		const bannerText =
-			ps.remaining === 0
-				? `0 of ${ps.total} remaining — all actions already applied`
-				: `${ps.remaining} of ${ps.total} remaining (${ps.total - ps.remaining} already applied — re-run safe)`;
+	// Dropped actions are named after the count, never inside it.
+	if (ps.remaining < ps.total || dropped.length > 0) {
+		const remainingText =
+			ps.remaining >= ps.total
+				? `${ps.remaining} remaining`
+				: ps.remaining === 0
+					? `0 of ${ps.total} remaining — all actions already applied`
+					: `${ps.remaining} of ${ps.total} remaining (${ps.total - ps.remaining} already applied — re-run safe)`;
+		const droppedText = dropped.length > 0 ? ` · ${dropped.length} dropped, not attempted` : "";
 		contentEl.createDiv({
 			cls: "hashi-execution-modal-banner",
-			text: bannerText,
+			text: remainingText + droppedText,
 		});
 	}
 
 	// Body — per-file groups (M10: action rows are <ul role="list"> + <li>
 	// so AT can announce item count and navigate by list shortcuts)
 	const body = contentEl.createDiv({ cls: "hashi-execution-modal-body" });
-	for (const [fileId, records] of groupByFile(ps.records)) {
+	for (const [fileId, records] of groupByFile(shown)) {
 		body.createEl("h3", {
 			cls: "hashi-execution-modal-file-heading",
 			text: fileId,
@@ -74,7 +90,8 @@ export function renderPreviewView(
 			attr: { role: "list" },
 		});
 		for (const record of records) {
-			renderRow(list, record);
+			if (droppedSet.has(record)) renderDroppedRow(list, record);
+			else renderRow(list, record);
 		}
 	}
 
@@ -123,6 +140,24 @@ function renderRow(parent: HTMLElement, record: ActionRecord): void {
 		cls: "hashi-execution-modal-row-summary",
 		text: record.summary,
 	});
+}
+
+/**
+ * A state word like "applied" and "failed", so lower case — the same word the
+ * Instruction Fixer's badge shows for the action.
+ */
+const DROPPED_STATE = "dropped";
+
+function renderDroppedRow(parent: HTMLElement, record: ActionRecord): void {
+	const row = parent.createEl("li", {
+		cls: ["hashi-execution-modal-row", "is-dropped"],
+		attr: { "aria-label": rowLabel(DROPPED_STATE, record) },
+	});
+	createRowGlyph(row, GLYPH_SKIPPED);
+	row.createSpan({ cls: "hashi-execution-modal-row-id", text: record.id });
+	row.createSpan({ cls: "hashi-execution-modal-row-kind", text: record.kind });
+	const summary = row.createSpan({ cls: "hashi-execution-modal-row-summary", text: record.summary });
+	summary.createSpan({ cls: "hashi-execution-modal-row-tag", text: DROPPED_STATE });
 }
 
 function countDistinctFiles(records: readonly ActionRecord[]): number {

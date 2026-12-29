@@ -40,6 +40,27 @@ export interface Refusal {
 	readonly path: string;
 }
 
+/** A `failed` outcome that is a guard refusal. */
+export type RefusedOutcome = Extract<ActionOutcome, { kind: "failed" }> & { readonly refusal: Refusal };
+
+/**
+ * True for a guard refusal: `failed` with the `refusal` marker (spec 009
+ * ADR-2). The marker decides, never the reason text. Lives beside the outcome
+ * type so the executor and the UI ask the same question.
+ */
+export function isRefusal(outcome: ActionOutcome | null | undefined): outcome is RefusedOutcome {
+	return outcome?.kind === "failed" && outcome.refusal !== undefined;
+}
+
+/** How many of `records` ended in a refusal. */
+export function countRefusals(records: readonly ActionRecord[]): number {
+	let refused = 0;
+	for (const record of records) {
+		if (isRefusal(record.outcome)) refused++;
+	}
+	return refused;
+}
+
 // ---------------------------------------------------------------------------
 // ActionRecord — executor-internal row (wraps an Action from InstructionSet)
 // ---------------------------------------------------------------------------
@@ -98,6 +119,11 @@ export type RunState =
 			readonly records: readonly ActionRecord[];
 			readonly remaining: number;
 			readonly total: number;
+			/**
+			 * The actions the user dropped (spec 009 F6-AC5): shown in the
+			 * preview, never run and not part of `records` or the counts.
+			 */
+			readonly dropped?: readonly ActionRecord[];
 	  }
 	| {
 			readonly kind: "running";

@@ -17,6 +17,7 @@ import {
 	InboxNotFoundError,
 	actionKey,
 	computeRemaining,
+	droppedRecords,
 	outcomeWithoutRun,
 	refOfKey,
 	resolveBatch,
@@ -934,6 +935,23 @@ describe("computeRemaining — declared depends_on edges", () => {
 
 describe("computeRemaining — dropped actions", () => {
 	const dropped = (action: Action): Action => ({ ...action, dropped: true });
+
+	it("droppedRecords: the dropped actions as preview rows, sets in order, nothing else", () => {
+		const records = droppedRecords([
+			makeResolvedSource("b.json", "inbox/b.json", [dropped(makeMoveNote("I01", "in/c.md", "out/c.md"))]),
+			makeResolvedSource("a.json", "inbox/a.json", [
+				makeMoveNote("I01", "in/a.md", "out/a.md"),
+				dropped(makeMoveNote("I02", "in/b.md", "out/b.md")),
+				makeMoveNote("I03", "in/d.md", "out/d.md", true),
+			]),
+		]);
+
+		expect(records).toEqual([
+			{ fileId: "a.json", id: "I02", kind: "move_note", summary: "in/b.md → out/b.md", outcome: null },
+			{ fileId: "b.json", id: "I01", kind: "move_note", summary: "in/c.md → out/c.md", outcome: null },
+		]);
+		expect(droppedRecords([makeResolvedSource("a.json", "inbox/a.json", [makeMoveNote("I01", "a", "b")])])).toEqual([]);
+	});
 
 	it("F6-AC5: a dropped action is not planned and is reported in droppedKeys", () => {
 		const { records, droppedKeys } = computeRemaining([
