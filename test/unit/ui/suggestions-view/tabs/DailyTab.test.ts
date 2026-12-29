@@ -584,6 +584,65 @@ describe("DailyTab", () => {
 		});
 	});
 
+	describe("tracker — current value beside the new value (spec 009 F2)", () => {
+		function renderTrackerValue(tracker: DailyTrackerWire): HTMLElement {
+			const model = getMockModel([
+				getMockDailyUpdate({ trackers: [tracker], log_entries: [] }),
+			]);
+			const container = document.createElement("div");
+			new DailyTab().render(container, model, makeCtx(new App()));
+			const values = container.querySelectorAll<HTMLElement>(".hashi-se-tracker-value");
+			expect(values).toHaveLength(1);
+			return values[0] as HTMLElement;
+		}
+
+		it("shows a reported current value as `current → new` with a spoken label (F2-AC1)", () => {
+			const value = renderTrackerValue(getMockTracker({ value: "6", current_value: "7" }));
+
+			expect(value.textContent).toBe("7 → 6");
+			expect(value.getAttribute("aria-label")).toBe("Current value 7, new value 6");
+		});
+
+		it("hides the arrow from assistive technology", () => {
+			const value = renderTrackerValue(getMockTracker({ value: "6", current_value: "7" }));
+
+			const hidden = value.querySelectorAll("[aria-hidden='true']");
+			expect(hidden).toHaveLength(1);
+			expect(hidden[0]?.textContent?.trim()).toBe("→");
+		});
+
+		it("says the current value is unknown when Tomo reports null (F2-AC2)", () => {
+			const value = renderTrackerValue(getMockTracker({ value: "6", current_value: null }));
+
+			expect(value.textContent).toBe("current unknown → 6");
+			expect(value.getAttribute("aria-label")).toBe("Current value unknown, new value 6");
+		});
+
+		it("shows `(empty)` when the tracker has no value in the note", () => {
+			const value = renderTrackerValue(getMockTracker({ value: "6", current_value: "" }));
+
+			expect(value.textContent).toBe("(empty) → 6");
+			expect(value.getAttribute("aria-label")).toBe("Current value empty, new value 6");
+		});
+
+		it("shows only the new value, as before, for a document without current values (F2-AC3)", () => {
+			const value = renderTrackerValue(getMockTracker({ value: "6" }));
+
+			expect(value.textContent).toBe("6");
+			expect(value.hasAttribute("aria-label")).toBe(false);
+			expect(value.querySelector("[aria-hidden]")).toBeNull();
+		});
+
+		it("renders a current value as text, never as markup", () => {
+			const value = renderTrackerValue(
+				getMockTracker({ value: "6", current_value: "<b>7</b>" }),
+			);
+
+			expect(value.querySelector("b")).toBeNull();
+			expect(value.textContent).toBe("<b>7</b> → 6");
+		});
+	});
+
 	describe("log link — bug fix #3 (labeled checkbox) + accept", () => {
 		it("the log link's Accept checkbox has visible label text and renders target_stem/reason", () => {
 			const model = getMockModel([

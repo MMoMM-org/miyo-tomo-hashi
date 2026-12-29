@@ -383,6 +383,37 @@ describe("setDailyTrackerAccepted", () => {
 		expect(result.doc.daily_updates[0]?.trackers[0]?.accepted).toBe(false);
 	});
 
+	// spec 009: current_value is Tomo's field — Hashi shows it, never writes it.
+	it.each([
+		["a value", "7"],
+		["the empty string", ""],
+		["null", null],
+	])("keeps a tracker's current_value (%s) untouched", (_label, currentValue) => {
+		const model = getMockEditModel({
+			doc: getMockWire({
+				daily_updates: [
+					getMockDailyUpdate({
+						trackers: [getMockTracker({ current_value: currentValue })],
+					}),
+				],
+			}),
+		});
+
+		const result = setDailyTrackerAccepted(model, "2026-07-06", 0, true);
+
+		const tracker = result.doc.daily_updates[0]?.trackers[0];
+		expect(tracker?.accepted).toBe(true);
+		expect(tracker).toHaveProperty("current_value", currentValue);
+	});
+
+	it("does not add a current_value to a tracker that has none", () => {
+		const model = getMultiDailyModel();
+
+		const result = setDailyTrackerAccepted(model, "2026-07-06", 0, true);
+
+		expect(result.doc.daily_updates[0]?.trackers[0]).not.toHaveProperty("current_value");
+	});
+
 	it("returns unchanged with dirty:false for an unknown date", () => {
 		const model = getMultiDailyModel();
 
