@@ -392,7 +392,13 @@ Invocation (InstructionExecutor):
                pending record seeded as unsatisfied; returns the action's ActionOutcome
 
 executor.executeAction(sourcePath, actionId): Promise<ActionOutcome>
-  errors: "Execution already in progress" when a run is active (existing guard)
+  resolves, never rejects for these; answered before any run (no hook, log or write):
+    run active      → { kind: "failed", reason: "Execution already in progress" } + the existing notice
+    unknown id      → { kind: "failed", reason: "Action <id> not found in source" }
+    dropped action  → { kind: "failed", reason: "Action <id> is dropped" }
+    applied action  → { kind: "skipped-already" }
+    set unusable    → { kind: "failed", reason: <validator or read message> }
+  a `failed` outcome is a refusal only when it carries `refusal`; the Fixer branches on that marker
 
 writer.markActionsApplied(vault, path, ids, patches?)
   + patches: ReadonlyMap<actionId, Partial<Action>> applied in the same processJSON;
@@ -425,12 +431,16 @@ ENTITY: ExpectationSpec (NEW)       // src/actions/guards/expectations.ts
   Observed: { text: string; value: string }  // text = region shown/compared for links; value = compared form (text or hash)
 
 ENTITY: LedgerEntry (NEW)           // src/executor/expectationLedger.ts
-  key: fileId::actionId; spec; path; expected: string
+  key: fileId::actionId; spec; path; action (current, carries the replaced expectation)
   BEHAVIORS:
-    build(pendingRecords): ExpectationLedger
-    snapshot(action): Promise<Map<key, Observed>>      // entries that held before
-    reconcile(action, snapshot): Promise<void>         // re-expect after the set's own change
+    build(vault, sources, pendingRecords): ExpectationLedger   // v5 sets only (F7-AC3)
+    current(ref): Action | undefined                   // the action as later steps must see it
+    snapshot(ref, action): Promise<Map<key, Observed>> // entries that held before; never rejects
+    reconcile(ref, action, outcome, snapshot): Promise<void>
+        // replaces only when outcome is applied; retires the action's own entry on
+        // applied or skipped-already; never rejects (a failure logs a path-free warning)
     patchesByFile(): Map<fileId, Map<actionId, Partial<Action>>>
+    ref = { fileId, id }
 
 ENTITY: RemainingPlan (MODIFIED)    // src/executor/planner.ts
   + droppedKeys: string[]   // fileId::id of dropped actions
@@ -537,7 +547,7 @@ describe("guards: delete_source", () => {
 1. User runs the set; SchemaGate accepts it (v5 fields present, no forward `depends_on`).
 2. Planner orders it by `KIND_ORDER`, skipping applied and dropped actions; dropped ids are seeded as unsatisfied.
 3. Executor builds the ExpectationLedger from pending guarded actions.
-4. Per action: dependency check → before-hook → ledger snapshot → handler (locate → done → guard → write) → ledger reconcile (applied only) → after-hook (not on failure).
+4. Per action: dependency check → before-hook → ledger snapshot → handler (locate → done → guard → write) → ledger reconcile (replaces only after applied) → after-hook (not on failure).
 5. The refused change returns `failed` + refusal; its dependents get `skipped-dependency`.
 6. Flush: `applied` flags and ledger patches in one write per set file; peer checkboxes ticked.
 7. OutcomeReporting shows `✓ 4 · ⚠ 1` and "1 refused — the note changed since Tomo read it. Decide in the Instruction Fixer."
@@ -586,7 +596,7 @@ sequenceDiagram
 | Apply anyway: text changed again | Nothing written; the panel shows the new current text and "The note changed again — review the new text." |
 | Apply anyway: own dependency pending | `skipped-dependency`; panel says "Run its dependencies first by applying the set" |
 | Apply anyway / Drop while a run is active or the Fixer has unsaved edits | Buttons disabled with the reason as hint |
-| Writer cannot patch (file changed shape, action applied meanwhile) | `markActionDropped` / patch returns false; the Fixer reloads and shows the current state |
+| Writer cannot patch (file changed shape, action applied meanwhile) | `markActionDropped` returns false; `markActionFields` throws on an unknown id or a malformed file and the Fixer catches it; an action applied meanwhile answers `skipped-already` from `executeAction`. In each case the Fixer reloads and shows the current state (T5.3) |
 | Clean-up finds a source named by a deletion that was not applied | Kept, console warning `source kept: deletion not applied` (path only) |
 
 ### Complex Logic
