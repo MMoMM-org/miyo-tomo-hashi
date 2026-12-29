@@ -45,7 +45,7 @@ Lets the user see every refusal and decide it in Hashi.
   4. Validate: Fixer unit tests
   5. Success: refusals recognised after a reload `[ref: PRD/F6-AC8]`
 
-- [ ] **T5.3 Refusal panel: Apply anyway and Drop** `[activity: frontend-ui]` `[model: frontier]`
+- [x] **T5.3 Refusal panel: Apply anyway and Drop** `[activity: frontend-ui]` `[model: frontier]`
 
   1. Prime: `renderFixerBody.ts`, `cards/renderActionCard.ts`, `InstructionFixerView.ts` (`handleRerun` :526), `src/ui/ConfirmModal.ts`, `src/main.ts` (:713-719); depends on T5.2
   2. Test: panel shows live current text and proposal for each guarded kind (source body for deletions) `[ref: PRD/F6-AC2]`; Apply anyway confirm → patch then `executeAction` → card applied `[ref: PRD/F6-AC3]`; note changed between show and confirm → nothing written, new text shown `[ref: PRD/F6-AC4]`; Drop → `dropped: true` saved, card muted, dependents shown skipped `[ref: PRD/F6-AC5]`; no buttons for a locate failure, Drop only for an `expected_absent_marker` refusal `[ref: PRD/F6-AC8]`; disabled while running, saving or dirty; reference-identity check after each await
