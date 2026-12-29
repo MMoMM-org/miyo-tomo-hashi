@@ -100,6 +100,7 @@ import { IdeBridge } from "./ide-bridge/IdeBridge";
 import { executionStore } from "./executor/executionStore";
 import { InstructionExecutor } from "./executor/InstructionExecutor";
 import type { Invocation } from "./executor/InstructionExecutor";
+import { markActionDropped, markActionFields } from "./executor/jsonAppliedWriter";
 import { FsHookLoader } from "./hooks/FsHookLoader";
 import { HookDisclosureModal } from "./hooks/HookDisclosureModal";
 import { HookRunner } from "./hooks/HookRunner";
@@ -704,6 +705,11 @@ export default class TomoHashiPlugin extends Plugin {
 		//     picks the run up off `executionStore` exactly as it does for a
 		//     command-initiated run, so a Fixer re-run gets the same preview /
 		//     progress / summary surface for free.
+		//
+		//     `decisions` (spec 009 T5.3) is what "Apply anyway" and "Drop" on a
+		//     refused action need: the note read, the set file's two atomic
+		//     writers, and `executeAction` on that same executor singleton
+		//     (ADR-6: a silent single-action run, no second write path).
 		this.registerView(
 			VIEW_TYPE_INSTRUCTION_FIXER,
 			(leaf: WorkspaceLeaf) =>
@@ -722,6 +728,20 @@ export default class TomoHashiPlugin extends Plugin {
 							throw new Error("Hashi is still loading — try again in a moment.");
 						}
 						await executor.execute({ kind: "single-file", sourcePath: docPath });
+					},
+					decisions: {
+						readNote: (path) => vault.read(path),
+						patchAction: (docPath, actionId, patch) =>
+							markActionFields(vault, docPath, actionId, patch),
+						executeAction: async (docPath, actionId) => {
+							const executor = this.executor;
+							if (executor === null) {
+								return { kind: "failed", reason: "Hashi is still loading — try again in a moment." };
+							}
+							return executor.executeAction(docPath, actionId);
+						},
+						dropAction: (docPath, actionId) => markActionDropped(vault, docPath, actionId),
+						docExists: (docPath) => vault.exists(docPath),
 					},
 				}),
 		);

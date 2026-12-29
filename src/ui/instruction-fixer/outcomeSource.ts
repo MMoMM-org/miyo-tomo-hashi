@@ -339,6 +339,7 @@ function refusalIn(errorCell: string): Refusal | null {
 	const whole = parseRefusalReason(errorCell);
 	if (whole !== null) return whole;
 
+	// Every occurrence is tried: a note path may itself hold the separator text.
 	for (const separator of APPENDED_TO_REASON) {
 		for (
 			let at = errorCell.indexOf(separator);

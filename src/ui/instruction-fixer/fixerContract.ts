@@ -36,6 +36,7 @@ import type { Action } from "../../schema/types.js";
 import type { InstructionFixerModel } from "../../vault/InstructionSetDoc.js";
 
 import type { EditGateResult } from "./outcomeSource.js";
+import type { RefusalPanelContext } from "./refusalPanel.js";
 
 /** Per-card context handed to the renderer's `render()`. */
 export interface FixerCardContext {
@@ -61,6 +62,25 @@ export interface FixerCardContext {
 	 * to render verbatim: the card must not re-derive it from `outcome`.
 	 */
 	readonly reason: string | null;
+	/**
+	 * Set when this card offers a decision on a refusal (spec 009 T5.3): the
+	 * card renders the refusal panel INSTEAD of the reason line and the repair
+	 * fields. The view decides whether a decision is offered
+	 * (`refusalDecisionFor`); the card only places the panel. Absent on every
+	 * other card, a dropped one included.
+	 */
+	readonly refusal?: RefusalPanelContext;
+	/**
+	 * What the last decision on this action came to, when that needs saying
+	 * ("The note changed again — review the new text."). Rendered as a polite
+	 * live region.
+	 */
+	readonly note?: string | null;
+	/**
+	 * The id of the dropped action that keeps this one from ever running, when
+	 * there is one (spec 009 F6-AC5).
+	 */
+	readonly withheldBy?: string | null;
 	/**
 	 * Dispatches a domain transform through the view's
 	 * `Store<InstructionFixerModel>`. A transform returning the SAME model

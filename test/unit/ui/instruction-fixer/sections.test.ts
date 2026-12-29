@@ -17,6 +17,7 @@ import {
 	groupActionsByGate,
 	outcomeFor,
 	outcomeReason,
+	withheldByDrop,
 } from "../../../../src/ui/instruction-fixer/sections";
 import { NO_TRUSTED_SIGNAL } from "../../../../src/ui/instruction-fixer/outcomeSource";
 
@@ -239,5 +240,74 @@ describe("outcomeReason", () => {
 		expect(outcomeReason({ kind: "skipped-already" })).toBeNull();
 		expect(outcomeReason({ kind: "skipped-cancelled" })).toBeNull();
 		expect(outcomeReason(null)).toBeNull();
+	});
+});
+
+describe("withheldByDrop", () => {
+	const create: Action = {
+		id: "I01",
+		action: "create_moc",
+		source: "inbox/Systems.md",
+		destination: "Atlas/Systems (MOC).md",
+		title: "Systems",
+	};
+	const link: Action = {
+		id: "I02",
+		action: "link_to_moc",
+		target_moc: "Systems (MOC)",
+		target_moc_path: "Atlas/Systems (MOC).md",
+		anchor: { type: "heading", value: "Tools" },
+		placement: "after",
+		line_to_add: "- [[Kanban]]",
+	};
+	const deletion = (id: string, dependsOn: readonly string[]): Action => ({
+		id,
+		action: "delete_source",
+		source_path: `inbox/${id}.md`,
+		reason: "moved",
+		depends_on: dependsOn,
+	});
+
+	it("is empty when nothing is dropped", () => {
+		expect(withheldByDrop([create, link, deletion("I03", ["I01"])]).size).toBe(0);
+	});
+
+	it("names the dropped action for a declared and for a derived dependent", () => {
+		const withheld = withheldByDrop([
+			{ ...create, dropped: true },
+			link, // derived: it links into the MOC the dropped action would create
+			deletion("I03", ["I01"]),
+			deletion("I04", []),
+		]);
+		expect([...withheld.entries()]).toEqual([
+			["I02", "I01"],
+			["I03", "I01"],
+		]);
+	});
+
+	it("follows the chain and names the drop at its root", () => {
+		const withheld = withheldByDrop([
+			{ ...deletion("I01", []), dropped: true },
+			deletion("I02", ["I01"]),
+			deletion("I03", ["I02"]),
+		]);
+		expect(withheld.get("I03")).toBe("I01");
+	});
+
+	it("leaves applied actions out: nothing withholds them and they withhold nothing", () => {
+		const withheld = withheldByDrop([
+			{ ...deletion("I01", []), dropped: true },
+			{ ...deletion("I02", ["I01"]), applied: true },
+			deletion("I03", ["I02"]),
+		]);
+		expect(withheld.size).toBe(0);
+	});
+
+	it("does not list a dropped action as withheld by another", () => {
+		const withheld = withheldByDrop([
+			{ ...deletion("I01", []), dropped: true },
+			{ ...deletion("I02", ["I01"]), dropped: true },
+		]);
+		expect(withheld.size).toBe(0);
 	});
 });

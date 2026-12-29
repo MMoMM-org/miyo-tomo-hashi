@@ -52,6 +52,7 @@ import {
 	type TargetControlCoreOptions,
 } from "../../garden-audit-view/TargetControl.js";
 import type { FixerCardContext, FixerCardRenderer } from "../fixerContract.js";
+import { DROPPED_TEXT, renderRefusalPanel } from "../refusalPanel.js";
 import {
 	openAnchorSpotPicker,
 	openFrontmatterPropertyPicker,
@@ -324,6 +325,15 @@ function renderField(
  * link. The reason sits directly under the intent it explains; its text is
  * derived by the view and arrives ready to render on `ctx.reason` (see
  * `fixerContract.ts` on why placement is the card's and meaning is the view's).
+ *
+ * Spec 009 changes the middle of that order for two states:
+ *
+ *   - A DROPPED action says so in place of the reason. It is checked first:
+ *     the last outcome of a dropped action is usually the very refusal it was
+ *     dropped for, and that reason describes a decision the user has taken.
+ *   - A refused action that waits for a decision shows the refusal panel in
+ *     place of the reason AND the repair fields: there is no target to repair,
+ *     only a choice between the note's text and Tomo's.
  */
 export function renderActionCard(
 	body: HTMLElement,
@@ -332,11 +342,31 @@ export function renderActionCard(
 ): void {
 	body.createDiv({ cls: "hashi-if-intent", text: actionIntent(action) });
 
-	if (ctx.reason !== null) {
+	const refusal = ctx.gate === "dropped" ? undefined : ctx.refusal;
+	if (ctx.gate === "dropped") {
+		body.createDiv({ cls: "hashi-if-refusal-dropped", text: DROPPED_TEXT });
+	} else if (refusal !== undefined) {
+		renderRefusalPanel(body, action, refusal);
+	} else if (ctx.reason !== null) {
 		body.createDiv({ cls: "hashi-if-card-reason", text: ctx.reason });
 	}
 
-	const fields = targetFieldsFor(action);
+	if (ctx.withheldBy !== undefined && ctx.withheldBy !== null) {
+		body.createDiv({
+			cls: "hashi-if-refusal-skipped",
+			text: `Skipped in every run: it depends on ${ctx.withheldBy}, which you dropped.`,
+		});
+	}
+
+	if (ctx.note !== undefined && ctx.note !== null) {
+		// Polite: it reports the end of something the user started, and must
+		// not cut into what a screen reader is saying.
+		const status = body.createDiv({ cls: "hashi-if-refusal-status", text: ctx.note });
+		status.setAttr("role", "status");
+		status.setAttr("aria-live", "polite");
+	}
+
+	const fields = refusal !== undefined ? [] : targetFieldsFor(action);
 	if (fields.length > 0) {
 		const wrap = body.createDiv({ cls: "hashi-if-fields" });
 		for (const field of fields) renderField(wrap, action, field, ctx);

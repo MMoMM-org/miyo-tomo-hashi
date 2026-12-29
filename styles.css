@@ -1958,6 +1958,139 @@
 	color: var(--se-text-faint);
 }
 
+/* ---- Instruction Fixer refusal panel (spec 009, T5.3) --------------------
+   A refused action's card shows the note's current text beside Tomo's
+   proposal instead of repair fields, with the two decisions underneath. The
+   panes wrap rather than switch on a breakpoint: the leaf can be any width,
+   and "Current in note" comes first in the DOM, so it is on top when stacked. */
+.hashi-if-refusal-card {
+	border-left: 3px solid var(--se-amber);
+}
+.hashi-if-refusal {
+	margin-top: 6px;
+}
+.hashi-if-refusal-head {
+	font-size: 12px;
+	color: var(--se-amber);
+	overflow-wrap: anywhere;
+}
+.hashi-if-refusal-panels {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 7px;
+}
+.hashi-if-refusal-pane {
+	flex: 1 1 240px;
+	min-width: 0;
+	border: 1px solid var(--se-border);
+	border-radius: var(--se-r-sm);
+	background: var(--se-bg-alt);
+}
+.hashi-if-refusal-pane-title {
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--se-border);
+	font-size: 10px;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--se-text-faint);
+}
+/* A div for one line or value, a pre for a block; both show the text exactly
+   as it is in the note. The pre scrolls and takes keyboard focus. */
+.hashi-if-refusal-text {
+	margin: 0;
+	padding: 6px 8px;
+	max-height: 220px;
+	overflow: auto;
+	font-family: var(--se-mono);
+	font-size: 11.5px;
+	line-height: 1.45;
+	color: var(--se-text);
+	background: transparent;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.hashi-if-refusal-text:focus-visible {
+	outline: 2px solid var(--se-accent);
+	outline-offset: -2px;
+}
+.hashi-if-refusal-text--placeholder {
+	font-family: inherit;
+	font-style: italic;
+	color: var(--se-text-faint);
+}
+.hashi-if-refusal-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 8px;
+}
+.hashi-if-refusal-read {
+	font-size: 11.5px;
+	color: var(--se-text-faint);
+}
+/* "Refresh" reads as a link in the line it belongs to, but is a real button. */
+.hashi-if-refusal-refresh {
+	padding: 0;
+	height: auto;
+	border: none;
+	border-bottom: 1px solid currentColor;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	font-size: inherit;
+	color: var(--se-text-muted);
+	cursor: pointer;
+}
+.hashi-if-refusal-refresh:hover {
+	color: var(--se-text);
+}
+.hashi-if-refusal-refresh:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.hashi-if-refusal-buttons {
+	display: flex;
+	gap: 6px;
+}
+/* Apply anyway overwrites the user's text: a warning border, never the
+   primary (accent) button. */
+.hashi-se-btn.hashi-if-refusal-apply {
+	background: transparent;
+	color: var(--se-text);
+	border-color: var(--se-amber);
+}
+.hashi-se-btn.hashi-if-refusal-apply:hover:not(:disabled) {
+	background: var(--se-bg-alt);
+}
+.hashi-if-refusal-buttons .hashi-se-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.hashi-if-refusal-hint {
+	margin-top: 5px;
+	font-size: 11.5px;
+	color: var(--se-text-faint);
+	text-align: right;
+}
+/* What the last decision came to (a polite live region). */
+.hashi-if-refusal-status {
+	margin-top: 6px;
+	padding: 5px 8px;
+	border-left: 3px solid var(--se-amber);
+	background: var(--se-bg-alt);
+	font-size: 12px;
+	color: var(--se-text);
+}
+.hashi-if-refusal-dropped,
+.hashi-if-refusal-skipped {
+	margin-top: 5px;
+	font-size: 12px;
+	color: var(--se-text-muted);
+}
+
 /* --- Tomo working documents — checked items are "accepted" ---
  *
  * Tomo writes `cssclasses: [miyo-tomo-doc]` into its working documents

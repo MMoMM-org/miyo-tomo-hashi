@@ -10,15 +10,16 @@
  *
  * Group membership is derived from the Phase-2 edit gate (`editGate`,
  * `outcomeSource.ts`), never re-derived independently: `editable` → "Needs
- * repair", `frozen-applied` → "Applied", `read-only-no-signal` → "Not
- * attempted", `dropped` → "Dropped" (spec 009), failed-first because that's
- * the whole point of the surface. A
- * `NO_TRUSTED_SIGNAL` resolution collapses everything into one read-only "All
- * actions" group instead — see `outcomeSource.ts` for why that state exists.
+ * repair" (failed-first, because that's the whole point of the surface),
+ * `frozen-applied` → "Applied", `read-only-no-signal` → "Not attempted",
+ * `dropped` → "Dropped" (spec 009). A `NO_TRUSTED_SIGNAL` resolution collapses
+ * everything into one read-only "All actions" group instead — see
+ * `outcomeSource.ts` for why that state exists.
  */
 
+import { computeRemaining, refOfKey } from "../../executor/planner.js";
 import type { ActionOutcome } from "../../executor/state.js";
-import type { Action } from "../../schema/types.js";
+import type { Action, InstructionSet } from "../../schema/types.js";
 
 import { editGate, NO_TRUSTED_SIGNAL, type EditGateResult, type OutcomeResolution } from "./outcomeSource.js";
 
@@ -101,7 +102,7 @@ export function outcomeReason(outcome: ActionOutcome | null): string | null {
 /**
  * Partitions `actions` into the sections the view renders.
  *
- * With a trusted resolution, this is the three `GATE_SECTIONS` buckets
+ * With a trusted resolution, this is the `GATE_SECTIONS` buckets
  * (failed-first order), each omitted when empty. With `NO_TRUSTED_SIGNAL`,
  * every action collapses into a single read-only "All actions" group instead
  * — viewing stays unrestricted even though nothing is editable (ADR-027 ①).
@@ -121,4 +122,45 @@ export function groupActionsByGate(
 		groups.push({ label: section.label, tag: null, actions: matched });
 	}
 	return groups;
+}
+
+/**
+ * The open actions no run will carry out because of a drop: each id mapped to
+ * the dropped action that withholds it, directly or through another withheld
+ * action (spec 009 F6-AC5).
+ *
+ * The edges are the planner's own — declared `depends_on` and the derived
+ * ones — so the card says what the executor will do, not a second opinion of
+ * it. An applied action is never withheld and withholds nothing: its end
+ * state is in the vault.
+ */
+export function withheldByDrop(actions: readonly Action[]): ReadonlyMap<string, string> {
+	const dropped = actions.filter((action) => action.dropped === true && action.applied !== true);
+	const withheld = new Map<string, string>();
+	if (dropped.length === 0) return withheld;
+
+	const open = new Set(
+		actions
+			.filter((action) => action.applied !== true && action.dropped !== true)
+			.map((action) => action.id),
+	);
+	// The planner only reads the set; no file is involved here.
+	const { dependencies } = computeRemaining([
+		{ fileId: "", sourcePath: "", instructionSet: { actions } as InstructionSet },
+	]);
+	const edges = dependencies.map((edge) => ({
+		dependent: refOfKey(edge.dependent).id,
+		dependsOn: refOfKey(edge.dependsOn).id,
+	}));
+
+	const queue = dropped.map((action) => ({ id: action.id, root: action.id }));
+	for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+		for (const edge of edges) {
+			if (edge.dependsOn !== next.id) continue;
+			if (!open.has(edge.dependent) || withheld.has(edge.dependent)) continue;
+			withheld.set(edge.dependent, next.root);
+			queue.push({ id: edge.dependent, root: next.root });
+		}
+	}
+	return withheld;
 }
