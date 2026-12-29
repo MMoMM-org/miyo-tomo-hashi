@@ -82,7 +82,7 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
 - [x] **T4.7 Run log: refusal total and retention** `[activity: backend-api]` `[parallel: true]`
 
   1. Prime: `src/executor/runLog.ts` (:147-148, :198-206, :344-375)
-  2. Test: frontmatter totals add `refused`; table rows stay `failed` with the refusal reason; retention `only-after-failed` keeps a refusal-only log; `LOG_FORMAT_VERSION` unchanged
+  2. Test: top-level frontmatter field `refused` (not under `totals`, Kokoro ADR-014; changed 2026-12-29); table rows stay `failed` with the refusal reason; retention `only-after-failed` keeps a refusal-only log; `LOG_FORMAT_VERSION` unchanged
   3. Implement: count refusals from the marker; retention predicate
   4. Validate: run-log tests
   5. Success: F6-AC1 (log side)
