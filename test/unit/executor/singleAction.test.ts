@@ -471,6 +471,22 @@ describe("executeAction — answered without a run", () => {
 		expect((await active).applied).toBe(2);
 	});
 
+	it("says whether a run is active, without starting or disturbing one", async () => {
+		const h = await harness([move("I01", "inbox/a.md", "notes/a.md")]);
+		await h.vault.create("inbox/a.md", "a");
+		expect(h.executor.busy).toBe(false);
+
+		const active = h.executor.execute({ kind: "single-file", sourcePath: h.json });
+		expect(h.executor.busy).toBe(true);
+		await vi.waitFor(() => expect(h.states.at(-1)?.kind).toBe("previewing"));
+		expect(h.executor.busy).toBe(true);
+		expect(h.notify).not.toHaveBeenCalled();
+
+		h.executor.proceed();
+		expect((await active).applied).toBe(1);
+		expect(h.executor.busy).toBe(false);
+	});
+
 	it("refuses a run while the single action is active", async () => {
 		const h = await harness([move("I01", "inbox/a.md", "notes/a.md"), move("I02", "inbox/b.md", "notes/b.md")]);
 		await h.vault.create("inbox/a.md", "a");

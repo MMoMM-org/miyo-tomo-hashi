@@ -139,6 +139,7 @@ async function makeHarness(options: { cleanup?: boolean; actions?: unknown[] } =
 		executeAction: (docPath, id) => executor.executeAction(docPath, id),
 		dropAction: (docPath, id) => markActionDropped(vault, docPath, id),
 		docExists: (docPath) => vault.exists(docPath),
+		runActive: () => executor.busy,
 	};
 	const view = new InstructionFixerView(new WorkspaceLeaf(), {
 		adapter: new ObsidianInstructionSetDoc(vault, vi.fn()),
@@ -265,6 +266,24 @@ describe("Instruction Fixer — Apply anyway and Drop over the real executor", (
 		expect(paneTexts(h.view, "I01")).toEqual(["awful", "good"]);
 		expect(card(h.view, "I01").querySelector(".hashi-if-refusal-status")?.textContent).toBe(
 			"The note changed again — review the new text.",
+		);
+	});
+
+	it("leaves the expectation alone when a run of the set is active at confirm time", async () => {
+		const h = await refusedAndOpened();
+		press(h.view, "I01", "Apply anyway");
+		// The run started while the dialog was open, and is still at work.
+		const busy = vi.spyOn(h.executor, "busy", "get").mockReturnValue(true);
+
+		await confirmLast();
+		busy.mockRestore();
+
+		expect(await h.vault.read(DAILY)).toBe("# Daily\nmood:: bad\n");
+		const onDisk = await actionOnDisk(h.vault, "I01");
+		expect(onDisk.expected_value).toBe("ok");
+		expect(onDisk.applied).not.toBe(true);
+		expect(card(h.view, "I01").querySelector(".hashi-if-refusal-status")?.textContent).toBe(
+			"A run is in progress — nothing was applied. Try again when it is done.",
 		);
 	});
 

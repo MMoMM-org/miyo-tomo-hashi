@@ -228,6 +228,17 @@ export class InstructionExecutor {
 		return result.outcome ?? { kind: "failed", reason: `Action ${actionId} produced no outcome` };
 	}
 
+	/**
+	 * Whether a run holds the single-run lock right now. For a caller that
+	 * must not write to a set file while a run is at work on it and cannot
+	 * afford to find out from `executeAction`'s answer (the Fixer writes the
+	 * new expectation before it runs the action). Asking starts nothing and
+	 * shows no notice.
+	 */
+	get busy(): boolean {
+		return this.running;
+	}
+
 	private async locked(invocation: Invocation): Promise<RunResult> {
 		// Step 1: acquire single-run lock atomically
 		if (this.running) {

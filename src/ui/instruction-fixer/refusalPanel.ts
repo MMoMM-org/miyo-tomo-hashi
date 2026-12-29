@@ -40,6 +40,8 @@ export const DROPPED_TEXT = "You dropped this change. It will not be attempted a
 export const CHANGED_AGAIN_TEXT = "The note changed again — review the new text.";
 /** Panel message when Apply anyway met the action's own pending dependency. */
 export const DEPENDENCY_TEXT = "Run its dependencies first by applying the set";
+/** Why no decision can start while a run is active; also the start of the card's note. */
+export const RUN_IN_PROGRESS_TEXT = "A run is in progress";
 /** In place of the read line on a panel that shows no current text. */
 export const NOT_SHOWN_TEXT = "The current value is not shown here";
 /** The header tag of a card that waits for the user's decision. */
@@ -204,7 +206,7 @@ export function decisionBlockReason(state: {
 	readonly saving: boolean;
 	readonly dirty: boolean;
 }): string | null {
-	if (state.running) return "A run is in progress";
+	if (state.running) return RUN_IN_PROGRESS_TEXT;
 	if (state.saving) return "Saving your repairs";
 	// The run reads the set from disk, and the reload after a decision would
 	// discard the pending repairs.

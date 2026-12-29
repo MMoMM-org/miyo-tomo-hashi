@@ -14,7 +14,11 @@
  * Apply anyway, in the order ADR-6 fixes:
  *   1. confirm (`ConfirmModal`);
  *   2. re-read the note. A text that is no longer the one shown ends the flow
- *      here, with nothing written (PRD F6-AC4) — an early answer only;
+ *      here, with nothing written (PRD F6-AC4) — an early answer only. So does
+ *      a run that started meanwhile from anywhere else (the dialog was open,
+ *      the read was awaited): step 4 would answer "already in progress" only
+ *      after step 3 had made the shown text the expectation of a set the
+ *      other run is working on;
  *   3. write the text that was SHOWN as the action's new expectation. Never
  *      the text of step 2: the user confirmed what they saw, and an
  *      expectation taken from a later read would approve a text nobody read;
@@ -39,6 +43,7 @@ import {
 	DEPENDENCY_TEXT,
 	readCurrent,
 	refusalDecisionFor,
+	RUN_IN_PROGRESS_TEXT,
 	type ReadableDecision,
 	type RefusalDecision,
 	type RefusalReading,
@@ -61,6 +66,11 @@ export interface FixerDecisionDeps {
 	dropAction(docPath: string, actionId: string): Promise<boolean>;
 	/** Whether the set file is still there (the clean-up may trash it). */
 	docExists(docPath: string): Promise<boolean>;
+	/**
+	 * `InstructionExecutor.busy`: whether any run is active, started from this
+	 * leaf or not. The view's own `running` knows only the runs it started.
+	 */
+	runActive(): boolean;
 }
 
 /** The document on screen, as one consistent reading of the view. */
@@ -100,6 +110,7 @@ const CLEANED_UP_TEXT =
 	"Applied. That was the last open change, so Hashi cleaned up this instruction set.";
 const SET_CHANGED_TEXT =
 	"The instruction set changed on disk — nothing was applied. This is its current state.";
+const RUN_ACTIVE_TEXT = `${RUN_IN_PROGRESS_TEXT} — nothing was applied. Try again when it is done.`;
 const NOT_DROPPED_TEXT = "This change could not be dropped. This is its current state.";
 
 function messageOf(err: unknown): string {
@@ -260,13 +271,19 @@ export class RefusalDecisions {
 				return;
 			}
 
-			// Step 3 — the SHOWN text, not `now`.
-			try {
-				await this.deps.patchAction(docPath, actionId, decision.spec.patch(shown.observed));
-			} catch {
-				note = SET_CHANGED_TEXT;
+			// Step 3 — the SHOWN text, not `now`. Asked with no await before the
+			// write: a run that started since the button was pressed keeps its
+			// set file to itself.
+			if (this.deps.runActive()) {
+				note = RUN_ACTIVE_TEXT;
+			} else {
+				try {
+					await this.deps.patchAction(docPath, actionId, decision.spec.patch(shown.observed));
+				} catch {
+					note = SET_CHANGED_TEXT;
+				}
+				if (this.stale(session)) return;
 			}
-			if (this.stale(session)) return;
 
 			// Step 4 — the guard inside the run has the last word.
 			if (note === null) {

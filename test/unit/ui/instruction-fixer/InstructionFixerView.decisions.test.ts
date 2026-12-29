@@ -173,6 +173,7 @@ interface Harness {
 		executeAction: Mock<FixerDecisionDeps["executeAction"]>;
 		dropAction: Mock<FixerDecisionDeps["dropAction"]>;
 		docExists: Mock<FixerDecisionDeps["docExists"]>;
+		runActive: Mock<FixerDecisionDeps["runActive"]>;
 	};
 	/** Order of the writes and runs, to prove patch-then-execute. */
 	readonly calls: string[];
@@ -243,6 +244,7 @@ function makeHarness(actions: readonly Action[] = [I01, I02, I03, I04]): Harness
 			return true;
 		}),
 		docExists: vi.fn<FixerDecisionDeps["docExists"]>(async (docPath) => sets.has(docPath)),
+		runActive: vi.fn<FixerDecisionDeps["runActive"]>(() => false),
 	};
 
 	const view = new InstructionFixerView(new WorkspaceLeaf(), {
@@ -738,6 +740,49 @@ describe("Instruction Fixer — decisions are disabled while the set is busy", (
 		await settle();
 
 		expect(h.calls).toEqual([]);
+	});
+
+	it("writes no expectation when a run started elsewhere while the dialog was open", async () => {
+		const h = await opened();
+		const loadsBefore = h.load.mock.calls.length;
+
+		press(h.view, "I01", "Apply anyway");
+		// A run of the set started from the command palette, not from this leaf.
+		h.deps.runActive.mockReturnValue(true);
+		await lastDialog().confirm();
+		await settle();
+
+		expect(h.calls).toEqual([]);
+		expect(h.deps.patchAction).not.toHaveBeenCalled();
+		expect(h.deps.executeAction).not.toHaveBeenCalled();
+		expect(h.sets.get(DOC_PATH)?.actions[0]).toEqual(I01);
+		expect(status(h.view, "I01")?.textContent).toBe(
+			"A run is in progress — nothing was applied. Try again when it is done.",
+		);
+		expect(badge(h.view, "I01")).toBe("refused");
+		expect(h.load.mock.calls.length).toBe(loadsBefore + 1);
+		// The freeze is lifted: the decision can be taken again.
+		h.deps.runActive.mockReturnValue(false);
+		expect(cardButton(h.view, "I01", "Apply anyway")?.disabled).toBe(false);
+	});
+
+	it("writes no expectation when a run started during the confirm-time read", async () => {
+		const h = await opened();
+		press(h.view, "I01", "Apply anyway");
+		const reading = deferred<string>();
+		h.deps.readNote.mockReturnValueOnce(reading.promise);
+
+		const confirming = lastDialog().confirm();
+		await settle();
+		h.deps.runActive.mockReturnValue(true);
+		reading.resolve(h.notes.get(TOPIC) ?? "");
+		await confirming;
+		await settle();
+
+		expect(h.calls).toEqual([]);
+		expect(status(h.view, "I01")?.textContent).toBe(
+			"A run is in progress — nothing was applied. Try again when it is done.",
+		);
 	});
 
 	it("refuses a re-run while a decision is being carried out", async () => {

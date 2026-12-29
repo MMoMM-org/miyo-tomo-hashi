@@ -742,6 +742,7 @@ export default class TomoHashiPlugin extends Plugin {
 						},
 						dropAction: (docPath, actionId) => markActionDropped(vault, docPath, actionId),
 						docExists: (docPath) => vault.exists(docPath),
+						runActive: () => this.executor?.busy ?? false,
 					},
 				}),
 		);
