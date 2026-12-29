@@ -135,7 +135,7 @@ Criteria are traced to Tomo spec 052 in brackets, e.g. `[052 F1-AC1]`. Criteria 
   - [ ] F4-AC3 Given only the frontmatter changed, When the set is applied, Then the source is deleted [052 F4-AC3]
   - [ ] F4-AC4 Given only trailing spaces, Windows line endings or blank lines at the start or end changed, When the set is applied, Then the source is deleted [052 F4-AC4]
   - [ ] F4-AC5 Given the source is not a Markdown note, such as an audio file, When the set is applied, Then it is deleted as today, without a check
-  - [ ] F4-AC6 Given the opt-in "clean up after full apply" setting and a set whose every change is handled, When the clean-up runs, Then only sources whose deletion was applied are removed; a source whose deletion was refused, dropped or withheld stays
+  - [ ] F4-AC6 Given the opt-in "clean up after full apply" setting and a set whose every change is handled, When the clean-up runs, Then a source named by a deletion that was refused, dropped or withheld stays; the other sources are removed as before (a source no deletion names, such as the suggestions doc, still goes)
 
 #### Feature 5: Only the colliding change is refused
 

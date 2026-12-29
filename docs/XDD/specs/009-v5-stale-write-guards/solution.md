@@ -250,7 +250,7 @@ graph LR
 | **Planner** | Order, remaining actions, dependency edges; excludes dropped; restricts to one action | F5-AC2, F5-AC3, F6-AC5 (never attempted), F6-AC6 |
 | **Executor** | Run loop: cascade from refused / failed / dropped, handled definition, single-action invocation | F6-AC3 (single action), F6-AC9 |
 | **SetWriter** | Persist `applied`, `dropped` and replaced expectations atomically per set file | (persistence for F5-AC7, F6-AC3, F6-AC5) |
-| **SourceCleanup** | Full-apply clean-up deletes only sources of applied deletions | F4-AC6 |
+| **SourceCleanup** | Full-apply clean-up keeps sources whose deletion was not applied | F4-AC6 |
 | **OutcomeReporting** | Summary, progress, notice, status bar, run log: refusal counts and texts, run-log retention | F6-AC1 |
 | **FixerDecision** | Refusal panel: live current text beside the proposal, Apply anyway with re-check, Drop | F6-AC2, F6-AC4, F6-AC8 |
 | **TrackerDisplay** | Suggestions Editor `current → new`, unknown, absent | F2-AC1, F2-AC2, F2-AC3 |
@@ -587,7 +587,7 @@ sequenceDiagram
 | Apply anyway: own dependency pending | `skipped-dependency`; panel says "Run its dependencies first by applying the set" |
 | Apply anyway / Drop while a run is active or the Fixer has unsaved edits | Buttons disabled with the reason as hint |
 | Writer cannot patch (file changed shape, action applied meanwhile) | `markActionDropped` / patch returns false; the Fixer reloads and shows the current state |
-| Clean-up finds a source without an applied deletion | Kept, console warning `source kept: no applied deletion` (path only) |
+| Clean-up finds a source named by a deletion that was not applied | Kept, console warning `source kept: deletion not applied` (path only) |
 
 ### Complex Logic
 
@@ -716,7 +716,7 @@ stateDiagram-v2
   - Rationale: implements Tomo ADR-3; placing the reads after the before-hook and before the after-hook makes hook edits count as user edits, as the contract says. One atomic `processJSON` per set file keeps flags and expectations consistent. Amended 2026-12-28 (Tomo answer, owner accepted): `create_moc` calls `vault.rename`, so Obsidian may rewrite links after it too.
   - Trade-offs: two extra reads per touched guarded note per action; Tomo's tools see Hashi-written expectations (confirmed with Tomo in the schema handoff).
   - User confirmed: yes (2026-12-27)
-- [x] ADR-5 **`dropped` is excluded by the planner, seeded as permanently unsatisfied, and counts as handled with its dependents; clean-up deletes only sources of applied deletions.**
+- [x] ADR-5 **`dropped` is excluded by the planner, seeded as permanently unsatisfied, and counts as handled with its dependents; clean-up keeps sources whose deletion was not applied.**
   - Rationale: settled contract §4; without seeding, a dropped id would be neither dangling nor recorded and its dependents would run.
   - Trade-offs: `fullApplyCleanup` gains a parameter; sources of withheld deletions stay until the user removes them.
   - User confirmed: yes (2026-12-27)
@@ -769,7 +769,7 @@ stateDiagram-v2
 - [ ] WHEN `delete_source` of an `.md` path reads a body whose canonical hash equals `expected_body_sha256`, THE SYSTEM SHALL trash it (F4-AC1, F4-AC3, F4-AC4)
 - [ ] IF the hash differs, THEN THE SYSTEM SHALL keep the source and refuse (F4-AC2)
 - [ ] WHILE the path does not end in `.md` in any case (`isMarkdown`), THE SYSTEM SHALL trash without a check (F4-AC5)
-- [ ] WHEN the full-apply clean-up runs, THE SYSTEM SHALL trash only `tomo.sources` paths named by applied `delete_source` actions (F4-AC6)
+- [ ] WHEN the full-apply clean-up runs, THE SYSTEM SHALL keep every `tomo.sources` path named by a `delete_source` that is not applied, and trash the others as before (F4-AC6)
 
 **One collision, one change [PRD F5]**
 - [ ] WHEN one action is refused, THE SYSTEM SHALL carry out every action that does not depend on it (F5-AC1)

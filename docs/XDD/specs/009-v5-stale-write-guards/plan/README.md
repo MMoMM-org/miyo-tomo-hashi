@@ -79,7 +79,7 @@ When implementation requires changes from the specification:
 - **ADR-2**: A refusal is `failed` with a structured `refusal: {field, path}`; the reason text is fixed and parsed back from the run log; the UI counts refusals separately.
 - **ADR-3**: One GuardRegistry (`src/actions/guards/`) with observe / holds / patch per kind, reusing the handlers' locators; handlers keep locate → already done → guard → write.
 - **ADR-4**: ExpectationLedger snapshots after the before-hook and reconciles before the after-hook; the link-target rule applies to `move_note` / `move_asset` / `create_moc` only (Tomo, 2026-12-28); replaced expectations flush with the `applied` flags.
-- **ADR-5/6**: `dropped` is permanently unsatisfied and counts as handled; clean-up deletes only sources of applied deletions; Apply anyway = write the shown text as expectation, then a silent single-action run.
+- **ADR-5/6**: `dropped` is permanently unsatisfied and counts as handled; clean-up keeps sources whose deletion was not applied; Apply anyway = write the shown text as expectation, then a silent single-action run.
 - **ADR-1**: Hashi writes the schema rules; the text goes to Tomo before the release.
 
 **Implementation Context**:

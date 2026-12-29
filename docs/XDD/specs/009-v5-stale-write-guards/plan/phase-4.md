@@ -1,6 +1,6 @@
 ---
 title: "Phase 4: Executor, planner and schema gate"
-status: pending
+status: in_progress
 version: "1.0"
 phase: 4
 ---
@@ -31,7 +31,7 @@ phase: 4
 
 Makes the run respect refusals, the set's own changes, drops, and a single-action run.
 
-- [ ] **T4.1 Schema gate: rebuild message and semantic checks** `[activity: backend-api]` `[parallel: true]`
+- [x] **T4.1 Schema gate: rebuild message and semantic checks** `[activity: backend-api]` `[parallel: true]`
 
   1. Prime: `src/schema/validator.ts` (`findUnknownActionKind` :57-72, `formatErrors`), `src/executor/planner.ts` `KIND_ORDER` (:39-57)
   2. Test: pre-update v5 set → whole set refused with `/actions/N: <kind> lacks <field>. This set predates the guard update — have Tomo rebuild it` `[ref: PRD/F7-AC1]`; the same check after Ajv passes; table of required fields diffed against the schema's `if/then`; `dropped` + `applied` refused; forward `depends_on` (later kind, same kind with larger id) refused, backward accepted, dangling unchanged
@@ -47,7 +47,7 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
   4. Validate: executor and planner tests
   5. Success: F5-AC1, F5-AC2, F5-AC3, F6-AC5, F6-AC6, F6-AC9
 
-- [ ] **T4.3 Set writer: patches and drop** `[activity: backend-api]` `[parallel: true]`
+- [x] **T4.3 Set writer: patches and drop** `[activity: backend-api]` `[parallel: true]`
 
   1. Prime: `src/executor/jsonAppliedWriter.ts`
   2. Test: `markActionsApplied` with patches writes flags and expectations in one `processJSON`; patches skip already-applied actions; a file with patches but no new ids is written; `markActionDropped` sets the flag, refuses an applied action, keeps the JSON otherwise byte-stable
@@ -63,11 +63,11 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
   4. Validate: ledger and executor tests; read counts asserted
   5. Success: F5-AC7, F5-AC8, F5-AC9
 
-- [ ] **T4.5 Clean-up of applied deletions only** `[activity: backend-api]` `[parallel: true]`
+- [ ] **T4.5 Clean-up keeps withheld deletions' sources** `[activity: backend-api]` `[parallel: true]`
 
   1. Prime: `src/executor/fullApplyCleanup.ts` (:47-116), `InstructionExecutor.ts` (:599-624)
   2. Test: fully handled set with one dropped deletion → that source kept, the others trashed, warning names the path only `[ref: PRD/F4-AC6]`; a refusal blocks clean-up; md-then-json order and the inbox / deny-list checks unchanged
-  3. Implement: `allowedSources` built from applied `delete_source` paths (`normalizeAndContain` on both sides)
+  3. Implement: `withheldSources` built from `delete_source` paths that are not applied (`normalizeAndContain` on both sides); sources no deletion names are trashed as before (owner, 2026-12-29)
   4. Validate: clean-up tests
   5. Success: F4-AC6
 
@@ -79,7 +79,7 @@ Makes the run respect refusals, the set's own changes, drops, and a single-actio
   4. Validate: executor tests
   5. Success: F6-AC3 (executor side)
 
-- [ ] **T4.7 Run log: refusal total and retention** `[activity: backend-api]` `[parallel: true]`
+- [x] **T4.7 Run log: refusal total and retention** `[activity: backend-api]` `[parallel: true]`
 
   1. Prime: `src/executor/runLog.ts` (:147-148, :198-206, :344-375)
   2. Test: frontmatter totals add `refused`; table rows stay `failed` with the refusal reason; retention `only-after-failed` keeps a refusal-only log; `LOG_FORMAT_VERSION` unchanged

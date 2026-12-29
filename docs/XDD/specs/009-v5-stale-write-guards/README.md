@@ -8,7 +8,7 @@
 | **Current Phase** | Ready |
 | **Decomposition tier** | Incremental |
 | **Model tier** | frontier |
-| **Last Updated** | 2026-12-28 |
+| **Last Updated** | 2026-12-29 |
 
 ## Documents
 
@@ -50,6 +50,8 @@
 | 2026-12-28 | Empty markers refused by the schema | Owner: `add_relationship.marker` and `insert_under_marker.expected_absent_marker` get `minLength: 1` (like `start_marker`/`end_marker`); the shared locator matches an empty marker on every line. Schema text change goes to Tomo with the next handoff. |
 | 2026-12-28 | `new_section` + missing heading + `placement: "inside"` fails | Owner: keep the refusal (a `##` heading inside a callout would not be found by later entries); ask Tomo never to emit `placement: "inside"` with `new_section`; document the reason text in Phase 6. |
 | 2026-12-28 | Phase 3 complete; drift: tests added, docs to Phase 6 | All seven guarded handlers follow locate → already done → guard → write. Drift check: 0 FAIL, 4 LOW WARN; owner chose "tests now, docs to Phase 6": CRLF tests for edit_frontmatter and CRLF refusals for the three hash kinds (a4d67b5); action-reference gaps recorded in T6.3. Gate: npm test 4655 passed / 0 failed, build and lint clean, bundle 988.59 KB. Schema text change (minLength 1) and the `inside` + `new_section` rule sent to Tomo in `_outbox/for-tomo/2026-12-28_hashi-to-tomo_spec-052-empty-markers-and-inside-new-section.md`. |
+| 2026-12-29 | Deviation (T4.5): clean-up keeps only sources of withheld deletions | Owner, after T4.5 built the literal rule: `tomo.sources` names the suggestions doc, which no `delete_source` names, so "trash only sources of applied deletions" kept the approved suggestions doc while trashing the instructions doc, and Tomo would build the set again. Now a source is kept only when a `delete_source` names it and that deletion is not applied; every other source is trashed as before. F4-AC6, SDD (SourceCleanup, Error Handling, ADR-5, EARS) and T4.5 reworded. |
+| 2026-12-29 | Forward `depends_on` refused in every schema_version (T4.1) | Narrows CON-2 for invalid sets only: the planner never enforced a forward edge (the dependent ran before its dependency, unchecked), the defect the SDD lists under Known Technical Issues. A v3/v4 set with a forward edge, also to an applied action, is now refused whole; valid v3/v4 sets are unchanged. |
 
 ## Context
 
