@@ -56,7 +56,7 @@ Proves the whole flow, documents it and ships it in the agreed order.
 
   1. Prime: T1.2 handoff and Tomo's answer
   2. Test: `src/schema/*.json` byte-identical to the text sent to Tomo, or the deviation sent first `[ref: PRD/F7-AC5]`
-  3. Implement: PR `feat/052-v5-stale-write-guards` → `main` (auto-merge per the repo rules); after the release, a reply handoff with the version; mark the Tomo inbox item done
+  3. Implement: PR `feat/052-v5-stale-write-guards` → `main` (auto-merge per the repo rules); after the release, a reply handoff with the version; mark the Tomo inbox item done; also send Kokoro the released version and the final schema commit (Kokoro then amends ADR-038, ADR-029, ADR-014 and ADR-018 §4; Tomo merges after that record)
   4. Validate: release exists; Tomo handoff `pending`
   5. Success: F7-AC5; Tomo can vendor and merge
 
