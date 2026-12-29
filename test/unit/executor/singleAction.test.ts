@@ -423,6 +423,18 @@ describe("executeAction — answered without a run", () => {
 		expect(await h.runLogs()).toEqual([]);
 	});
 
+	it("a run that hands back no outcome → failed with that cause, not 'not found'", async () => {
+		// Unreachable today: every path of a single-action run sets an outcome.
+		const h = await harness([move("I01", "inbox/a.md", "notes/a.md")]);
+		const internals = h.executor as unknown as { locked: () => Promise<{ counts: object }> };
+		vi.spyOn(internals, "locked").mockResolvedValue({ counts: {} });
+
+		expect(await h.executor.executeAction(h.json, "I01")).toEqual({
+			kind: "failed",
+			reason: "Action I01 produced no outcome",
+		});
+	});
+
 	it("refused while a run is active: failed, and the active run is not disturbed", async () => {
 		const h = await harness([move("I01", "inbox/a.md", "notes/a.md"), move("I02", "inbox/b.md", "notes/b.md")]);
 		await h.vault.create("inbox/a.md", "a");

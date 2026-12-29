@@ -200,6 +200,12 @@ export function actionKey(fileId: string, id: string): string {
 	return `${fileId}::${id}`;
 }
 
+/** The inverse of `actionKey`. An id holds no `::`; a path may. */
+export function refOfKey(key: string): { fileId: string; id: string } {
+	const sep = key.lastIndexOf("::");
+	return { fileId: key.slice(0, sep), id: key.slice(sep + 2) };
+}
+
 /**
  * The answer for a single action that the plan does not hold, so that it is
  * never run: unknown in its set, applied before, or dropped by the user.
@@ -260,7 +266,7 @@ function buildDependencies(source: ResolvedSource): DependencyEdge[] {
 	);
 
 	const edges: DependencyEdge[] = [];
-	const key = (id: string): string => `${source.fileId}::${id}`;
+	const key = (id: string): string => actionKey(source.fileId, id);
 
 	for (const link of linkToMocs) {
 		const resolvedTarget = link.target_moc_path ?? link.target_moc;
@@ -331,7 +337,7 @@ function findDanglingDependencies(source: ResolvedSource): string[] {
 	for (const action of actions) {
 		for (const dependsOn of declaredDependencies(action)) {
 			if (!present.has(dependsOn)) {
-				dangling.push(`${source.fileId}::${dependsOn}`);
+				dangling.push(actionKey(source.fileId, dependsOn));
 			}
 		}
 	}

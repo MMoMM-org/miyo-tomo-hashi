@@ -48,6 +48,7 @@ import {
 	computeRemaining,
 	actionKey,
 	outcomeWithoutRun,
+	refOfKey,
 	type DependencyEdge,
 } from "./planner.js";
 import { markActionsApplied } from "./jsonAppliedWriter.js";
@@ -212,7 +213,9 @@ export class InstructionExecutor {
 	 */
 	async executeAction(sourcePath: string, actionId: string): Promise<ActionOutcome> {
 		const result = await this.locked({ kind: "single-action", sourcePath, actionId });
-		return result.outcome ?? outcomeWithoutRun(undefined, actionId);
+		// Every path of a single-action run sets an outcome; this names the gap
+		// if one ever does not, rather than reporting the action as unknown.
+		return result.outcome ?? { kind: "failed", reason: `Action ${actionId} produced no outcome` };
 	}
 
 	private async locked(invocation: Invocation): Promise<RunResult> {
@@ -308,10 +311,10 @@ export class InstructionExecutor {
 		const records = readonlyRecords as ActionRecord[];
 		// The one action is not pending (unknown, applied, dropped): answer
 		// before anything starts — no state change, no hook, no log, no clean-up.
-		if (invocation.kind === "single-action" && only !== undefined && records.length === 0) {
+		if (only !== undefined && records.length === 0) {
 			return {
 				counts: buildCounts({}, 0),
-				outcome: outcomeWithoutRun(actionLookup.get(only), invocation.actionId),
+				outcome: outcomeWithoutRun(actionLookup.get(only), refOfKey(only).id),
 			};
 		}
 		// M6: index dependencies once (O(E)) so the dependency check does
@@ -856,7 +859,7 @@ function buildActionLookup(
 	const map = new Map<string, Action>();
 	for (const source of sources) {
 		for (const action of source.instructionSet.actions) {
-			map.set(`${source.fileId}::${action.id}`, action);
+			map.set(actionKey(source.fileId, action.id), action);
 		}
 	}
 	return map;
@@ -877,12 +880,6 @@ function buildDepMap(
 /** `fileId::id` — the key both the dependency graph and the action lookup use. */
 function recordKey(record: ActionRecord): string {
 	return actionKey(record.fileId, record.id);
-}
-
-/** The set file and action id of a `fileId::id` key. An id holds no `::`; a path may. */
-function refOfKey(key: string): { fileId: string; id: string } {
-	const sep = key.lastIndexOf("::");
-	return { fileId: key.slice(0, sep), id: key.slice(sep + 2) };
 }
 
 /** Strip the `fileId::` prefix for display — the run log reports bare `I##`. */

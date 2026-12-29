@@ -15,8 +15,10 @@ import { describe, expect, it } from "vitest";
 import { FakeVaultFS } from "../../../src/vault/FakeVaultFS.js";
 import {
 	InboxNotFoundError,
+	actionKey,
 	computeRemaining,
 	outcomeWithoutRun,
+	refOfKey,
 	resolveBatch,
 	resolveSingle,
 } from "../../../src/executor/planner.js";
@@ -1029,6 +1031,19 @@ describe("computeRemaining — only one action", () => {
 
 		expect(plan.records.map((r) => r.id)).toEqual(["I01", "I02", "I05"]);
 		expect(plan.deferredKeys).toEqual([]);
+	});
+});
+
+describe("actionKey / refOfKey — the `fileId::id` key of an action", () => {
+	it("refOfKey is the inverse of actionKey", () => {
+		const key = actionKey("inbox/a_instructions.json", "I07");
+		expect(key).toBe("inbox/a_instructions.json::I07");
+		expect(refOfKey(key)).toEqual({ fileId: "inbox/a_instructions.json", id: "I07" });
+	});
+
+	it("splits at the last `::`: a path may hold one, an id never does", () => {
+		const fileId = "inbox/odd::name_instructions.json";
+		expect(refOfKey(actionKey(fileId, "I01"))).toEqual({ fileId, id: "I01" });
 	});
 });
 
