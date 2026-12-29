@@ -785,6 +785,52 @@ describe("Instruction Fixer — decisions are disabled while the set is busy", (
 		);
 	});
 
+	it("drops nothing when a run started elsewhere is active at the click", async () => {
+		const h = await opened();
+		const loadsBefore = h.load.mock.calls.length;
+		// A run of the set started from the command palette, not from this
+		// leaf: the view's own busy state does not know it. Applying the
+		// action there would put `applied` next to this `dropped`.
+		h.deps.runActive.mockReturnValue(true);
+
+		press(h.view, "I01", "Drop");
+		await settle();
+
+		expect(h.calls).toEqual([]);
+		expect(h.deps.dropAction).not.toHaveBeenCalled();
+		expect(h.sets.get(DOC_PATH)?.actions[0]).toEqual(I01);
+		expect(status(h.view, "I01")?.textContent).toBe(
+			"A run is in progress — nothing was dropped. Try again when it is done.",
+		);
+		expect(badge(h.view, "I01")).toBe("refused");
+		expect(h.load.mock.calls.length).toBe(loadsBefore + 1);
+		// The freeze is lifted: the decision can be taken again, and works.
+		h.deps.runActive.mockReturnValue(false);
+		expect(cardButton(h.view, "I01", "Drop")?.disabled).toBe(false);
+		press(h.view, "I01", "Drop");
+		await settle();
+		expect(h.calls).toEqual(["drop I01"]);
+		expect(badge(h.view, "I01")).toBe("dropped");
+	});
+
+	it("asks whether a run is active right before the drop is written", async () => {
+		const h = await opened();
+		const order: string[] = [];
+		h.deps.runActive.mockImplementation(() => {
+			order.push("runActive");
+			return false;
+		});
+		h.deps.dropAction.mockImplementation(async () => {
+			order.push("dropAction");
+			return true;
+		});
+
+		press(h.view, "I01", "Drop");
+		// No await in between: the write starts in the same tick as the click.
+		expect(order).toEqual(["runActive", "dropAction"]);
+		await settle();
+	});
+
 	it("refuses a re-run while a decision is being carried out", async () => {
 		const h = await opened();
 		const dropping = deferred<boolean>();

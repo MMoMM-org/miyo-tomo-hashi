@@ -11,6 +11,8 @@
  *   - Atomic read-transform-write (concurrent calls serialize via per-path queue)
  *   - 2-space indent + trailing newline on output
  *   - Monotonic: the transform only sets `true`, never unsets it
+ *   - `applied` and `dropped` never meet: whichever flag is in the file
+ *     first stays alone (the schema gate refuses a set that has both)
  *
  * No import 'obsidian' — pure TypeScript on VaultFS port + schema types.
  *
@@ -24,6 +26,7 @@ import type { VaultFS } from "../vault/VaultFS.js";
  * Set `applied: true` on the action identified by `actionId` in the
  * instruction set at `sourcePath`. The write is atomic and monotonic —
  * other actions are untouched and the flag is never set back to `false`.
+ * An action that is dropped in the file as read is left as it is.
  */
 export async function markActionApplied(
 	vault: VaultFS,
@@ -33,7 +36,7 @@ export async function markActionApplied(
 	await vault.processJSON<InstructionSet>(sourcePath, (set) => ({
 		...set,
 		actions: set.actions.map((a) =>
-			a.id === actionId ? { ...a, applied: true } : a,
+			a.id === actionId && a.dropped !== true ? { ...a, applied: true } : a,
 		),
 	}));
 }
@@ -53,6 +56,11 @@ export async function markActionApplied(
  * the reverse. An action that is already applied in the file as read is
  * never patched; an action newly applied by this call is. A patch cannot
  * change `id`, `applied` or `dropped`.
+ *
+ * An action that carries `dropped: true` in the file as read never gets
+ * `applied: true`, whatever `actionIds` says: the user dropped it while the
+ * run was working, and the schema gate refuses a set with both flags. The
+ * rest of the write goes through unchanged.
  *
  * No-op when there are neither ids nor patches; a file with patches but no
  * newly applied ids is written.
@@ -74,7 +82,7 @@ export async function markActionsApplied(
 		actions: set.actions.map((a) => {
 			const patch = a.applied === true ? undefined : patches?.get(a.id);
 			const patched = patch === undefined ? a : withExpectations(a, patch);
-			return ids.has(a.id) ? { ...patched, applied: true } : patched;
+			return ids.has(a.id) && a.dropped !== true ? { ...patched, applied: true } : patched;
 		}),
 	}));
 }

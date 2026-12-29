@@ -26,7 +26,9 @@
  *      after step 2 is refused there, exactly like any other refusal.
  *
  * Drop writes `dropped: true`, without confirmation and without undo (owner,
- * 2026-12-27).
+ * 2026-12-27) — and not while a run is active anywhere: a run that goes on to
+ * apply the action would leave `applied` beside `dropped`, which the schema
+ * gate refuses for the whole set.
  *
  * Every flow ends by reloading the document from disk: both answers write the
  * set file behind the adapter's back, so its save baseline is stale afterwards
@@ -111,6 +113,7 @@ const CLEANED_UP_TEXT =
 const SET_CHANGED_TEXT =
 	"The instruction set changed on disk — nothing was applied. This is its current state.";
 const RUN_ACTIVE_TEXT = `${RUN_IN_PROGRESS_TEXT} — nothing was applied. Try again when it is done.`;
+const RUN_ACTIVE_DROP_TEXT = `${RUN_IN_PROGRESS_TEXT} — nothing was dropped. Try again when it is done.`;
 const NOT_DROPPED_TEXT = "This change could not be dropped. This is its current state.";
 
 function messageOf(err: unknown): string {
@@ -327,8 +330,14 @@ export class RefusalDecisions {
 
 		let note: string | null = null;
 		try {
-			const dropped = await this.deps.dropAction(docPath, actionId);
-			if (!dropped) note = NOT_DROPPED_TEXT;
+			// Asked with no await before the write, as in Apply anyway: a run
+			// started from anywhere else keeps its set file to itself.
+			if (this.deps.runActive()) {
+				note = RUN_ACTIVE_DROP_TEXT;
+			} else {
+				const dropped = await this.deps.dropAction(docPath, actionId);
+				if (!dropped) note = NOT_DROPPED_TEXT;
+			}
 		} catch (err) {
 			note = `Couldn't drop this change: ${messageOf(err)}`;
 		} finally {

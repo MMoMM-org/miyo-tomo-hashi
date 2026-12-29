@@ -689,6 +689,83 @@ describe("markActionsApplied — patches (spec 009)", () => {
 	});
 });
 
+describe("markActionsApplied — a dropped action is never applied (spec 009)", () => {
+	it("skips an action that is dropped on disk and flags the rest in the same write", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([
+				makeRelationship("I01", "up:: [[Old]]", { dropped: true }),
+				makeRelationship("I02", "up:: [[Other]]"),
+			]),
+		);
+		const before = await vault.read(V5_PATH);
+		const processSpy = vi.spyOn(vault, "process");
+
+		await markActionsApplied(vault, V5_PATH, ["I01", "I02"]);
+
+		expect(processSpy).toHaveBeenCalledTimes(1);
+		const after = await vault.read(V5_PATH);
+		// The only difference is I02's added `applied` line: I01 is untouched.
+		const lastLine = '      "expected_line": "up:: [[Other]]"\n';
+		expect(before.split(lastLine)).toHaveLength(2);
+		expect(after).toBe(
+			before.replace(lastLine, '      "expected_line": "up:: [[Other]]",\n      "applied": true\n'),
+		);
+		const dropped = relationshipIn(await readSet(vault, V5_PATH), "I01");
+		expect(dropped.dropped).toBe(true);
+		expect(dropped.applied).toBeUndefined();
+	});
+
+	it("leaves the file byte-identical when the only id is dropped on disk", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]", { dropped: true })]),
+		);
+		const before = await vault.read(V5_PATH);
+
+		await markActionsApplied(vault, V5_PATH, ["I01"]);
+
+		expect(await vault.read(V5_PATH)).toBe(before);
+	});
+
+	it("a drop that lands before the applied flush wins: the flags never meet", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]")]),
+		);
+
+		const [dropped] = await Promise.all([
+			markActionDropped(vault, V5_PATH, "I01"),
+			markActionsApplied(vault, V5_PATH, ["I01"]),
+		]);
+
+		expect(dropped).toBe(true);
+		const action = relationshipIn(await readSet(vault, V5_PATH), "I01");
+		expect(action.dropped).toBe(true);
+		expect(action.applied).toBeUndefined();
+	});
+
+	it("markActionApplied skips a dropped action too", async () => {
+		const vault = new FakeVaultFS();
+		await seedFile(
+			vault,
+			V5_PATH,
+			makeInstructionSet([makeRelationship("I01", "up:: [[Old]]", { dropped: true })]),
+		);
+		const before = await vault.read(V5_PATH);
+
+		await markActionApplied(vault, V5_PATH, "I01");
+
+		expect(await vault.read(V5_PATH)).toBe(before);
+	});
+});
+
 describe("markActionDropped (spec 009)", () => {
 	it("sets dropped: true and keeps the JSON otherwise byte-stable", async () => {
 		const vault = new FakeVaultFS();
