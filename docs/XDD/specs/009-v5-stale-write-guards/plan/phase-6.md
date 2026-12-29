@@ -44,6 +44,63 @@ Proves the whole flow, documents it and ships it in the agreed order.
   4. Validate: run log reviewed for values (none)
   5. Success: KPIs "0 user edits overwritten" and "0 needless refusals" `[ref: PRD/Success Metrics]`
 
+  <details><summary>Walk checklist (owner)</summary>
+
+  Goal: confirm the two KPIs on a real Tomo set: **0 user edits overwritten** and **0 needless refusals**.
+
+  #### Prepare
+  1. Build the set with Tomo **on Tomo's spec-052 feature branch**, so it carries the v5 guard fields
+     (`expected_line`, `expected_value`, `expected_block_sha256`, `expected_body_sha256`, …).
+     If that branch can't build one yet, note it and skip to "If no v5 set".
+  2. `bash test/Hashi/reset-vault.sh`, then copy the new set and its notes into `100 Inbox/`.
+  3. Build and deploy from `feat/052-v5-stale-write-guards`: `HASHI_DEPLOY_VAULT=1 npm run build`, then reload Obsidian.
+  4. Settings: Execution mode `confirm`, Run log retention `always`, Hooks `disabled`.
+  5. Snapshot the vault (copy the folder) so you can rerun each walk.
+
+  #### Walk A: no edits (0 needless refusals)
+  - Apply the set without touching any note.
+  - Expect: every action applied, `⚠` absent, the run log frontmatter shows `refused: 0`.
+  - **A single refusal here is a defect.** Note the action id, kind and field.
+
+  #### Walk B: one edit per guarded kind (restore the snapshot first)
+  Before applying, edit one guarded place per kind that the set contains:
+  | Kind | Edit |
+  |---|---|
+  | add_relationship | change the `up::` (or other marker) line |
+  | update_tracker | type a value into the tracker field |
+  | replace_section | change one line in the section |
+  | replace_between_markers | change one line between the markers |
+  | delete_source | add a sentence to the inbox source note |
+  | insert_under_marker (with expected_absent_marker) | add the marker line yourself |
+  | edit_frontmatter | change the guarded property |
+  - Apply. Expect: each edited action is ⚠ refused; your text is still there; the rest applied.
+  - The summary, the run-end notice, and the run log each name the note and the kind, and contain **none of your text or values**.
+  - The status bar 橋 shows the attention state (orange, dashed) for about 10 s.
+
+  #### Walk C: one rename (restore the snapshot)
+  - Rename one note that the set targets (a move_note destination, a MOC, or a note with a relationship).
+  - Apply. Record what happens: the expected result is a plain failure (place not found), not an overwrite.
+
+  #### Walk D: decide in the Instruction Fixer (continue from Walk B)
+  - Open the set in the Instruction Fixer; the refused cards show **Current in note** beside **Tomo proposes**.
+  - **Apply anyway** on one card → confirm → only that change is written; dependents wait.
+  - On another card: edit the note again, then press Apply anyway → nothing written, "The note changed again — review the new text."
+  - **Drop** on another card → it turns muted, "You dropped this change…".
+  - edit_frontmatter and expected_absent_marker refusals: only Drop is offered.
+  - Apply the set again → nothing is entered twice; the dropped change is not tried; its dependents are skipped.
+
+  #### Record
+  For each walk: pass/fail, the action ids involved, and a screenshot if something looks off.
+  Read the run logs once for any note value or text (there must be none).
+  Send me the results; I write them into plan/phase-6.md T6.2 and then open the release PR.
+
+  #### If no v5 set can be built yet
+  Say so. T6.2 then gets an accepted-gap note. The release waits, or proceeds on your call.
+
+  **Results:** _(pending: owner)_
+
+  </details>
+
 - [x] **T6.3 Documentation and release notes** `[activity: documentation]` `[parallel: true]`
 
   1. Prime: `docs/instruction-executor.md`, `run-log.md`, `instruction-fixer.md`, `hooks.md`, `action-reference.md`, `troubleshooting.md`, `configuration.md`, `suggestions-editor.md`, `README.md`
