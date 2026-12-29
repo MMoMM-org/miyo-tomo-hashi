@@ -1,6 +1,6 @@
 ---
 title: "Phase 6: Integration, docs and release"
-status: pending
+status: in_progress
 version: "1.0"
 phase: 6
 ---
@@ -44,7 +44,7 @@ Proves the whole flow, documents it and ships it in the agreed order.
   4. Validate: run log reviewed for values (none)
   5. Success: KPIs "0 user edits overwritten" and "0 needless refusals" `[ref: PRD/Success Metrics]`
 
-- [ ] **T6.3 Documentation and release notes** `[activity: documentation]` `[parallel: true]`
+- [x] **T6.3 Documentation and release notes** `[activity: documentation]` `[parallel: true]`
 
   1. Prime: `docs/instruction-executor.md`, `run-log.md`, `instruction-fixer.md`, `hooks.md`, `action-reference.md`, `troubleshooting.md`, `configuration.md`, `suggestions-editor.md`, `README.md`
   2. Test: every page names what is protected, what a refusal looks like, how to decide it `[ref: PRD/F8-AC1]`; deletions page says audio and attachments are not checked `[ref: PRD/F8-AC2]`; grep for stale outcome counts and kind counts
