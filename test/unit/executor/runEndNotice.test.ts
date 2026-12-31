@@ -51,6 +51,7 @@ describe("runEndNotice", () => {
 		expect(runEndNotice({ counts: counts(5, 1), records: [boom], cleanupSkipped: 0 })).toEqual({
 			text: "Hashi run complete — 5 applied, 1 failed",
 			refused: 0,
+			notRun: 0,
 		});
 	});
 
@@ -60,6 +61,7 @@ describe("runEndNotice", () => {
 		).toEqual({
 			text: "Hashi run complete — 5 applied, 1 failed, 2 refused — decide in the Instruction Fixer",
 			refused: 2,
+			notRun: 0,
 		});
 	});
 
@@ -69,6 +71,7 @@ describe("runEndNotice", () => {
 				"Hashi run complete — 5 applied, 1 failed, 1 refused: update_tracker in Daily/2026-03-01.md " +
 				"changed since Tomo read it — decide in the Instruction Fixer",
 			refused: 1,
+			notRun: 0,
 		});
 	});
 
@@ -82,5 +85,21 @@ describe("runEndNotice", () => {
 			"Hashi run complete — 1 applied, 0 failed, 2 refused — decide in the Instruction Fixer" +
 				" · cleanup skipped for 1 set(s), see the developer console",
 		);
+	});
+});
+
+describe("runEndNotice — sets that did not run", () => {
+	it("names how many sets failed validation and did not run", () => {
+		const notice = runEndNotice({ counts: counts(1, 0), records: [], cleanupSkipped: 0, notRun: 2 });
+
+		expect(notice.text).toBe("Hashi run complete — 1 applied, 0 failed · 2 set(s) not run, see the run log");
+		expect(notice.notRun).toBe(2);
+	});
+
+	it("says nothing about it when every set ran", () => {
+		const notice = runEndNotice({ counts: counts(1, 0), records: [], cleanupSkipped: 0 });
+
+		expect(notice.text).toBe("Hashi run complete — 1 applied, 0 failed");
+		expect(notice.notRun).toBe(0);
 	});
 });

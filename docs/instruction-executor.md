@@ -35,7 +35,7 @@ Settings → Execution mode controls what happens after the planner finishes loa
 | **Auto-run with preview** | Modal opens AND execution starts immediately. You can watch progress and **Cancel** mid-run. | Trusted Tomo instructions on routine inbox sweeps |
 | **Silent** | No modal. The run-end notice summarises the result. The run log file records everything. | Background batch runs after you've stabilised the setup |
 
-Every run, in every mode, ends with a notice: `Hashi run complete — 5 applied, 1 failed`. When changes were [refused](#stale-write-guards), it counts them apart from the other failures and says where to decide them: `Hashi run complete — 5 applied, 1 failed, 2 refused — decide in the Instruction Fixer`. A single refusal is named by kind and note: `…, 1 refused: update_tracker in Calendar/2026-12-28.md changed since Tomo read it — decide in the Instruction Fixer`. After a Silent run with refusals the notice stays until you dismiss it, because nothing else on screen would tell you.
+Every run, in every mode, ends with a notice: `Hashi run complete — 5 applied, 1 failed`. When changes were [refused](#stale-write-guards), it counts them apart from the other failures and says where to decide them: `Hashi run complete — 5 applied, 1 failed, 2 refused — decide in the Instruction Fixer`. A single refusal is named by kind and note: `…, 1 refused: update_tracker in Calendar/2026-12-28.md changed since Tomo read it — decide in the Instruction Fixer`. When a set of a batch [failed validation](#3-validation-failed-alternative-to-summary) and did not run, the notice adds `· 1 set(s) not run, see the run log`. After a Silent run with refusals or with a set that did not run, the notice stays until you dismiss it, because nothing else on screen would tell you.
 
 ## Modal stages
 
@@ -85,7 +85,7 @@ The progress view uses a **fast-path renderer** for `running → running` transi
 
 ### 3'. Validation failed (alternative to Summary)
 
-If schema validation fails for one or more files at planner-time, no actions run; the modal jumps to a validation-failed view that lists each rejected file with its error message. Other valid files in a batch still execute. In **Silent** mode there is no modal: when no file passes, a notice that stays until you dismiss it names the first rejected file and its message.
+If schema validation fails for one or more files at planner-time, no actions run; the modal jumps to a validation-failed view that lists each rejected file with its error message. Other valid files in a batch still execute. In **Silent** mode there is no modal: when no file passes, a notice that stays until you dismiss it names the first rejected file and its message; when some files pass, the [run-end notice](#execution-modes) counts the ones that did not run. A single action run from the Instruction Fixer shows the reason in the Fixer instead.
 
 Four checks refuse a whole set with a message of their own:
 

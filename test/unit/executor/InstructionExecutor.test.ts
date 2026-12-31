@@ -2180,6 +2180,86 @@ describe("InstructionExecutor — path pre-flight", () => {
 		expect(reason).toContain("outside the vault");
 	});
 
+	it("keeps the silent batch's run-end notice up when one set was refused", async () => {
+		const vault = new FakeVaultFS();
+		const good = makeInstructionSet([makeCreateMoc("I01", `${INBOX}/moc-I01.md`)]);
+		const bad = makeInstructionSet([makeMoveNote("I02", "inbox/note-I02.md", "../escaped.md")]);
+		await vault.createFolder(INBOX);
+		await vault.create(`${INBOX}/a_instructions.json`, JSON.stringify(good, null, 2) + "\n");
+		await vault.create(`${INBOX}/b_instructions.json`, JSON.stringify(bad, null, 2) + "\n");
+		await vault.createFolder("inbox");
+		await vault.create("inbox/note-I01.md", "# Note");
+		await vault.create("inbox/note-I02.md", "# Note");
+
+		const notify = vi.fn();
+		const executor = new InstructionExecutor({
+			vault,
+			validator: { validate: (raw: unknown): ValidationOutcome => ({ ok: true, data: raw as InstructionSet }) },
+			hookRunner: makeHookRunner(),
+			settings: makeSettings({ executionMode: "silent" }),
+			clock: fixedClock,
+			store: new Store<RunState>({ kind: "idle" }),
+			notify,
+		});
+		await executor.execute({ kind: "batch" });
+
+		expect(await vault.exists(`${INBOX}/moc-I01.md`)).toBe(true);
+		expect(await vault.exists("inbox/note-I02.md")).toBe(true);
+		expect(notify).toHaveBeenCalledWith(expect.stringContaining("1 set(s) not run"), { sticky: true });
+	});
+
+	it("raises no notice for a refused single action: the Instruction Fixer shows the reason", async () => {
+		const vault = new FakeVaultFS();
+		const sourcePath = `${INBOX}/single_instructions.json`;
+		const set = makeInstructionSet([makeMoveNote("I01", "inbox/note-I01.md", "../escaped.md")]);
+		await vault.createFolder(INBOX);
+		await vault.create(sourcePath, JSON.stringify(set, null, 2) + "\n");
+		await vault.createFolder("inbox");
+		await vault.create("inbox/note-I01.md", "# Note");
+
+		const notify = vi.fn();
+		const executor = new InstructionExecutor({
+			vault,
+			validator: makeOkValidator(set),
+			hookRunner: makeHookRunner(),
+			settings: makeSettings(),
+			clock: fixedClock,
+			store: new Store<RunState>({ kind: "idle" }),
+			notify,
+		});
+		const result = await executor.executeAction(sourcePath, "I01");
+
+		expect(notify).not.toHaveBeenCalled();
+		expect(await vault.exists("inbox/note-I01.md")).toBe(true);
+		expect(JSON.stringify(result)).toContain("outside the vault");
+	});
+
+	it("refuses a set that touches the config folder the executor was given", async () => {
+		const vault = new FakeVaultFS();
+		const sourcePath = `${INBOX}/config_instructions.json`;
+		const set = makeInstructionSet([
+			{ action: "edit_note_text", id: "I01", path: ".config-vault/app.json", match: "{}", replace: "{\"x\":1}" } as Action,
+		]);
+		await vault.createFolder(INBOX);
+		await vault.create(sourcePath, JSON.stringify(set, null, 2) + "\n");
+		await vault.createFolder(".config-vault");
+		await vault.create(".config-vault/app.json", "{}");
+
+		const executor = new InstructionExecutor({
+			vault,
+			validator: makeOkValidator(set),
+			hookRunner: makeHookRunner(),
+			settings: makeSettings(),
+			clock: fixedClock,
+			store: new Store<RunState>({ kind: "idle" }),
+			notify: vi.fn(),
+			configDir: ".config-vault",
+		});
+		await executor.execute({ kind: "single-file", sourcePath });
+
+		expect(await vault.read(".config-vault/app.json")).toBe("{}");
+	});
+
 	it("still runs a set whose paths are all inside the vault", async () => {
 		const { vault } = await runWith([makeCreateMoc("I01", `${INBOX}/moc-I01.md`)]);
 

@@ -312,8 +312,12 @@ export class InstructionExecutor {
 			if (mode === "silent") {
 				this.state.set({ kind: "idle" });
 				// Silent mode has no modal, so without a notice a refused set
-				// would just not run. Sticky: the user has to act on it.
-				this.notify(silentValidationNotice(perFileFailures), { sticky: true });
+				// would just not run. Sticky: the user has to act on it. A single
+				// action is run from the Instruction Fixer, which shows the
+				// returned reason itself.
+				if (invocation.kind !== "single-action") {
+					this.notify(silentValidationNotice(perFileFailures), { sticky: true });
+				}
 			}
 			return {
 				counts: buildCounts({}, 0),
@@ -805,11 +809,18 @@ export class InstructionExecutor {
 		}
 
 		// Step 11: fire run-end Notice
-		const notice = runEndNotice({ counts, records, cleanupSkipped: cleanupIncomplete });
-		// A silent run has no modal: its refusals must not go by with a timed
-		// notice. A single action is run from the Instruction Fixer, which
-		// shows the refusal itself.
-		const sticky = mode === "silent" && invocation.kind !== "single-action" && notice.refused > 0;
+		const notice = runEndNotice({
+			counts,
+			records,
+			cleanupSkipped: cleanupIncomplete,
+			notRun: perFileFailures.size,
+		});
+		// A silent run has no modal: its refusals, and sets of a batch that
+		// failed validation, must not go by with a timed notice. A single
+		// action is run from the Instruction Fixer, which shows the refusal
+		// itself.
+		const needsAttention = notice.refused > 0 || notice.notRun > 0;
+		const sticky = mode === "silent" && invocation.kind !== "single-action" && needsAttention;
 		if (sticky) this.notify(notice.text, { sticky: true });
 		else this.notify(notice.text);
 
