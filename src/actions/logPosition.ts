@@ -15,6 +15,8 @@ export type LogPositionKind = "after_last_line" | "before_first_line" | "at_time
 // Matches Hashi-composed time-prefix lines: `- HH:MM: …`
 // (Old `HH:MM …` shape retired by 2026-04-29 Tomo contract update.)
 const TIME_PREFIX = /^-\s+(\d{2}:\d{2}):/;
+// An indented, non-blank line: continuation of the list entry above it.
+const CONTINUATION = /^[ \t]+\S/;
 
 /**
  * Insert `line` into `content` at the specified `position`.
@@ -57,6 +59,13 @@ function insertAtTime(content: string, line: string, atTime: string): string {
 		if (!m) continue;
 		hasTimeLine = true;
 		if (m[1]! <= atTime) insertAfter = i;
+	}
+
+	// The entry the new line follows owns its indented continuation lines
+	// (sub-bullets, wrapped text): step past them, or they would belong to
+	// the new entry. A blank or unindented line ends the continuation.
+	if (insertAfter >= 0) {
+		while (CONTINUATION.test(body[insertAfter + 1] ?? "")) insertAfter++;
 	}
 
 	// Fallback: no time-prefixed lines → append at end (per Tomo contract)

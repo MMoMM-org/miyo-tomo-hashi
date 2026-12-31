@@ -52,6 +52,24 @@ describe("insertAtPosition — before_first_line", () => {
 // ---------------------------------------------------------------------------
 
 describe("insertAtPosition — at_time", () => {
+	it("keeps the indented lines of the entry before it with that entry", () => {
+		const content = join("- 09:00: standup", "    - notes from it", "\tmore", "- 12:00: lunch", "");
+		const result = insertAtPosition(content, "- 10:00: code review", "at_time", "10:00");
+		expect(result).toBe(join("- 09:00: standup", "    - notes from it", "\tmore", "- 10:00: code review", "- 12:00: lunch", ""));
+	});
+
+	it("goes after the continuation of the last entry when it is the latest", () => {
+		const content = join("- 09:00: standup", "  continued", "");
+		const result = insertAtPosition(content, "- 18:00: dinner", "at_time", "18:00");
+		expect(result).toBe(join("- 09:00: standup", "  continued", "- 18:00: dinner", ""));
+	});
+
+	it("does not count a blank or unindented line as continuation", () => {
+		const content = join("- 09:00: standup", "", "  after a blank line", "- 12:00: lunch", "");
+		const result = insertAtPosition(content, "- 10:00: code review", "at_time", "10:00");
+		expect(result).toBe(join("- 09:00: standup", "- 10:00: code review", "", "  after a blank line", "- 12:00: lunch", ""));
+	});
+
 	it("inserts after the last line whose `- HH:MM:` prefix is <= atTime (chronological position)", () => {
 		const content = join(
 			"- 09:00: breakfast",
