@@ -212,7 +212,8 @@ function locateInlineField(lines: readonly string[], field: string): InlineTrack
 					syntax: "inline_field",
 					index: i,
 					value: (b[1] ?? "").trim(),
-					rewrite: (l, v) => l.replace(inner, `[${field}:: ${v}]`),
+					// A function, so `$&`, `$$` and the like in the value stay literal.
+					rewrite: (l, v) => l.replace(inner, () => `[${field}:: ${v}]`),
 				};
 			}
 		}
@@ -226,7 +227,7 @@ function locateInlineField(lines: readonly string[], field: string): InlineTrack
 					syntax: "inline_field",
 					index: i,
 					value: (p[1] ?? "").trim(),
-					rewrite: (l, v) => l.replace(inner, `(${field}:: ${v})`),
+					rewrite: (l, v) => l.replace(inner, () => `(${field}:: ${v})`),
 				};
 			}
 		}

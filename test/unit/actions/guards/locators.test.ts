@@ -97,6 +97,20 @@ describe("locateTracker — trackers.json", () => {
 		expect(loc).toMatchObject({ found: true, syntax: "inline_field", index: 1, value: "7" });
 	});
 
+	// String.replace reads `$$`, `$&`, `$1` and the like in a replacement string;
+	// a tracker value is the user's text and must be written as it is.
+	describe.each([
+		["bracketed", "Run [Price:: 5] today", "Run [Price:: NEW] today"],
+		["parenthesized", "Run (Price:: 5) today", "Run (Price:: NEW) today"],
+	])("rewrites a %s field with $ patterns in the value literally", (_label, line, template) => {
+		it.each(["$$7", "$&", "$1", "$`x$'", "a$<name>b"])("value %s", (value) => {
+			const loc = locateTracker(line, "Price", "inline_field");
+			expect(loc.found && loc.syntax === "inline_field").toBe(true);
+			if (!loc.found || loc.syntax !== "inline_field") return;
+			expect(loc.rewrite(line, value)).toBe(template.replace("NEW", () => value));
+		});
+	});
+
 	it("lists every ticked and unticked box of a checkbox tracker", () => {
 		const loc = locateTracker("- [ ] Sport\n- [x] Sport\n- [ ] Sport\n", "Sport", "checkbox");
 		expect(loc).toEqual({
