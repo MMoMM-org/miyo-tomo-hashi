@@ -150,7 +150,14 @@ function insertBlock(
 	const scope = scopeStart === null ? spanBetweenHeadings(headings, insertIndex) : null;
 	const from = scopeStart ?? scope!.from;
 	const to = scopeStart === null ? scope!.to : insertIndex;
-	if (blockAlreadyPresent(content, blockLines, from, to)) {
+	// A block that holds headings itself (a /review section) crosses that
+	// span, so it is also found where an earlier run left it: starting at the
+	// insert point (after, inside) or ending there (before).
+	const n = blockLines.length;
+	const atInsertPoint =
+		blockAlreadyPresent(content, blockLines, insertIndex, insertIndex + n) ||
+		blockAlreadyPresent(content, blockLines, insertIndex - n, insertIndex);
+	if (blockAlreadyPresent(content, blockLines, from, to) || atInsertPoint) {
 		return { kind: "skipped-already" };
 	}
 
