@@ -1,3 +1,9 @@
+## [0.37.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.36.3...0.37.0) (2026-12-31)
+
+### Features
+
+* **suggestions-editor:** mark the _suggestions.md page Hashi rendered ([#256](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/256)) ([5c81ae6](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/5c81ae607851c83b2328d5cc2da81d10a3776611)), closes [#255](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/255)
+
 ## [0.36.3](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.36.2...0.36.3) (2026-12-31)
 
 ### Bug Fixes
