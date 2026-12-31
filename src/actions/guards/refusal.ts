@@ -34,8 +34,11 @@ const CHANGED = " changed since Tomo read it";
 const TEXT_AT_TOP = " has text between its first two --- lines";
 const DECIDE = " — decide in the Instruction Fixer";
 
-/** What the reason says the guard found: a change, or text at the top of the note. */
-function finding(field: string): string {
+/**
+ * What a refusal on `field` says the guard found, with its leading blank: a
+ * change, or text at the top of the note. Also the run-end notice's words.
+ */
+export function refusalFinding(field: string): string {
 	return field === "text_at_top" ? TEXT_AT_TOP : CHANGED;
 }
 
@@ -44,7 +47,7 @@ function finding(field: string): string {
 const REFUSAL = new RegExp(`^([a-z_]+) refused: ([a-z0-9_]+) in ([^\\n]+?)(${CHANGED}|${TEXT_AT_TOP})${DECIDE}$`);
 
 export function refusalReason<K extends GuardedKind>(kind: K, field: GuardField<K>, path: string): string {
-	return `${kind} refused: ${field} in ${path}${finding(field)}${DECIDE}`;
+	return `${kind} refused: ${field} in ${path}${refusalFinding(field)}${DECIDE}`;
 }
 
 /** The marker of a refusal reason, or `null` for any other failure text. */
@@ -53,7 +56,7 @@ export function parseRefusalReason(reason: string): Refusal | null {
 	if (match === null) return null;
 	const [, kind, field, path, found] = match;
 	if (kind === undefined || field === undefined || path === undefined) return null;
-	if (found !== finding(field)) return null;
+	if (found !== refusalFinding(field)) return null;
 	if (!Object.prototype.hasOwnProperty.call(GUARDED_FIELDS, kind)) return null;
 	const fields: readonly string[] = GUARDED_FIELDS[kind as GuardedKind];
 	return fields.includes(field) ? { field, path } : null;

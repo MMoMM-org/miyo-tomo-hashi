@@ -11,6 +11,7 @@
  * [ref: spec 009 PRD/F6-AC1, F6-AC7; SDD/User Interface & UX]
  */
 
+import { refusalFinding } from "../actions/guards/refusal.js";
 import { isRefusal, splitFailures } from "./state.js";
 import type { ActionRecord, RunCounts } from "./state.js";
 
@@ -51,7 +52,8 @@ function refusalNote(refusals: readonly ActionRecord[]): string {
 	if (only === undefined) return "";
 	const pointer = " — decide in the Instruction Fixer";
 	if (refusals.length === 1 && isRefusal(only.outcome)) {
-		return `, 1 refused: ${only.kind} in ${only.outcome.refusal.path} changed since Tomo read it${pointer}`;
+		const { field, path } = only.outcome.refusal;
+		return `, 1 refused: ${only.kind} in ${path}${refusalFinding(field)}${pointer}`;
 	}
 	return `, ${refusals.length} refused${pointer}`;
 }

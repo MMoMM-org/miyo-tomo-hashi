@@ -37,13 +37,13 @@ Which outcomes count as "succeeds" for `after-`:
 | `applied` | yes | **yes** | the change was written |
 | `skipped-already` | yes | **yes** | the desired end-state was already present |
 | `failed` | yes | **no** | nothing was written — a hook named `after-move_note` must not fire when the move did not happen |
-| `failed`, refused by a guard | yes | **no** | a refusal is a `failed` outcome: the note changed since Tomo read it and nothing was written |
+| `failed`, refused by a guard | yes | **no** | a refusal is a `failed` outcome: the note changed since Tomo read it, or a note to delete has text between its first two `---` lines, and nothing was written |
 | `skipped-dependency` | no | no | withheld before the handler dispatched ([dependencies](instruction-executor.md#halt-on-dependency)) |
 | `skipped-cancelled` | no | no | the run was cancelled before this action |
 
 ### Refused and dropped actions
 
-From instructions `schema_version` 5 on, Hashi protects text you changed after Tomo read it: an action that would overwrite or delete it is **refused**, with the reason `<kind> refused: <field> in <note> changed since Tomo read it — decide in the Instruction Fixer`. What is protected and how you decide a refusal (**Apply anyway** or **Drop** in the Instruction Fixer) is described in [Stale-write guards](instruction-executor.md#stale-write-guards). For a hook this means:
+From instructions `schema_version` 5 on, Hashi protects text you changed after Tomo read it: an action that would overwrite or delete it is **refused**, with the reason `<kind> refused: <field> in <note> changed since Tomo read it — decide in the Instruction Fixer`. A `delete_source` is also refused when the note holds text between its first two `---` lines, which the body check does not cover: `delete_source refused: text_at_top in <note> has text between its first two --- lines — decide in the Instruction Fixer` ([#257](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/257)). What is protected and how you decide a refusal (**Apply anyway** or **Drop** in the Instruction Fixer) is described in [Stale-write guards](instruction-executor.md#stale-write-guards). For a hook this means:
 
 - **A refused action** fires its `before-` hook and not its `after-` hook, like any other failed action. The `before-` hook cannot tell that a refusal is coming: the comparison happens after it, at the moment of writing.
 - **Apply anyway** runs that one action through the same executor, so both hooks fire again — `before-` a second time, `after-` if the action is now applied.

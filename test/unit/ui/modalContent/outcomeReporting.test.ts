@@ -141,6 +141,29 @@ describe("summary — refusals", () => {
 		);
 	});
 
+	it("says what it found for one text_at_top refusal, not a change (#257)", () => {
+		const el = host();
+		const topText = refusedTracker({
+			id: "I08",
+			kind: "delete_source",
+			outcome: {
+				kind: "failed",
+				reason: refusalReason("delete_source", "text_at_top", "inbox/Top.md"),
+				refusal: { field: "text_at_top", path: "inbox/Top.md" },
+			},
+		});
+		renderSummaryView(el, summary([topText], { failed: 1 }), {});
+		expect(el.querySelector(".hashi-execution-modal-refusal-hint")?.textContent).toBe(
+			"1 change was refused: the note has text between its first two --- lines. Decide in the Instruction Fixer.",
+		);
+
+		const mixed = host();
+		renderSummaryView(mixed, summary([refusedTracker(), topText], { failed: 2 }), {});
+		expect(mixed.querySelector(".hashi-execution-modal-refusal-hint")?.textContent).toBe(
+			"2 changes were refused to protect your text. Decide in the Instruction Fixer.",
+		);
+	});
+
 	it("names id, kind, note and field of every refusal", () => {
 		const el = host();
 		renderSummaryView(el, state, {});

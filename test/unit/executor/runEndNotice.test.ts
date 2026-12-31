@@ -75,6 +75,23 @@ describe("runEndNotice", () => {
 		});
 	});
 
+	it("says what it found for a single text_at_top refusal, not a change (#257)", () => {
+		const topText = record(
+			"I08",
+			{
+				kind: "failed",
+				reason: refusalReason("delete_source", "text_at_top", "inbox/Top.md"),
+				refusal: { field: "text_at_top", path: "inbox/Top.md" },
+			},
+			"delete_source",
+		);
+
+		expect(runEndNotice({ counts: counts(0, 1), records: [topText], cleanupSkipped: 0 }).text).toBe(
+			"Hashi run complete — 0 applied, 0 failed, 1 refused: delete_source in inbox/Top.md " +
+				"has text between its first two --- lines — decide in the Instruction Fixer",
+		);
+	});
+
 	it("keeps the clean-up note, after the refusals", () => {
 		expect(runEndNotice({ counts: counts(0, 0), records: [], cleanupSkipped: 2 }).text).toBe(
 			"Hashi run complete — 0 applied, 0 failed · cleanup skipped for 2 set(s), see the developer console",

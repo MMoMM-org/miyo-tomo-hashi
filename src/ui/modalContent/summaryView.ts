@@ -172,6 +172,25 @@ function renderValidationFailed(
 }
 
 /**
+ * The hint above the list. A `text_at_top` refusal is not a change since Tomo
+ * read the note (#257), so the hint says "changed" only when every refusal is
+ * one.
+ */
+function refusalHint(records: readonly ActionRecord[], refused: number): string {
+	const fields = records.flatMap((r) => (isRefusal(r.outcome) ? [r.outcome.refusal.field] : []));
+	const textAtTop = fields.filter((field) => field === "text_at_top").length;
+	const decide = " Decide in the Instruction Fixer.";
+	if (refused === 1) {
+		return textAtTop === 1
+			? `1 change was refused: the note has text between its first two --- lines.${decide}`
+			: `1 change was refused: the note changed since Tomo read it.${decide}`;
+	}
+	return textAtTop === 0
+		? `${refused} changes were refused: the notes changed since Tomo read them.${decide}`
+		: `${refused} changes were refused to protect your text.${decide}`;
+}
+
+/**
  * The hint line and the list of refused changes. Each entry is built from the
  * record and its refusal marker: id, kind, note path and guard field.
  */
@@ -180,13 +199,7 @@ function renderRefusals(
 	records: readonly ActionRecord[],
 	refused: number,
 ): void {
-	contentEl.createDiv({
-		cls: "hashi-execution-modal-refusal-hint",
-		text:
-			refused === 1
-				? "1 change was refused: the note changed since Tomo read it. Decide in the Instruction Fixer."
-				: `${refused} changes were refused: the notes changed since Tomo read them. Decide in the Instruction Fixer.`,
-	});
+	contentEl.createDiv({ cls: "hashi-execution-modal-refusal-hint", text: refusalHint(records, refused) });
 	const list = contentEl.createEl("ul", {
 		cls: "hashi-execution-modal-refusal-list",
 		attr: { role: "list" },
