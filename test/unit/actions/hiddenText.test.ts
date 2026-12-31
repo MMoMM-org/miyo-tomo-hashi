@@ -45,6 +45,10 @@ describe("hiddenLineMask — HTML blocks", () => {
 		expect(hidden("<!--\n\n## X\n-->\n## Y")).toEqual([0, 1, 2, 3]);
 	});
 
+	it("type 2 ends at --> only, as CommonMark has it: --!> does not end it", () => {
+		expect(hidden("<!--\n--!>\n## X\n-->\n## Y")).toEqual([0, 1, 2, 3]);
+	});
+
 	it("type 2 on one line hides that line only", () => {
 		expect(hidden("<!-- ## X -->\n## Y")).toEqual([0]);
 	});

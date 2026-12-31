@@ -46,8 +46,19 @@ const OPEN_TAG = String.raw`<[A-Za-z][A-Za-z0-9-]*(?:${ATTRIBUTE})*\s*\/?>`;
 const CLOSING_TAG = String.raw`<\/[A-Za-z][A-Za-z0-9-]*\s*>`;
 const COMPLETE_TAG_LINE = new RegExp(`^(?:${OPEN_TAG}|${CLOSING_TAG})\\s*$`);
 
-/** How an HTML block that starts on a line ends. */
-type BlockEnd = { readonly until: RegExp } | { readonly untilBlank: true };
+/**
+ * How an HTML block that starts on a line ends: at the first line that meets
+ * `until`, or at the next blank line.
+ *
+ * The end conditions are CommonMark's and nothing else. This is no HTML
+ * filter: it decides which lines Markdown does not parse, as markdown-it does
+ * for Obsidian. So a type-2 block ends at `-->` only; a browser also closes a
+ * comment at `--!>`, but CommonMark does not end the block there, and the
+ * lines up to `-->` are still raw HTML, not Markdown headings.
+ */
+type BlockEnd = { readonly until: (line: string) => boolean } | { readonly untilBlank: true };
+
+const endsAt = (marker: string): BlockEnd => ({ until: (line) => line.includes(marker) });
 
 /**
  * The HTML block a line opens, or null. `afterParagraph` is true when the line
@@ -59,11 +70,11 @@ function htmlBlockStart(line: string, afterParagraph: boolean): BlockEnd | null 
 	const text = line.slice(indent[0].length);
 	if (!text.startsWith("<")) return null;
 
-	if (RAW_TAGS.test(text)) return { until: RAW_END }; // type 1
-	if (text.startsWith("<!--")) return { until: /-->/ }; // type 2
-	if (text.startsWith("<?")) return { until: /\?>/ }; // type 3
-	if (/^<![A-Za-z]/.test(text)) return { until: />/ }; // type 4
-	if (text.startsWith("<![CDATA[")) return { until: /\]\]>/ }; // type 5
+	if (RAW_TAGS.test(text)) return { until: (l) => RAW_END.test(l) }; // type 1
+	if (text.startsWith("<!--")) return endsAt("-->"); // type 2
+	if (text.startsWith("<?")) return endsAt("?>"); // type 3
+	if (/^<![A-Za-z]/.test(text)) return endsAt(">"); // type 4
+	if (text.startsWith("<![CDATA[")) return endsAt("]]>"); // type 5
 
 	const name = TAG_NAME_RE.exec(text)?.[1]?.toLowerCase();
 	if (name !== undefined && BLOCK_TAGS.has(name)) return { untilBlank: true }; // type 6
@@ -91,7 +102,7 @@ function htmlBlockMask(lines: readonly string[], skip: readonly boolean[]): bool
 		// The block runs to its end condition; the line that meets it belongs to it.
 		let end = i;
 		if ("until" in start) {
-			while (end < lines.length - 1 && !start.until.test(lines[end] ?? "")) end++;
+			while (end < lines.length - 1 && !start.until(lines[end] ?? "")) end++;
 		} else {
 			while (end < lines.length - 1 && !isBlank(lines[end + 1] ?? "") && !skip[end + 1]) end++;
 		}
