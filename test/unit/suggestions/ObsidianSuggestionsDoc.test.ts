@@ -45,6 +45,8 @@ const TOMO_FRONTMATTER = [
 	"Updated: 2026-07-07 18:02",
 	"---",
 ].join("\n");
+/** Tomo's frontmatter as Hashi writes it back: verbatim, plus the rendered mark before the closing fence (#255). */
+const MARKED_FRONTMATTER = `${TOMO_FRONTMATTER.slice(0, -"\n---".length)}\ntomo-hashi-rendered: true\n---`;
 const TOMO_MD = `${TOMO_FRONTMATTER}\n\n# Inbox Suggestions — 2026-07-07\n\n- [ ] Approved\n\n(Tomo's own body view)\n`;
 
 /** A VaultFS whose process() rejects for one specific path — used to drive the save() failure path. */
@@ -210,8 +212,8 @@ describe("ObsidianSuggestionsDoc.save()", () => {
 
 		const md = await vault.read(MD_PATH);
 		// Frontmatter block carried through byte-for-byte — including the
-		// discovery-critical tomo: state and the foreign linter line.
-		expect(md.startsWith(TOMO_FRONTMATTER)).toBe(true);
+		// discovery-critical tomo: state and the foreign linter line — plus the mark.
+		expect(md.startsWith(MARKED_FRONTMATTER)).toBe(true);
 		expect(md).toContain("state: pending-approval");
 		expect(md).toContain("Updated: 2026-07-07 18:02");
 		expect(md).toContain("updated_at: 2026-07-07T15:59:37Z");
@@ -235,7 +237,8 @@ describe("ObsidianSuggestionsDoc.save()", () => {
 
 		const md = await vault.read(MD_PATH);
 		expect((md.match(/state: pending-approval/g) ?? []).length).toBe(1);
-		expect(md.startsWith(TOMO_FRONTMATTER)).toBe(true);
+		expect((md.match(/^tomo-hashi-rendered: true$/gm) ?? []).length).toBe(1);
+		expect(md.startsWith(MARKED_FRONTMATTER)).toBe(true);
 	});
 
 	it("on JSON write failure: hard-fails — notifies, keeps the model unchanged, and rethrows to the caller", async () => {
@@ -381,6 +384,51 @@ describe("composeCourtesyMarkdown()", () => {
 		const md = composeCourtesyMarkdown(TOMO_MD, model);
 
 		expect(md).toMatch(/\(none\)/);
+	});
+});
+
+describe("composeCourtesyMarkdown() — the rendered mark (#255)", () => {
+	const model = (): EditModel => ({ doc: rawFixture as SuggestionsWire, dirty: true });
+	const frontmatterOf = (md: string): string => extractFrontmatter(md) ?? "";
+
+	it("adds tomo-hashi-rendered: true as the last line of Tomo's frontmatter", () => {
+		expect(frontmatterOf(composeCourtesyMarkdown(TOMO_MD, model()))).toBe(MARKED_FRONTMATTER);
+	});
+
+	it("writes the mark once when the page already carries it", () => {
+		const again = composeCourtesyMarkdown(composeCourtesyMarkdown(TOMO_MD, model()), model());
+
+		expect(frontmatterOf(again)).toBe(MARKED_FRONTMATTER);
+	});
+
+	it("sets a mark with another value to true, in its place", () => {
+		const page = TOMO_MD.replace("profile: miyo", "profile: miyo\ntomo-hashi-rendered: false");
+
+		const fm = frontmatterOf(composeCourtesyMarkdown(page, model()));
+
+		expect(fm).toContain("profile: miyo\ntomo-hashi-rendered: true\nsource_items");
+		expect((fm.match(/tomo-hashi-rendered/g) ?? []).length).toBe(1);
+	});
+
+	it("leaves a nested key of the same name alone and adds the top-level mark", () => {
+		const page = TOMO_MD.replace("  doc_type: suggestions", "  doc_type: suggestions\n  tomo-hashi-rendered: x");
+
+		const fm = frontmatterOf(composeCourtesyMarkdown(page, model()));
+
+		expect(fm).toContain("  tomo-hashi-rendered: x");
+		expect(fm.endsWith("\ntomo-hashi-rendered: true\n---")).toBe(true);
+	});
+
+	it("keeps CRLF frontmatter in CRLF", () => {
+		const crlf = "---\r\ntype: tomo-suggestions\r\n---\r\nbody\r\n";
+
+		expect(frontmatterOf(composeCourtesyMarkdown(crlf, model()))).toBe(
+			"---\r\ntype: tomo-suggestions\r\ntomo-hashi-rendered: true\r\n---",
+		);
+	});
+
+	it("marks a reconstructed frontmatter too", () => {
+		expect(frontmatterOf(composeCourtesyMarkdown(null, model()))).toMatch(/\ntomo-hashi-rendered: true\n---$/);
 	});
 });
 
