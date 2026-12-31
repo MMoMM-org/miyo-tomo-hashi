@@ -1,3 +1,9 @@
+## [0.36.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.36.0...0.36.1) (2026-12-31)
+
+### Bug Fixes
+
+* **executor:** check every action path before a set runs ([#242](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/242)) ([7465c0b](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/7465c0b631cfbadf2aeee556d4e7cdb8eed97027))
+
 ## [0.36.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.35.2...0.36.0) (2026-12-29)
 
 ### Features
