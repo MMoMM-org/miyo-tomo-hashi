@@ -141,10 +141,12 @@ export const VALIDATION_ORDER: readonly [
 ] = ["schema", "normalize", "contain", "denyList", "payloadGuard", "execute"] as const;
 
 // Fixed deny-list patterns for v0.1 (not user-configurable beyond hooksDir).
+// Case-insensitive: on macOS (Hashi's primary platform) `.Obsidian/app.json`
+// opens the same file as `.obsidian/app.json`.
 const FIXED_DENY_PATTERNS: readonly RegExp[] = [
-	/^\.obsidian(\/|$)/,
-	/^\.git(\/|$)/,
-	/^\.trash(\/|$)/,
+	/^\.obsidian(\/|$)/i,
+	/^\.git(\/|$)/i,
+	/^\.trash(\/|$)/i,
 ];
 
 /**
@@ -226,7 +228,7 @@ export function denyListMatch(
 	const normalizedHooksDir = hooksDir.replace(/^\.\//, "").replace(/\/+$/, "");
 	if (normalizedHooksDir !== "") {
 		const escaped = normalizedHooksDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		const hooksDirPattern = new RegExp(`^${escaped}(\\/|$)`);
+		const hooksDirPattern = new RegExp(`^${escaped}(\\/|$)`, "i");
 		if (hooksDirPattern.test(vaultRelativePath)) return true;
 	}
 

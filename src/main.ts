@@ -477,6 +477,8 @@ export default class TomoHashiPlugin extends Plugin {
 			validator,
 			hookRunner,
 			settings: () => this.settings,
+			// Actions may not touch the config folder, whatever the user named it.
+			configDir: this.app.vault.configDir,
 			clock: { now: () => new Date() },
 			// The run-end notice and "already in progress". Sticky (timeout 0)
 			// when the executor asks for it: a silent run with refusals has no

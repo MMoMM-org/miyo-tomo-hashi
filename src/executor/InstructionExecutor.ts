@@ -61,6 +61,7 @@ import {
 	type PermanentDeleteWarningDeps,
 } from "./permanentDeleteWarning.js";
 import { cleanupFullyAppliedSet, withheldDeletionSources } from "./fullApplyCleanup.js";
+import { findUnsafeActionPath } from "./pathPreflight.js";
 import { isHandled, isWithheldByDrop, unsatisfiedDependencies } from "./handled.js";
 import { ExpectationLedger } from "./expectationLedger.js";
 import { HANDLERS, type Handler } from "../actions/index.js";
@@ -115,6 +116,12 @@ export interface InstructionExecutorDeps {
 	 * with the live Obsidian trash preference + persisted flag).
 	 */
 	readonly permanentDeleteWarning?: PermanentDeleteWarningDeps;
+	/**
+	 * The vault's config folder (`Vault#configDir`). Actions may not touch it;
+	 * the fixed deny list only knows its default name. Optional for test
+	 * wiring; main.ts passes the live value.
+	 */
+	readonly configDir?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +139,7 @@ export class InstructionExecutor {
 	private readonly clock: Clock;
 	readonly state: Store<RunState>;
 	private readonly notify: (msg: string, options?: NotifyOptions) => void;
+	private readonly configDir: string;
 	private readonly permanentDeleteWarning: PermanentDeleteWarningDeps | null;
 
 	private running = false;
@@ -149,6 +157,7 @@ export class InstructionExecutor {
 		this.clock = deps.clock;
 		this.state = deps.store ?? executionStore;
 		this.notify = deps.notify ?? (() => { /* no-op in prod when not injected */ });
+		this.configDir = deps.configDir ?? "";
 		this.permanentDeleteWarning = deps.permanentDeleteWarning ?? null;
 	}
 
@@ -835,7 +844,12 @@ export class InstructionExecutor {
 				continue;
 			}
 			const outcome = this.validator.validate(raw);
-			if (outcome.ok) {
+			// The contain and denyList steps of the path pipeline (paths.ts):
+			// one unsafe path refuses the whole set before anything runs.
+			const unsafePath = outcome.ok ? findUnsafeActionPath(outcome.data, this.settings.hooksDir, this.configDir) : null;
+			if (unsafePath !== null) {
+				perFileFailures.set(sourcePath, unsafePath);
+			} else if (outcome.ok) {
 				validSources.push({
 					fileId: sourcePath,
 					sourcePath,

@@ -87,13 +87,14 @@ The progress view uses a **fast-path renderer** for `running → running` transi
 
 If schema validation fails for one or more files at planner-time, no actions run; the modal jumps to a validation-failed view that lists each rejected file with its error message. Other valid files in a batch still execute.
 
-Three checks refuse a whole set with a message of their own:
+Four checks refuse a whole set with a message of their own:
 
 | Message | Meaning | What to do |
 |---|---|---|
 | `/actions/3: update_tracker lacks expected_value. This set predates the guard update — have Tomo rebuild it` | A `schema_version` 5 set lacks a [guard field](#stale-write-guards) that version requires. Hashi will not run it unguarded | Have Tomo build the set again |
 | `/actions/4: I05 depends on I09, which runs later` | A `depends_on` names an action Hashi runs after the one that waits for it, so it could never be satisfied. Checked in every `schema_version` | Have Tomo build the set again |
 | `/actions/2: I03 is marked both dropped and applied` | The two flags state opposite outcomes, so Hashi trusts neither | Have Tomo build the set again, or remove the wrong flag in the `.json` by hand |
+| `/actions/1: I02 move_note.destination "../Notes/a.md" is outside the vault. Hashi runs nothing from this set` | A path in the set leaves the vault (`..`, an absolute path, a drive letter, an empty segment or an empty path) or lies in a protected folder: Obsidian's config folder, `.git/`, `.trash/` or the hooks directory (any letter case). Every path of every action is checked before the first one runs | Have Tomo build the set again. Do not edit the path by hand to get past the check |
 
 ## Symbol legend
 

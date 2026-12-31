@@ -157,8 +157,10 @@ gh attestation verify main.js --repo MMoMM-org/miyo-tomo-hashi
 - Send any data to Anthropic, Obsidian, GitHub, or any third party
 - Auto-update, phone home, or check for new versions
 - Read or write outside the configured vault (deny-list enforces
-  `.obsidian/`, `.git/`, `.trash/`, the configured hooks dir, and any
-  path that escapes the vault root — see `src/util/paths.ts`)
+  Obsidian's config folder, `.git/`, `.trash/`, the configured hooks dir,
+  in any letter case, and any path that escapes the vault root — checked
+  for every path of an instruction set before its first action runs; see
+  `src/util/paths.ts` and `src/executor/pathPreflight.ts`)
 - Open inbound network sockets when Tomo context is disabled (the default)
 - Persist any container output, chat content, or hook output beyond
   the explicit run-log file (which is metadata-only)

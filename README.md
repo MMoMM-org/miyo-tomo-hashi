@@ -81,7 +81,7 @@ Cut down on the busywork — with the peace of mind that Hashi does only what yo
 - **Stale-write guards** — from instructions `schema_version` 5 on, an action that would overwrite or delete text you changed after Tomo read it is refused instead: nothing is written, and you decide it in the Instruction Fixer with **Apply anyway** or **Drop**. See [Stale-write guards](docs/instruction-executor.md#stale-write-guards)
 - **Optional cleanup after a full apply** (off by default) — once every action of a set is handled (applied, already correct, or dropped by you), trashes its source docs and instructions doc, honouring Obsidian's *Deleted files* preference. A source whose deletion was not applied is kept
 - **Status bar 橋** indicator (idle / running / error / attention — changes wait for your decision)
-- **Path safety** — `.obsidian/`, `.git/`, `.trash/`, hooks dir, and traversal-escape paths are denied
+- **Path safety** — every path of every action is checked before a set runs: Obsidian's config folder, `.git/`, `.trash/`, the hooks dir (any letter case) and paths that leave the vault are refused, and then nothing of the set runs. See [Validation failed](docs/instruction-executor.md#3-validation-failed-alternative-to-summary)
 - **Optional hooks** — `.cjs` files in your vault, full plugin privilege, with an ask-mode disclosure modal
 - **Schema validation** — vendored Tomo schema, ajv-compiled at module load
 - **17 action kinds** — create_moc, move_note, move_asset, link_to_moc, insert_under_marker, replace_section, replace_between_markers, add_relationship, edit_note_text, edit_frontmatter, remove_up_link, resolve_dead_link, update_tracker, update_log_entry, update_log_link, delete_source, skip
