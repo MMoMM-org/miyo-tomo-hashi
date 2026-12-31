@@ -924,3 +924,61 @@ describe("linkToMoc — without new_section", () => {
 		expect(await vault.read(MOC_PATH)).toBe(doc);
 	});
 });
+
+describe("linkToMoc — new_section, heading hidden from the reader (#253)", () => {
+	const cases: ReadonlyArray<readonly [string, string]> = [
+		["an Obsidian comment", "%%\n## Topics\n- [[A]]\n%%\n"],
+		["an HTML comment", "<!--\n## Topics\n- [[A]]\n-->\n"],
+		["an HTML block", "<div>\n## Topics\n- [[A]]\n</div>\n"],
+	];
+
+	for (const [where, hiddenPart] of cases) {
+		it(`does not join a heading inside ${where}: the section is created at the anchor`, async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(MOC_PATH, `# MOC\n${hiddenPart}\n> [!info] Footer\n`);
+
+			const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+			expect(outcome.kind).toBe("applied");
+			expect(await vault.read(MOC_PATH)).toBe(
+				`# MOC\n${hiddenPart}\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n`,
+			);
+		});
+	}
+
+	it("joins the visible heading when a hidden one with the same text comes first", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "%%\n## Topics\n%%\n\n## Topics\n- [[A]]\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe(
+			"%%\n## Topics\n%%\n\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n",
+		);
+	});
+
+	it("a second entry joins the section the first one created, not the hidden heading", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "%%\n## Topics\n%%\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+		const second = await linkToMoc(sectionEntry("I02", "Two"), makeCtx(vault));
+
+		expect(second.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe(
+			"%%\n## Topics\n%%\n\n## Topics\n\n- [[One]]\n- [[Two]]\n\n> [!info] Footer\n",
+		);
+	});
+
+	it("a heading anchor inside a comment still resolves: only the join lookup changed", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "%%\n## Hidden\n%%\n");
+
+		const outcome = await linkToMoc(
+			makeAction({ anchor: { type: "heading", value: "Hidden" }, placement: "after", line_to_add: "- [[X]]" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome.kind).toBe("applied");
+	});
+});

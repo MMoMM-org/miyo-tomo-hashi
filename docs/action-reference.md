@@ -139,6 +139,7 @@ Append `- [[note]]` to a named section of a MOC. The section is identified by ca
 - The MOC **has** a heading with that text — any level, compared trimmed and without regard to case, first match wins: the entry joins the list directly below that heading. `anchor` and `placement` are not used.
 - The MOC has **no** such heading: Hashi writes `## <new_section>`, a blank line, the entry and a blank line at `anchor` + `placement` (`before` or `after`). The next entry with the same `new_section` finds that heading and joins it, so entries that share a `new_section` share one heading.
 - The heading is never written without an entry. If every entry of a section fails or is withheld, the section does not appear.
+- A heading the reader does not see does not count: one inside an Obsidian comment (`%% … %%`), an HTML comment (`<!-- … -->`) or another HTML block (CommonMark types 1 to 7). Without a visible heading, the section is created at `anchor` + `placement`. A heading `anchor` still finds such a heading ([#253](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/253)).
 
 **Outcome:**
 - `applied` — entry inserted.

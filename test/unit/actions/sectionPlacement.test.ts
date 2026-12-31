@@ -135,3 +135,13 @@ describe("entryIndex — position of the entry under the heading", () => {
 		expect(at("# MOC\n## Topics")).toBe(2);
 	});
 });
+
+describe("findHeadingSection — hidden headings (#253)", () => {
+	it("skips a heading inside a %% comment and finds the visible one", () => {
+		expect(findHeadingSection(lines("%%\n## Topics\n%%\n## Topics\n- a"), "Topics")?.headingLine).toBe(3);
+	});
+
+	it("returns null when the only heading is inside an HTML block", () => {
+		expect(findHeadingSection(lines("<details>\n## Topics\n</details>"), "Topics")).toBeNull();
+	});
+});

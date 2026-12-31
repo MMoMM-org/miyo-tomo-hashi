@@ -14,6 +14,7 @@
  * [ref: spec 009 SDD/ADR-9; PRD/F5-AC4, F5-AC5, F5-AC6]
  */
 
+import { hiddenLineMask } from "./hiddenText.js";
 import { nonBodyLineMask, parseHeadings } from "./markdownStructure.js";
 
 export interface HeadingSection {
@@ -35,12 +36,16 @@ function comparable(text: string): string {
 /**
  * The section of the first heading whose text is `text`, at any level, or null.
  * `lines` is the note split on `\n`; the empty string a final line break leaves
- * is not a line of the section.
+ * is not a line of the section. A heading Obsidian does not show (inside a
+ * `%% … %%` comment or an HTML block) is not looked up: an entry joining it
+ * would land in hidden text (#253). It still ends a section above it, as the
+ * shared heading parse reads it.
  */
 export function findHeadingSection(lines: readonly string[], text: string): HeadingSection | null {
 	const wanted = comparable(text);
 	const headings = parseHeadings(lines);
-	const found = headings.find((h) => comparable(h.heading) === wanted);
+	const hidden = hiddenLineMask(lines);
+	const found = headings.find((h) => !hidden[h.line] && comparable(h.heading) === wanted);
 	if (found === undefined) return null;
 
 	const next = headings.find((h) => h.line > found.line && h.level <= found.level);
