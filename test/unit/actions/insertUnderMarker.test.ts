@@ -449,6 +449,25 @@ describe("insertUnderMarker — a block with headings is not inserted twice", ()
 		expect(await vault.read(PATH)).toBe(once);
 	});
 
+	it.each([
+		["inside a heading section", { placement: "inside" }],
+		["after a heading", { placement: "after" }],
+		["before a heading", { placement: "before" }],
+	] as Array<[string, Partial<InsertUnderMarkerAction>]>)(
+		"%s: a block with a lead-in line before its heading is not inserted twice",
+		async (_label, overrides) => {
+			const vault = new FakeVaultFS();
+			await vault.create(PATH, headingDoc);
+			const action = makeAction({ content: "Weekly review:\n## Review 2026-12-30\n- Shipped X", ...overrides });
+
+			expect(await insertUnderMarker(action, makeCtx(vault))).toEqual({ kind: "applied" });
+			const once = await vault.read(PATH);
+
+			expect(await insertUnderMarker(action, makeCtx(vault))).toEqual({ kind: "skipped-already" });
+			expect(await vault.read(PATH)).toBe(once);
+		},
+	);
+
 	it("still inserts when the copy sits in another section", async () => {
 		const doc = ["# Dev Log", "## Captures", "- old", "## Other", "## Review 2026-12-30", "- x"].join("\n");
 		const vault = new FakeVaultFS();

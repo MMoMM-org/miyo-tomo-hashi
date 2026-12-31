@@ -168,7 +168,7 @@ Insert a multi-line markdown block beneath a marker in **any** vault note (the `
 
 **Outcome:**
 - `applied` — block inserted.
-- `skipped-already` — a byte-identical block is already present **in the section it would land in**: the whole heading section for `inside` + heading, otherwise the lines between the headings around the insert point. The same block elsewhere in the note does not count. A block that holds headings itself, such as a `/review` section, also counts as present when its copy starts at the insert point (`after`, `inside`) or ends there (`before`): that is where an earlier run left it ([#251](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/251)).
+- `skipped-already` — a byte-identical block is already present **in the section it would land in**: the whole heading section for `inside` + heading, otherwise the lines between the headings around the insert point. The same block elsewhere in the note does not count. A block that holds headings itself, such as a `/review` section, also counts as present when a copy touches or covers the insert point: that is where an earlier run left it ([#251](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/251)).
 - `failed` — target missing, anchor value null, marker not resolvable, a heading anchor whose text occurs more than once in the note (`ambiguous anchor`), or `inside` + `line`/`block`. File untouched.
 - `failed` (refused) — the note already has a line for `expected_absent_marker`. File untouched.
 
