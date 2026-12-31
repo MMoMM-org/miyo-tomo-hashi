@@ -4,9 +4,13 @@
  * Single source of truth for the validation pipeline that every
  * vault-mutating action runs before touching the filesystem:
  *   schema → normalize → contain → denyList → payloadGuard → execute
- * (PRD F9). Callers: InstructionExecutor (vault writes), action
- * handlers, FsHookLoader (hooks dir resolution). Each helper is pure
- * and synchronous so the executor can pre-flight without I/O.
+ * (PRD F9). Callers of normalizeAndContain / denyListMatch:
+ * executor/pathPreflight (every action path, before a set runs),
+ * executor/fullApplyCleanup (tomo.sources and delete_source paths) and
+ * ide-bridge/tools/openFile. The action handlers take their paths as the
+ * pre-flight passed them; FsHookLoader and the settings fields validate their
+ * own paths. Each helper is pure and synchronous so the executor can
+ * pre-flight without I/O.
  *
  * Review L15 — file-level "why" header per Constitution L2.
  */

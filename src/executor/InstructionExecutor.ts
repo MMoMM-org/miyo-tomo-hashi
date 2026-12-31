@@ -308,10 +308,13 @@ export class InstructionExecutor {
 			// Silent mode has no modal to drive close → return to idle for next run.
 			// Confirm/auto-run keep the validation-failed state until the modal's
 			// Close handler signals idle (otherwise the modal blanks).
+			const [message] = perFileFailures.values();
 			if (mode === "silent") {
 				this.state.set({ kind: "idle" });
+				// Silent mode has no modal, so without a notice a refused set
+				// would just not run. Sticky: the user has to act on it.
+				this.notify(silentValidationNotice(perFileFailures), { sticky: true });
 			}
-			const [message] = perFileFailures.values();
 			return {
 				counts: buildCounts({}, 0),
 				outcome: { kind: "failed", reason: message ?? "Instruction set not valid" },
@@ -741,6 +744,7 @@ export class InstructionExecutor {
 						this.settings.tomoInboxFolder,
 						// Spec 009 F4-AC6: the source of a deletion that is not applied stays.
 						withheldDeletionSources(source.instructionSet.actions, completedIds),
+						this.configDir,
 					);
 					this.debug(
 						`cleanup ${source.sourcePath} — trashed=${report.trashed.length}, warnings=${report.warnings.length}`,
@@ -882,6 +886,19 @@ export class InstructionExecutor {
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * The notice of a silent run in which no set passed validation: the first
+ * reason, and how many sets were not run.
+ */
+function silentValidationNotice(perFileFailures: ReadonlyMap<string, string>): string {
+	const [first] = perFileFailures.entries();
+	if (first === undefined) return "Hashi: nothing was run";
+	const [fileId, message] = first;
+	const others = perFileFailures.size - 1;
+	const more = others > 0 ? ` (and ${others} more set${others === 1 ? "" : "s"})` : "";
+	return `Hashi: ${fileId} was not run${more}. ${message}`;
+}
 
 function formatHookMessages(
 	phase: "before" | "after",

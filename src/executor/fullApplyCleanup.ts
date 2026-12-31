@@ -95,6 +95,8 @@ export async function cleanupFullyAppliedSet(
 	hooksDir: string,
 	inboxFolder: string,
 	withheldSources: ReadonlySet<string>,
+	/** The vault's config folder (`Vault#configDir`); "" leaves only the fixed deny list. */
+	configDir = "",
 ): Promise<CleanupReport> {
 	const mdPath = derivePeerPath(jsonPath);
 	const trashed: string[] = [];
@@ -131,7 +133,11 @@ export async function cleanupFullyAppliedSet(
 		const seen = new Set<string>([mdPath, jsonPath]);
 		for (const raw of sources) {
 			const safe = normalizeAndContain(raw);
-			if (!safe.ok || safe.vaultRelativePath === "" || denyListMatch(safe.vaultRelativePath, hooksDir)) {
+			const denied =
+				safe.ok &&
+				(denyListMatch(safe.vaultRelativePath, hooksDir) ||
+					(configDir !== "" && denyListMatch(safe.vaultRelativePath, configDir)));
+			if (!safe.ok || safe.vaultRelativePath === "" || denied) {
 				warnings.push(`unsafe source path skipped: ${raw}`);
 				continue;
 			}

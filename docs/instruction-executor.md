@@ -85,7 +85,7 @@ The progress view uses a **fast-path renderer** for `running → running` transi
 
 ### 3'. Validation failed (alternative to Summary)
 
-If schema validation fails for one or more files at planner-time, no actions run; the modal jumps to a validation-failed view that lists each rejected file with its error message. Other valid files in a batch still execute.
+If schema validation fails for one or more files at planner-time, no actions run; the modal jumps to a validation-failed view that lists each rejected file with its error message. Other valid files in a batch still execute. In **Silent** mode there is no modal: when no file passes, a notice that stays until you dismiss it names the first rejected file and its message.
 
 Four checks refuse a whole set with a message of their own:
 
