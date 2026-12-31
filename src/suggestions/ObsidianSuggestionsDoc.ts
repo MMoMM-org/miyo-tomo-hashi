@@ -169,6 +169,9 @@ function courtesyMdPath(docPath: string): string {
 //      `tomo:` block (state + run_id) must never be stripped or rewritten.
 //      Hashi can't faithfully regenerate it (no tomo_version/updated_at, plus
 //      foreign linter lines), so it carries the original block through.
+//      One line is Hashi's: `tomo-hashi-rendered: true` (#255). Tomo takes the
+//      JSON whenever it is there, also when the JSON equals the one it wrote,
+//      because the page below is Hashi's summary, not Tomo's view.
 //   2. A body-level `- [x] Approved` line — Tomo's Pass-2 gate (regex
 //      `^- [x] Approved`). Save is the whole-run approve, so it is always
 //      written checked; the text after "Approved" is irrelevant to Tomo.
@@ -185,8 +188,9 @@ function courtesyMdPath(docPath: string): string {
  */
 export function composeCourtesyMarkdown(existing: string | null, model: EditModel): string {
 	const { doc } = model;
-	const frontmatter =
-		(existing === null ? null : extractFrontmatter(existing)) ?? reconstructFrontmatter(doc);
+	const frontmatter = withRenderedMark(
+		(existing === null ? null : extractFrontmatter(existing)) ?? reconstructFrontmatter(doc),
+	);
 	return [
 		frontmatter,
 		"",
@@ -214,6 +218,26 @@ export function composeCourtesyMarkdown(existing: string | null, model: EditMode
 export function extractFrontmatter(md: string): string | null {
 	const match = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(md);
 	return match === null ? null : match[0].replace(/\s+$/, "");
+}
+
+/** The frontmatter key that tells Tomo Hashi rendered the page (#255). */
+const RENDERED_MARK_KEY = "tomo-hashi-rendered";
+const RENDERED_MARK_LINE_RE = new RegExp(`^${RENDERED_MARK_KEY}:.*$`);
+
+/**
+ * `frontmatter` (both fences, as `extractFrontmatter` returns it) with
+ * `tomo-hashi-rendered: true`. A top-level line with that key is set in its
+ * place; without one the line goes before the closing fence. Every other line
+ * stays verbatim, in the block's own line endings.
+ */
+function withRenderedMark(frontmatter: string): string {
+	const eol = frontmatter.includes("\r\n") ? "\r\n" : "\n";
+	const lines = frontmatter.split(eol);
+	const mark = `${RENDERED_MARK_KEY}: true`;
+	const existing = lines.findIndex((line, i) => i > 0 && i < lines.length - 1 && RENDERED_MARK_LINE_RE.test(line));
+	if (existing === -1) lines.splice(lines.length - 1, 0, mark);
+	else lines[existing] = mark;
+	return lines.join(eol);
 }
 
 /**

@@ -172,6 +172,9 @@ count, and a preview of the composed block that will be inserted.
 
 - Preserves the `.md`'s **frontmatter verbatim** — Tomo discovers the run by its
   `tomo.state: pending-approval` frontmatter, so it is never stripped or rewritten.
+  Hashi adds one line, `tomo-hashi-rendered: true`: the page below it is now Hashi's
+  summary, so Tomo reads the JSON, even when you changed a decision and changed it back
+  ([#255](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/255)).
 - Flips the Pass-2 gate to `- [x] Approved` — because saving from the editor **is** the
   approval.
 - Never recomputes `emit_digest`. The stale digest is exactly how Tomo learns the JSON was
