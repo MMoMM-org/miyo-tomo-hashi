@@ -7,7 +7,7 @@
  * Covers happy paths + every failure/denial path (Constitution L1 Testing —
  * happy path + rejection):
  *   - bare unlink, aliased unlink (display kept), embed unlink
- *   - bare repoint, aliased repoint (display preserved)
+ *   - bare repoint, aliased repoint (display preserved), embed repoint (embed kept)
  *   - multi-occurrence: every hit replaced
  *   - regex-special-char targets matched literally (parens, slash path)
  *   - whole-target matching: a longer link surviving a shorter target
@@ -105,6 +105,32 @@ describe("resolveDeadLink — repoint", () => {
 
 		expect(outcome.kind).toBe("applied");
 		expect(await vault.read(PATH)).toBe("See [[023 Sparks (MOC)|Nice]] for more.");
+	});
+
+	it("embed repoint keeps the embed: ![[t]] -> ![[New]]", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, "Intro\n![[023 Sparks MOC]]\nSee [[023 Sparks MOC]].");
+
+		const outcome = await resolveDeadLink(
+			makeAction({ replace: "[[023 Sparks (MOC)]]" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(PATH)).toBe("Intro\n![[023 Sparks (MOC)]]\nSee [[023 Sparks (MOC)]].");
+	});
+
+	it("aliased embed repoint keeps the embed and the display: ![[t|300]] -> ![[New|300]]", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, "![[023 Sparks MOC|300]]");
+
+		const outcome = await resolveDeadLink(
+			makeAction({ replace: "[[023 Sparks (MOC)]]" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome.kind).toBe("applied");
+		expect(await vault.read(PATH)).toBe("![[023 Sparks (MOC)|300]]");
 	});
 });
 

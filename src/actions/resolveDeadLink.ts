@@ -85,14 +85,14 @@ function extractNewTarget(replace: string): string {
 
 /**
  * Build a regex matching every wikilink occurrence of `target` — bare,
- * aliased, or embedded. The `!?` embed marker is matched but NOT captured
- * (it's dropped along with the brackets on replace). Group 1 is the optional
- * `|display` alias tail (undefined when absent); group 2 is the display text
- * itself.
+ * aliased, or embedded. Group 1 is the `!` embed marker ("" when absent): an
+ * unlink drops it with the brackets, a repoint keeps it, so an embed stays an
+ * embed. Group 2 is the optional `|display` alias tail (undefined when
+ * absent); group 3 is the display text itself.
  */
 function buildLinkRegex(target: string): RegExp {
 	const escaped = escapeRegExp(target);
-	return new RegExp(`!?\\[\\[${escaped}(\\|([^\\]]*))?\\]\\]`, "g");
+	return new RegExp(`(!?)\\[\\[${escaped}(\\|([^\\]]*))?\\]\\]`, "g");
 }
 
 /**
@@ -110,16 +110,19 @@ function applyResolve(
 	const newTarget = replace === "" ? null : extractNewTarget(replace);
 	let changed = false;
 
-	const newBody = body.replace(re, (_full: string, aliasTail: string | undefined, display: string | undefined) => {
-		changed = true;
-		const hasAlias = aliasTail !== undefined;
-		if (newTarget === null) {
-			// Unlink: keep the display text when aliased, else the bare target.
-			return hasAlias ? (display ?? "") : target;
-		}
-		// Repoint: preserve any display.
-		return hasAlias ? `[[${newTarget}|${display ?? ""}]]` : `[[${newTarget}]]`;
-	});
+	const newBody = body.replace(
+		re,
+		(_full: string, embed: string, aliasTail: string | undefined, display: string | undefined) => {
+			changed = true;
+			const hasAlias = aliasTail !== undefined;
+			if (newTarget === null) {
+				// Unlink: keep the display text when aliased, else the bare target.
+				return hasAlias ? (display ?? "") : target;
+			}
+			// Repoint: keep the embed marker and any display.
+			return hasAlias ? `${embed}[[${newTarget}|${display ?? ""}]]` : `${embed}[[${newTarget}]]`;
+		},
+	);
 
 	return { content: head + newBody, changed };
 }
