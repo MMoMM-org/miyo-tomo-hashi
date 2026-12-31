@@ -145,3 +145,13 @@ describe("findHeadingSection — hidden headings (#253)", () => {
 		expect(findHeadingSection(lines("<details>\n## Topics\n</details>"), "Topics")).toBeNull();
 	});
 });
+
+describe("findHeadingSection — the visible heading text (review of #254)", () => {
+	it("compares without an inline %% comment", () => {
+		expect(findHeadingSection(lines("## Topics %%note%%\n- a"), "Topics")?.headingLine).toBe(0);
+	});
+
+	it("compares without a comment the heading line opens", () => {
+		expect(findHeadingSection(lines("## Topics %%\nhidden\n%%"), "Topics")?.headingLine).toBe(0);
+	});
+});

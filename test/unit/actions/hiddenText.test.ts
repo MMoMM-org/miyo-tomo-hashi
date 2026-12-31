@@ -137,3 +137,13 @@ describe("hiddenLineMask — type 7 after a heading (review of #254)", () => {
 		expect(hidden("> a\n<span>\n## X")).toEqual([]);
 	});
 });
+
+describe("hiddenLineMask — whichever opens first wins (review of #254)", () => {
+	it("a %% inside an HTML comment opens no Obsidian comment", () => {
+		expect(hidden("<!--\n%%\n-->\n## X\n## Y")).toEqual([0, 1, 2]);
+	});
+
+	it("a %% inside an HTML block opens no Obsidian comment", () => {
+		expect(hidden("<div>\n%%\n</div>\n\n## X")).toEqual([0, 1, 2]);
+	});
+});

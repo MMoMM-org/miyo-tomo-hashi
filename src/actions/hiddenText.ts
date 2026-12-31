@@ -122,38 +122,6 @@ function indentedCodeMask(lines: readonly string[], skip: readonly boolean[]): b
 	return mask;
 }
 
-/** Mark each line that belongs to a CommonMark HTML block (types 1–7). */
-function htmlBlockMask(lines: readonly string[], skip: readonly boolean[]): boolean[] {
-	const mask = new Array<boolean>(lines.length).fill(false);
-	let inParagraph = false;
-	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i] ?? "";
-		if (skip[i]) {
-			inParagraph = false;
-			continue;
-		}
-		const start = htmlBlockStart(line, inParagraph);
-		if (start === null) {
-			// A heading is no paragraph: a type-7 block may follow it directly.
-			// A list item or a quote is: its next line continues it (CommonMark
-			// lazy continuation), so no type-7 block starts there.
-			inParagraph = !isBlank(line) && !ATX_HEADING_RE.test(line);
-			continue;
-		}
-		// The block runs to its end condition; the line that meets it belongs to it.
-		let end = i;
-		if ("until" in start) {
-			while (end < lines.length - 1 && !start.until(lines[end] ?? "")) end++;
-		} else {
-			while (end < lines.length - 1 && !isBlank(lines[end + 1] ?? "") && !skip[end + 1]) end++;
-		}
-		for (let j = i; j <= end; j++) mask[j] = true;
-		i = end;
-		inParagraph = false;
-	}
-	return mask;
-}
-
 /**
  * Whether a comment is open at the end of `line`, given whether one was open
  * at its start. Outside a comment an inline code span is skipped whole: a
@@ -200,29 +168,54 @@ function closingRun(line: string, from: number, length: number): number {
 	return -1;
 }
 
-/** Mark each line that starts inside an Obsidian `%% … %%` comment. */
-function obsidianCommentMask(lines: readonly string[], skip: readonly boolean[]): boolean[] {
-	const mask = new Array<boolean>(lines.length).fill(false);
-	let open = false;
-	for (let i = 0; i < lines.length; i++) {
-		if (skip[i]) continue;
-		mask[i] = open;
-		open = commentOpenAfter(lines[i] ?? "", open);
-	}
-	return mask;
-}
-
 /**
  * Mark each line Obsidian does not show as Markdown: inside a `%% … %%`
- * comment or part of an HTML block. A line inside both is marked once.
+ * comment or part of an HTML block. One pass, because whichever opens first
+ * hides the other's syntax: a `<div>` inside a comment opens no block, and a
+ * `%%` inside an HTML comment or block opens no comment. A line counts as
+ * hidden when it starts inside a comment or belongs to an HTML block.
  */
 export function hiddenLineMask(lines: readonly string[]): boolean[] {
 	const view = lines.map((line) => line.replace(/\r$/, ""));
 	const nonBody = nonBodyLineMask(view);
 	const code = indentedCodeMask(view, nonBody);
-	const skip = nonBody.map((s, i) => s || (code[i] ?? false));
-	const comments = obsidianCommentMask(view, skip);
-	// A `<div>` inside a `%%` comment opens no block: comments are read first.
-	const html = htmlBlockMask(view, skip.map((s, i) => s || (comments[i] ?? false)));
-	return view.map((_, i) => (comments[i] ?? false) || (html[i] ?? false));
+	const mask = new Array<boolean>(view.length).fill(false);
+
+	let comment = false;
+	let block: BlockEnd | null = null;
+	let inParagraph = false;
+	for (let i = 0; i < view.length; i++) {
+		const line = view[i] ?? "";
+		// A block that runs to a blank line ends before one, and before code.
+		if (block !== null && "untilBlank" in block && (isBlank(line) || nonBody[i] || code[i])) block = null;
+		if (nonBody[i] || code[i]) {
+			inParagraph = false;
+			continue;
+		}
+		if (comment) {
+			mask[i] = true;
+			comment = commentOpenAfter(line, true);
+			inParagraph = false;
+			continue;
+		}
+		if (block !== null) {
+			mask[i] = true;
+			if ("until" in block && block.until(line)) block = null;
+			continue;
+		}
+		const start = htmlBlockStart(line, inParagraph);
+		if (start !== null) {
+			// The line that meets the end condition belongs to the block.
+			mask[i] = true;
+			block = "until" in start && start.until(line) ? null : start;
+			inParagraph = false;
+			continue;
+		}
+		comment = commentOpenAfter(line, false);
+		// A heading is no paragraph: a type-7 block may follow it directly.
+		// A list item or a quote is: its next line continues it (CommonMark
+		// lazy continuation), so no type-7 block starts there.
+		inParagraph = !isBlank(line) && !ATX_HEADING_RE.test(line);
+	}
+	return mask;
 }

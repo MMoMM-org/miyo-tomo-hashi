@@ -1012,3 +1012,23 @@ describe("linkToMoc — new_section never written into hidden text (review of #2
 		);
 	});
 });
+
+describe("linkToMoc — new_section entry never written into hidden text (review of #254)", () => {
+	for (const [where, moc] of [
+		["a comment opened on the heading line", "## Topics %%\n- [[Hidden]]\n%%\n"],
+		["a comment opened on the last list item", "## Topics\n- [[A]] %%\n- [[Hidden]]\n%%\n"],
+	] as const) {
+		it(`fails instead of writing into ${where}`, async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(MOC_PATH, moc);
+
+			const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+			expect(outcome).toEqual({
+				kind: "failed",
+				reason: "new_section: the place for the entry under the heading is in hidden text",
+			});
+			expect(await vault.read(MOC_PATH)).toBe(moc);
+		});
+	}
+});
