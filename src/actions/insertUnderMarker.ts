@@ -150,7 +150,16 @@ function insertBlock(
 	const scope = scopeStart === null ? spanBetweenHeadings(headings, insertIndex) : null;
 	const from = scopeStart ?? scope!.from;
 	const to = scopeStart === null ? scope!.to : insertIndex;
-	if (blockAlreadyPresent(content, blockLines, from, to)) {
+	// A block that holds headings itself (a /review section) crosses that
+	// span, so it is also found where an earlier run left it: any copy that
+	// touches or covers the insert point. One window for every placement,
+	// because where the copy sits relative to the point depends on the block:
+	// after/inside leave it starting there, before leaves it ending there, and
+	// inside + heading with a lead-in line leaves the point inside the copy,
+	// since the block's own heading ends the section.
+	const n = blockLines.length;
+	const atInsertPoint = blockAlreadyPresent(content, blockLines, insertIndex - n, insertIndex + n);
+	if (blockAlreadyPresent(content, blockLines, from, to) || atInsertPoint) {
 		return { kind: "skipped-already" };
 	}
 

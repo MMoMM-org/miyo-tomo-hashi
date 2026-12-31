@@ -424,6 +424,64 @@ describe("insertUnderMarker — duplicate check is section-scoped", () => {
 	});
 });
 
+// Tomo handoff 2026-12-30: a block that holds headings itself (a /review
+// section) crosses the heading span the duplicate check used, so a second run
+// inserted Hashi's own result again.
+describe("insertUnderMarker — a block with headings is not inserted twice", () => {
+	const reviewBlock = "## Review 2026-12-30\n\n### Done\n- Shipped X\n\n### Next\n- Y";
+	const cases: Array<[string, string, Partial<InsertUnderMarkerAction>]> = [
+		["after a heading", headingDoc, { placement: "after" }],
+		["before a heading", headingDoc, { placement: "before" }],
+		["inside a heading section", headingDoc, { placement: "inside" }],
+		["inside a heading section that runs to the end", headingDocEof, { placement: "inside" }],
+		["after a callout", calloutDoc, { placement: "after", anchor: { type: "callout", value: "[!note] Captures" } }],
+	];
+
+	it.each(cases)("%s: the second run is skipped-already and writes nothing", async (_label, doc, overrides) => {
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+		const action = makeAction({ content: reviewBlock, ...overrides });
+
+		expect(await insertUnderMarker(action, makeCtx(vault))).toEqual({ kind: "applied" });
+		const once = await vault.read(PATH);
+
+		expect(await insertUnderMarker(action, makeCtx(vault))).toEqual({ kind: "skipped-already" });
+		expect(await vault.read(PATH)).toBe(once);
+	});
+
+	it.each([
+		["inside a heading section", { placement: "inside" }],
+		["after a heading", { placement: "after" }],
+		["before a heading", { placement: "before" }],
+	] as Array<[string, Partial<InsertUnderMarkerAction>]>)(
+		"%s: a block with a lead-in line before its heading is not inserted twice",
+		async (_label, overrides) => {
+			const vault = new FakeVaultFS();
+			await vault.create(PATH, headingDoc);
+			const action = makeAction({ content: "Weekly review:\n## Review 2026-12-30\n- Shipped X", ...overrides });
+
+			expect(await insertUnderMarker(action, makeCtx(vault))).toEqual({ kind: "applied" });
+			const once = await vault.read(PATH);
+
+			expect(await insertUnderMarker(action, makeCtx(vault))).toEqual({ kind: "skipped-already" });
+			expect(await vault.read(PATH)).toBe(once);
+		},
+	);
+
+	it("still inserts when the copy sits in another section", async () => {
+		const doc = ["# Dev Log", "## Captures", "- old", "## Other", "## Review 2026-12-30", "- x"].join("\n");
+		const vault = new FakeVaultFS();
+		await vault.create(PATH, doc);
+
+		const outcome = await insertUnderMarker(
+			makeAction({ placement: "after", content: "## Review 2026-12-30\n- x" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({ kind: "applied" });
+	});
+});
+
 // Tomo handoff 2026-12-21 (Ask 2.4): a heading anchor that occurs twice is
 // ambiguous. First-match-wins would edit a section Tomo may not have meant.
 describe("insertUnderMarker — ambiguous and frontmatter anchors", () => {
