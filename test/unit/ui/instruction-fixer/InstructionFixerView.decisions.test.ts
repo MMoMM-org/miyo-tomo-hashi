@@ -105,6 +105,22 @@ const I05: Action = {
 	expected: "open",
 };
 
+/** A source with text between its first two `---` lines (#257). */
+const TOP_NOTE = "inbox/Top.md";
+const I06: Action = {
+	action: "delete_source",
+	id: "I06",
+	source_path: TOP_NOTE,
+	reason: "filed",
+	depends_on: [],
+	expected_body_sha256: "0".repeat(64),
+};
+const REFUSED_I06: ActionOutcome = {
+	kind: "failed",
+	reason: refusalReason("delete_source", "text_at_top", TOP_NOTE),
+	refusal: { field: "text_at_top", path: TOP_NOTE },
+};
+
 const REFUSED_I05: ActionOutcome = {
 	kind: "failed",
 	reason: refusalReason("edit_frontmatter", "expected", BOARD),
@@ -123,6 +139,7 @@ function outcomes(): Map<string, ActionOutcome> {
 		["I02", { kind: "skipped-dependency", dependsOn: "I01" }],
 		["I03", { kind: "failed", reason: "Source missing — nothing to move" }],
 		["I05", REFUSED_I05],
+		["I06", REFUSED_I06],
 		[
 			"I04",
 			{
@@ -209,6 +226,7 @@ function makeHarness(actions: readonly Action[] = [I01, I02, I03, I04]): Harness
 	const notes = new Map<string, string>([
 		[TOPIC, "# Topic\nup:: [[Home]] [[Mine]]\n"],
 		[BOARD, "# Board\n## Log\n- tomo:: [[Mine]]\n"],
+		[TOP_NOTE, "---\r\nA paragraph\r\nstatus: x\r\n---\r\nBody\r\n"],
 	]);
 	const calls: string[] = [];
 	const partial = { sets };
@@ -579,6 +597,67 @@ describe("Instruction Fixer — Apply anyway", () => {
 		run.resolve(REFUSED_I01);
 		await settle();
 		expect(cardButton(h.view, "I04", "Drop")?.disabled).toBe(false);
+	});
+});
+
+describe("Instruction Fixer — text between the first two --- lines (#257)", () => {
+	it("shows that text beside Tomo's proposal and offers Apply anyway and Drop", async () => {
+		const h = await opened([I06]);
+
+		expect(paneTexts(h.view, "I06")).toEqual(["A paragraph\nstatus: x", "(delete this note)"]);
+		expect(card(h.view, "I06").querySelector(".hashi-if-refusal-head")?.textContent).toBe(
+			`Text between the first two --- lines — ${TOP_NOTE}`,
+		);
+		expect(cardButton(h.view, "I06", "Apply anyway")?.disabled).toBe(false);
+		expect(cardButton(h.view, "I06", "Drop")?.disabled).toBe(false);
+	});
+
+	it("asks before deleting, in its own words", async () => {
+		const h = await opened([I06]);
+
+		press(h.view, "I06", "Apply anyway");
+		await settle();
+
+		expect(lastDialog().message).toBe(
+			`Delete ${TOP_NOTE} with the text between its first two --- lines? Only this note is deleted. ` +
+				"Changes that depend on it wait for the next run.",
+		);
+		expect(h.calls).toEqual([]);
+	});
+
+	it("on confirm writes nothing to the set and runs the action with the shown text accepted", async () => {
+		const h = await opened([I06]);
+
+		press(h.view, "I06", "Apply anyway");
+		await lastDialog().confirm();
+		await settle();
+
+		expect(h.calls).toEqual(["execute I06"]);
+		expect(h.deps.patchAction).not.toHaveBeenCalled();
+		expect(h.deps.executeAction).toHaveBeenCalledWith(DOC_PATH, "I06", {
+			acceptedTextAtTop: "A paragraph\nstatus: x",
+		});
+	});
+
+	it("runs nothing when the text changed between show and confirm", async () => {
+		const h = await opened([I06]);
+
+		press(h.view, "I06", "Apply anyway");
+		h.notes.set(TOP_NOTE, "---\nAnother paragraph\n---\nBody\n");
+		await lastDialog().confirm();
+		await settle();
+
+		expect(h.calls).toEqual([]);
+		expect(paneTexts(h.view, "I06")[0]).toBe("Another paragraph");
+	});
+
+	it("drops it like any other refusal", async () => {
+		const h = await opened([I06]);
+
+		press(h.view, "I06", "Drop");
+		await settle();
+
+		expect(h.calls).toEqual(["drop I06"]);
 	});
 });
 

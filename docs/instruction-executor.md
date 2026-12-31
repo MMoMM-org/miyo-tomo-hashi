@@ -154,7 +154,7 @@ Tomo builds an instruction set from what your notes held when it read them. You 
 | [`update_tracker`](action-reference.md#update_tracker) | `expected_value` | The tracker's current value (not for a checkbox tracker) |
 | [`replace_section`](action-reference.md#replace_section) | `expected_section_sha256` | The body of the section it overwrites |
 | [`replace_between_markers`](action-reference.md#replace_between_markers) | `expected_block_sha256` | The lines between the two markers |
-| [`delete_source`](action-reference.md#delete_source) | `expected_body_sha256` | The body of the Markdown note it trashes |
+| [`delete_source`](action-reference.md#delete_source) | `expected_body_sha256` | The body of the Markdown note it trashes, and that the part between its first two `---` lines holds properties only (refused as `text_at_top`, [#257](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/257)) |
 | [`insert_under_marker`](action-reference.md#insert_under_marker) | `expected_absent_marker` (optional) | The note has no line for that marker yet |
 | [`edit_frontmatter`](action-reference.md#edit_frontmatter) | `expected` / `expected_absent` | The property's value, or its absence (every `schema_version`) |
 

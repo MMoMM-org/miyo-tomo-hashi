@@ -142,6 +142,13 @@ function ready(reading: RefusalReading): { text: string; value: string } {
 // --- refusalDecisionFor --------------------------------------------------------
 
 describe("refusalDecisionFor", () => {
+	it("offers the text-at-top decision for a delete_source refused on text_at_top (#257)", () => {
+		expect(decisionOf(DELETION, "text_at_top", "inbox/Kanban.md")).toEqual({
+			kind: "text-at-top",
+			path: "inbox/Kanban.md",
+		});
+	});
+
 	it("offers the expectation decision for a refused guarded action", () => {
 		const decision = decisionOf(RELATIONSHIP, "expected_line", "notes/Topic.md");
 		expect(decision.kind).toBe("expectation");
@@ -265,6 +272,13 @@ describe("readCurrent — the live current text per guarded kind (F6-AC2)", () =
 		const reading = await readCurrent(reader({ "inbox/Kanban.md": content }), DELETION, decision);
 		expect(ready(reading).text).toBe(canonicalBody(content));
 		expect(ready(reading).value).toBe(sha256Hex(canonicalBody(content)));
+	});
+
+	it("delete_source on text_at_top: the lines between the fences, without the CRLF ends (#257)", async () => {
+		const decision = readableOf(DELETION, "text_at_top", "inbox/Kanban.md");
+		const content = "---\r\nMy note\r\ntags: a\r\n---\r\nBody\r\n";
+		const reading = await readCurrent(reader({ "inbox/Kanban.md": content }), DELETION, decision);
+		expect(ready(reading)).toEqual({ text: "My note\ntags: a", value: "My note\ntags: a" });
 	});
 
 	it("insert_under_marker: the existing marker line", async () => {

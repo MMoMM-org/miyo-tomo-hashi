@@ -735,12 +735,12 @@ export default class TomoHashiPlugin extends Plugin {
 						readNote: (path) => vault.read(path),
 						patchAction: (docPath, actionId, patch) =>
 							markActionFields(vault, docPath, actionId, patch),
-						executeAction: async (docPath, actionId) => {
+						executeAction: async (docPath, actionId, options) => {
 							const executor = this.executor;
 							if (executor === null) {
 								return { kind: "failed", reason: "Hashi is still loading — try again in a moment." };
 							}
-							return executor.executeAction(docPath, actionId);
+							return executor.executeAction(docPath, actionId, options);
 						},
 						dropAction: (docPath, actionId) => markActionDropped(vault, docPath, actionId),
 						docExists: (docPath) => vault.exists(docPath),

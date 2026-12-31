@@ -24,6 +24,9 @@
  *      expectation taken from a later read would approve a text nobody read;
  *   4. run that one action. The handler's own guard is the authority: a change
  *      after step 2 is refused there, exactly like any other refusal.
+ * A `text_at_top` refusal (#257) has no expectation to write: step 3 writes
+ * nothing, and step 4 hands the SHOWN text to the run, which deletes the note
+ * only while that very text is at its top. The hash check still runs.
  *
  * Drop writes `dropped: true`, without confirmation and without undo (owner,
  * 2026-12-27) — and not while a run is active anywhere: a run that goes on to
@@ -35,6 +38,7 @@
  * (the same reason a re-run reloads — view Decision 5).
  */
 
+import type { ExecuteActionOptions } from "../../executor/InstructionExecutor.js";
 import type { ActionOutcome } from "../../executor/state.js";
 import type { Action } from "../../schema/types.js";
 import type { InstructionFixerModel } from "../../vault/InstructionSetDoc.js";
@@ -43,6 +47,7 @@ import { NO_TRUSTED_SIGNAL, type OutcomeResolution } from "./outcomeSource.js";
 import {
 	CHANGED_AGAIN_TEXT,
 	DEPENDENCY_TEXT,
+	offersApplyAnyway,
 	readCurrent,
 	refusalDecisionFor,
 	RUN_IN_PROGRESS_TEXT,
@@ -63,7 +68,7 @@ export interface FixerDecisionDeps {
 	/** `markActionFields`: rejects on an unknown id or a malformed set file. */
 	patchAction(docPath: string, actionId: string, patch: Partial<Action>): Promise<void>;
 	/** `InstructionExecutor.executeAction`: silent, one action, never rejects. */
-	executeAction(docPath: string, actionId: string): Promise<ActionOutcome>;
+	executeAction(docPath: string, actionId: string, options?: ExecuteActionOptions): Promise<ActionOutcome>;
 	/** `markActionDropped`: false when nothing was written. */
 	dropAction(docPath: string, actionId: string): Promise<boolean>;
 	/** Whether the set file is still there (the clean-up may trash it). */
@@ -229,7 +234,7 @@ export class RefusalDecisions {
 		const snap = this.host.snapshot();
 		if (snap === null || this.host.blocked() !== null) return;
 		const target = targetOf(snap, actionId);
-		if (target === null || target.decision.kind !== "expectation") return;
+		if (target === null || !offersApplyAnyway(target.decision)) return;
 		const reading = this.reading(actionId);
 		if (reading.status !== "ready") return;
 
@@ -239,8 +244,11 @@ export class RefusalDecisions {
 		const { session } = snap;
 		this.host.confirm(
 			CONFIRM_TITLE,
-			`Overwrite the current text in ${target.decision.path} with Tomo's proposal? ` +
-				"Only this change is made. Changes that depend on it wait for the next run.",
+			target.decision.kind === "text-at-top"
+				? `Delete ${target.decision.path} with the text between its first two --- lines? ` +
+						"Only this note is deleted. Changes that depend on it wait for the next run."
+				: `Overwrite the current text in ${target.decision.path} with Tomo's proposal? ` +
+						"Only this change is made. Changes that depend on it wait for the next run.",
 			() => this.confirmApply(session, actionId, shown),
 		);
 	}
@@ -255,7 +263,7 @@ export class RefusalDecisions {
 		const snap = this.host.snapshot();
 		if (snap === null || snap.session !== session || this.host.blocked() !== null) return;
 		const target = targetOf(snap, actionId);
-		if (target === null || target.decision.kind !== "expectation") return;
+		if (target === null || !offersApplyAnyway(target.decision)) return;
 		const { action, decision } = target;
 		const { docPath, outcomes } = snap;
 		if (!this.host.freeze()) return;
@@ -279,7 +287,7 @@ export class RefusalDecisions {
 			// set file to itself.
 			if (this.deps.runActive()) {
 				note = RUN_ACTIVE_TEXT;
-			} else {
+			} else if (decision.kind === "expectation") {
 				try {
 					await this.deps.patchAction(docPath, actionId, decision.spec.patch(shown.observed));
 				} catch {
@@ -291,7 +299,10 @@ export class RefusalDecisions {
 			// Step 4 — the guard inside the run has the last word.
 			if (note === null) {
 				try {
-					outcome = await this.deps.executeAction(docPath, actionId);
+					outcome =
+						decision.kind === "text-at-top"
+							? await this.deps.executeAction(docPath, actionId, { acceptedTextAtTop: shown.observed.value })
+							: await this.deps.executeAction(docPath, actionId);
 				} catch (err) {
 					note = `Apply anyway failed: ${messageOf(err)}`;
 				}

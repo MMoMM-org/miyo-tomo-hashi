@@ -28,6 +28,7 @@
 
 import { expectationFor, type ExpectationSpec, type Observed } from "../../actions/guards/expectations.js";
 import { locateMarkerLine } from "../../actions/guards/locators.js";
+import { textAtTopOf } from "../../actions/guards/textAtTop.js";
 import { lfView } from "../../actions/processResolved.js";
 import type { ActionOutcome } from "../../executor/state.js";
 import type { Action } from "../../schema/types.js";
@@ -51,6 +52,11 @@ export const DECISION_TAG = "needs your decision";
 export type RefusalDecision =
 	/** A refused expectation: Apply anyway against the shown text, or Drop. */
 	| { readonly kind: "expectation"; readonly spec: ExpectationSpec; readonly path: string }
+	/**
+	 * A `delete_source` whose note holds text between its first two `---`
+	 * lines (#257): Apply anyway deletes it with that text, or Drop.
+	 */
+	| { readonly kind: "text-at-top"; readonly path: string }
 	/** The marker the action would add already has a line: Drop only. */
 	| { readonly kind: "absent-marker"; readonly path: string; readonly marker: string }
 	/**
@@ -59,6 +65,13 @@ export type RefusalDecision =
 	 * nothing is read. `path` and `field` are the refusal marker's own.
 	 */
 	| { readonly kind: "drop-only"; readonly path: string; readonly field: string };
+
+/** The decisions Apply anyway can carry out. */
+export type ApplicableDecision = Extract<RefusalDecision, { readonly kind: "expectation" | "text-at-top" }>;
+
+export function offersApplyAnyway(decision: RefusalDecision): decision is ApplicableDecision {
+	return decision.kind === "expectation" || decision.kind === "text-at-top";
+}
 
 /** The decisions whose panel shows the note's current text. */
 export type ReadableDecision = Exclude<RefusalDecision, { readonly kind: "drop-only" }>;
@@ -80,6 +93,10 @@ export function refusalDecisionFor(
 	if (gate !== "editable") return null;
 	if (outcome === null || outcome.kind !== "failed" || outcome.refusal === undefined) return null;
 	const { field } = outcome.refusal;
+
+	if (action.action === "delete_source" && field === "text_at_top") {
+		return { kind: "text-at-top", path: action.source_path };
+	}
 
 	if (action.action === "insert_under_marker" && field === "expected_absent_marker") {
 		const marker = action.expected_absent_marker;
@@ -132,6 +149,10 @@ function observe(content: string, action: Action, decision: ReadableDecision): O
 	if (decision.kind === "absent-marker") {
 		const line = locateMarkerLine(lfView(content), decision.marker);
 		return line === null ? null : { text: line.stripped, value: line.stripped };
+	}
+	if (decision.kind === "text-at-top") {
+		const text = textAtTopOf(content);
+		return { text, value: text };
 	}
 	const raw = decision.spec.kind === "delete_source";
 	return decision.spec.observe(raw ? content : lfView(content), action);
@@ -187,6 +208,9 @@ function headline(action: Action, decision: RefusalDecision): string {
 	if (decision.kind === "absent-marker") {
 		return `The marker already has a line — ${decision.path} · ${decision.marker}`;
 	}
+	if (decision.kind === "text-at-top") {
+		return `Text between the first two --- lines — ${decision.path}`;
+	}
 	if (decision.kind === "drop-only") {
 		// Only a frontmatter edit names its place; any other refusal that ends
 		// here is named by the field the guard refused on.
@@ -227,6 +251,7 @@ export interface RefusalPanelContext {
 
 /** A hash-guarded region is a block of lines; the others are one line or value. */
 function isBlock(decision: RefusalDecision): boolean {
+	if (decision.kind === "text-at-top") return true;
 	return decision.kind === "expectation" && decision.spec.field.endsWith("_sha256");
 }
 
@@ -335,8 +360,8 @@ export function renderRefusalPanel(parent: HTMLElement, action: Action, ctx: Ref
 	}
 
 	const buttons = bar.createDiv({ cls: "hashi-if-refusal-buttons" });
-	if (decision.kind === "expectation") {
-		// Overwrites the user's text: a warning border, never the primary button.
+	if (offersApplyAnyway(decision)) {
+		// Overwrites (or deletes) the user's text: a warning border, never the primary button.
 		decisionButton(buttons, "Apply anyway", ["hashi-if-refusal-apply"], {
 			// Without a current text there is nothing to apply against.
 			disabled: ctx.blocked !== null || reading.status !== "ready",

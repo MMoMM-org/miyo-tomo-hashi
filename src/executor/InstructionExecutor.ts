@@ -74,7 +74,18 @@ export type Invocation =
 	| { kind: "single-file"; sourcePath: string }
 	| { kind: "batch" }
 	// One action of one set (spec 009 ADR-6, "Apply anyway"); see executeAction.
-	| { kind: "single-action"; sourcePath: string; actionId: string };
+	| { kind: "single-action"; sourcePath: string; actionId: string; acceptedTextAtTop?: string };
+
+/** How the Fixer's Apply anyway runs its one action. */
+export interface ExecuteActionOptions {
+	/**
+	 * The text between the first two `---` lines of a refused `delete_source`
+	 * that the user saw and chose to delete with the note. Only exactly that
+	 * text is accepted, only for this action; every other guard still applies
+	 * (#257).
+	 */
+	readonly acceptedTextAtTop?: string;
+}
 
 /** What a run hands back: the counts, and the action's outcome for a single-action run. */
 interface RunResult {
@@ -230,8 +241,17 @@ export class InstructionExecutor {
 	 *   - the set cannot be read or fails validation → `failed` with that message;
 	 *   - unknown id → `failed`; dropped → `failed`; applied → `skipped-already`.
 	 */
-	async executeAction(sourcePath: string, actionId: string): Promise<ActionOutcome> {
-		const result = await this.locked({ kind: "single-action", sourcePath, actionId });
+	async executeAction(
+		sourcePath: string,
+		actionId: string,
+		options: ExecuteActionOptions = {},
+	): Promise<ActionOutcome> {
+		const result = await this.locked({
+			kind: "single-action",
+			sourcePath,
+			actionId,
+			...(options.acceptedTextAtTop !== undefined ? { acceptedTextAtTop: options.acceptedTextAtTop } : {}),
+		});
 		// Every path of a single-action run sets an outcome; this names the gap
 		// if one ever does not, rather than reporting the action as unknown.
 		return result.outcome ?? { kind: "failed", reason: `Action ${actionId} produced no outcome` };
@@ -602,7 +622,16 @@ export class InstructionExecutor {
 				const heldBefore = await ledger.snapshot(record, action);
 				let handlerOutcome: ActionOutcome;
 				try {
-					handlerOutcome = await handler(action, { vault, clock: this.clock });
+					// Only the one action of an Apply anyway may skip a check.
+					const acceptedTextAtTop =
+						invocation.kind === "single-action" && recordKey(record) === only
+							? invocation.acceptedTextAtTop
+							: undefined;
+					handlerOutcome = await handler(action, {
+						vault,
+						clock: this.clock,
+						...(acceptedTextAtTop !== undefined ? { acceptedTextAtTop } : {}),
+					});
 				} catch (err) {
 					const reason = err instanceof Error ? err.message : String(err);
 					record.outcome = { kind: "failed", reason: `handler threw: ${reason}` };

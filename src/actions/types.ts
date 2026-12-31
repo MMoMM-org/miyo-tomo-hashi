@@ -13,6 +13,13 @@ import type { Clock } from "../executor/state.js";
 export interface HandlerContext {
 	readonly vault: VaultFS;
 	readonly clock: Clock;
+	/**
+	 * Set only for the one action of an "Apply anyway" on a `text_at_top`
+	 * refusal: the text between the note's first two `---` lines that the user
+	 * saw and chose to delete with it (as `textAtTopOf` gives it). Any other
+	 * text there is still refused; every other guard still applies (#257).
+	 */
+	readonly acceptedTextAtTop?: string;
 }
 
 /**

@@ -45,11 +45,11 @@ From instructions wire `schema_version` 5 on, the kinds that overwrite or delete
 | [`update_tracker`](#update_tracker) | `expected_value` | yes, unless `syntax` is `checkbox` | the tracker's current value, as a string | Apply anyway / Drop |
 | [`replace_section`](#replace_section) | `expected_section_sha256` | yes | SHA-256 of the section body | Apply anyway / Drop |
 | [`replace_between_markers`](#replace_between_markers) | `expected_block_sha256` | yes | SHA-256 of the lines between the markers | Apply anyway / Drop |
-| [`delete_source`](#delete_source) | `expected_body_sha256` | yes, when `source_path` ends in `.md` (any letter case) | SHA-256 of the note body | Apply anyway / Drop |
+| [`delete_source`](#delete_source) | `expected_body_sha256` | yes, when `source_path` ends in `.md` (any letter case) | SHA-256 of the note body, and no text between the first two `---` lines (`text_at_top`) | Apply anyway / Drop |
 | [`insert_under_marker`](#insert_under_marker) | `expected_absent_marker` | no, optional | no line for that marker anywhere in the note | Drop only |
 | [`edit_frontmatter`](#edit_frontmatter) | `expected` / `expected_absent` | exactly one, in every version | the property's parsed value, or its absence | Drop only, plus the repair fields |
 
-- **A refusal** is a `failed` outcome with the fixed reason `<kind> refused: <field> in <path> changed since Tomo read it — decide in the Instruction Fixer`. It names kind, field and note, never a value.
+- **A refusal** is a `failed` outcome with the fixed reason `<kind> refused: <field> in <path> changed since Tomo read it — decide in the Instruction Fixer`. It names kind, field and note, never a value. One refusal says what it found instead: `delete_source refused: text_at_top in <path> has text between its first two --- lines — decide in the Instruction Fixer`.
 - **Order.** Each handler first checks "already done" (`skipped-already`), then the guard, then writes. So applying the same set twice is never a refusal.
 - **Deciding it.** In the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop): **Apply anyway** records the text you were shown as the action's new expected value and runs that one action; **Drop** writes `dropped: true`. The main explanation is in [Stale-write guards](instruction-executor.md#stale-write-guards).
 - **A version 5 set without a required field** is refused as a whole before anything runs: `/actions/3: update_tracker lacks expected_value. This set predates the guard update — have Tomo rebuild it`.
@@ -523,14 +523,16 @@ Move a source file to the trash, following Obsidian's **Files & Links → Delete
 What the check does **not** cover:
 
 - **Audio files and attachments are not checked.** A voice memo, an image, a PDF — any source that is not a `.md` file, `.canvas` and `.base` included — has no body to fingerprint. It is trashed without being read, exactly as before version 5. Its only protection is `depends_on`.
-- **Frontmatter.** Only the body is fingerprinted, so a changed property alone does not refuse the deletion.
+- **Frontmatter.** Only the body is fingerprinted, so a changed property alone does not refuse the deletion. Text that only looks like frontmatter is a different matter, see below.
 - **Version 3 and 4 sets**, which carry no fingerprint.
+
+**Text between the first two `---` lines (version 5):** when a note starts with a `---` line, Obsidian reads everything up to the next `---` line as its properties. If you typed two `---` rules around a paragraph at the top of an inbox note, that paragraph counts as frontmatter, and the fingerprint does not cover it. So when the body matches, Hashi also looks at that part: if it holds anything that is not recognisably a property, the action is refused with `delete_source refused: text_at_top in <path> has text between its first two --- lines — decide in the Instruction Fixer`, and **the file stays**. Real properties, comments between them, Templater commands and `{{placeholders}}` do not keep a note; a mistyped property may. The rule is Tomo's, so both sides decide alike ([#257](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/257)). In the [Instruction Fixer](instruction-fixer.md#refused-changes-apply-anyway-or-drop), **Apply anyway** shows that text and trashes the note with it, **Drop** keeps it.
 
 **Outcome:**
 - `applied` — moved to the trash.
 - `skipped-already` — file does not exist (already trashed in a prior run).
 - `skipped-dependency` — an action named in `depends_on` did not get done: it failed, was refused, was skipped or cancelled, or you dropped it. The file stays.
-- `failed` (refused) — the note's body changed since Tomo read it. The file stays.
+- `failed` (refused) — the note's body changed since Tomo read it, or there is text between its first two `---` lines. The file stays.
 - `failed` — `Could not read source: <path>`: the note is there but could not be read for the check. Not a refusal — nothing was compared — so the Fixer offers no Apply anyway. The file stays; re-run when it is readable.
 - `failed` — `handler threw: <reason>`: Obsidian's trash call was rejected (permissions, missing trash folder, etc.).
 

@@ -13,6 +13,14 @@
  * refused. Anything else — an attachment, a v3/v4 action — is trashed without
  * a read. [ref: spec 009 PRD/F4; Tomo SDD 052 contract §7]
  *
+ * A guarded source is also kept when the part between its first two `---`
+ * lines holds text that is no property: the hash leaves that part out, so it
+ * would go with the source unseen. The check runs after the hash, on the same
+ * read. An "Apply anyway" of that refusal passes the text the user saw
+ * (`acceptedTextAtTop`): exactly that text goes with the note, any other is
+ * refused again.
+ * [ref: #257; Tomo text_at_top.py]
+ *
  * Deletion honors the user's Obsidian "Deleted files" preference (system trash
  * / .trash / permanent). When that preference is permanent, the executor
  * surfaces a one-time warning. [ref: PRD/F4; Kokoro decision 2026-06-12]
@@ -21,6 +29,8 @@
 import type { DeleteSourceAction } from "../schema/types.js";
 import type { ActionOutcome } from "../executor/state.js";
 import { EXPECTATIONS, expectationFor, guard } from "./guards/expectations.js";
+import { refusalReason } from "./guards/refusal.js";
+import { hasTextAtTop, textAtTopOf } from "./guards/textAtTop.js";
 import type { HandlerContext } from "./types.js";
 
 // L4: shared handler outcome union — see skip.ts. "failed" is the v5 guard
@@ -55,10 +65,20 @@ export async function deleteSource(
 		if (observed === null) return unreadable(action);
 		const refusal = guard(action, observed);
 		if (refusal) return refusal;
+		if (hasTextAtTop(content) && textAtTopOf(content) !== ctx.acceptedTextAtTop) return textAtTop(action);
 	}
 
 	await vault.trash(action.source_path);
 	return { kind: "applied" };
+}
+
+function textAtTop(action: DeleteSourceAction): HandlerOutcome {
+	const path = action.source_path;
+	return {
+		kind: "failed",
+		reason: refusalReason("delete_source", "text_at_top", path),
+		refusal: { field: "text_at_top", path },
+	};
 }
 
 /** Not a refusal: nothing was compared, so there is nothing to apply anyway. */
