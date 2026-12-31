@@ -1,3 +1,11 @@
+## [0.36.2](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.36.1...0.36.2) (2026-12-31)
+
+### Bug Fixes
+
+* **log-position:** keep an entry's indented lines with it on at_time inserts ([#250](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/250)) ([23f2899](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/23f28998783c19fd2f27a7da856a6951d8577c1c)), closes [#249](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/249)
+* **resolve-dead-link:** keep the embed marker when repointing an embed ([#248](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/248)) ([fd38ee9](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/fd38ee9f9b800b502c83875c2fafee8c79de6868)), closes [#247](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/247)
+* **update-tracker:** write a value with $ patterns literally in bracketed fields ([#246](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/246)) ([a0e037d](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/a0e037d40bab03bceb3fe79e3365e7944b09f670)), closes [#245](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/245)
+
 ## [0.36.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.36.0...0.36.1) (2026-12-31)
 
 ### Bug Fixes
