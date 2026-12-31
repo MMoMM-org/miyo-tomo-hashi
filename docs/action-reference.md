@@ -428,7 +428,7 @@ Alias-aware unlink/repoint of a dead wikilink in a note's **body**. Supersedes `
 
 **Unlink (`replace: ""`):** drops the `[[ ]]`, keeping the DISPLAY text when there was an alias — `[[t|Nice]]` → `Nice` — else the bare target — `[[t]]` → `t`, `![[t]]` → `t` (an embed unlink mirrors a bare unlink: the `!` and brackets are dropped, the target survives as plain text).
 
-**Repoint (`replace: "[[New]]"`):** rewrites the target to `New`, preserving any display — `[[t|Nice]]` → `[[New|Nice]]`, `[[t]]` → `[[New]]`.
+**Repoint (`replace: "[[New]]"`):** rewrites the target to `New`, preserving any display and the embed marker — `[[t|Nice]]` → `[[New|Nice]]`, `[[t]]` → `[[New]]`, `![[t]]` → `![[New]]` ([#247](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/247)).
 
 Every occurrence in the body is replaced.
 
