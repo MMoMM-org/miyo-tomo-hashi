@@ -468,6 +468,8 @@ Set a tracker field in a daily note: an inline Dataview field (`mood:: 6`), a fi
 
 Append (or insert at a specific time) a line in a daily log file. Hashi uses positional anchors — `before_first_line`, `after_last_line`, `at_time` — so the resulting line lands in a deterministic spot regardless of how the rest of the log was edited.
 
+With `at_time`, the line goes after the last entry whose `HH:MM` is not later, and after that entry's indented continuation lines (sub-bullets, wrapped text), so they stay with their entry. A blank or unindented line ends the continuation ([#249](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/249)).
+
 | Field | Type | Notes |
 |---|---|---|
 | `daily_note_path` | string | The daily note to write into. |
