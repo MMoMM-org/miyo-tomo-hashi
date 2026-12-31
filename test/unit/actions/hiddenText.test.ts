@@ -93,3 +93,47 @@ describe("hiddenLineMask — HTML blocks", () => {
 		expect(hidden("%%\n<div>\n%%\n## X")).toEqual([1, 2]);
 	});
 });
+
+describe("hiddenLineMask — code is not parsed (review of #254)", () => {
+	it("a %% inside an inline code span opens no comment", () => {
+		expect(hidden("Type `%%` to comment\n## X")).toEqual([]);
+	});
+
+	it("a code span of two backticks holds a single backtick and %%", () => {
+		expect(hidden("``a ` %% b``\n## X")).toEqual([]);
+	});
+
+	it("an unclosed backtick run is literal: the %% after it still opens a comment", () => {
+		expect(hidden("a ` b %%\n## X\n%%")).toEqual([1, 2]);
+	});
+
+	it("inside a comment a backtick does not protect the closing %%", () => {
+		expect(hidden("%%\n`x %%` y\n## X")).toEqual([1]);
+	});
+
+	it("a %% in an indented code block opens no comment", () => {
+		expect(hidden("text\n\n    %%\n\n## X")).toEqual([]);
+	});
+
+	it("an indented line continuing a list item is no code block: its %% opens a comment", () => {
+		expect(hidden("- item\n\n    %%\n## X\n%%")).toEqual([3, 4]);
+	});
+
+	it("an indented line right after a paragraph is no code block", () => {
+		expect(hidden("text\n    %%\n## X\n%%")).toEqual([2, 3]);
+	});
+});
+
+describe("hiddenLineMask — type 7 after a heading (review of #254)", () => {
+	it("a complete tag right after a heading starts a block", () => {
+		expect(hidden("# H\n<span>\n## X\n\n## Y")).toEqual([1, 2]);
+	});
+
+	it("a complete tag right after a list item continues it (lazy continuation): no block", () => {
+		expect(hidden("- a\n<span>\n## X")).toEqual([]);
+	});
+
+	it("a complete tag right after a quote line continues it: no block", () => {
+		expect(hidden("> a\n<span>\n## X")).toEqual([]);
+	});
+});

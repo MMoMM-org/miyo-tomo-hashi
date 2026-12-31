@@ -15,7 +15,8 @@
  *   - lines of a CommonMark HTML block, types 1 to 7 (CommonMark 0.31, §4.6),
  *     `<!-- … -->` being type 2.
  * A line counts as hidden when it starts inside a comment or belongs to an
- * HTML block. The frontmatter and fenced code are not parsed for either.
+ * HTML block. The frontmatter, fenced code and indented code are not parsed
+ * for either, and a `%%` inside an inline code span opens no comment.
  *
  * Content-only like markdownStructure (#68).
  */
@@ -84,6 +85,43 @@ function htmlBlockStart(line: string, afterParagraph: boolean): BlockEnd | null 
 
 const isBlank = (line: string): boolean => line.trim() === "";
 
+const ATX_HEADING_RE = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const LIST_ITEM_RE = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+const CODE_INDENT_RE = /^(?: {4}|\t)/;
+
+/**
+ * Mark each line of an indented code block: indented by four spaces or a tab,
+ * after a blank line (or another such line), and not inside a list, where the
+ * same indent continues a list item. Simplified from CommonMark §4.4: a list
+ * ends at the first unindented line after a blank one.
+ */
+function indentedCodeMask(lines: readonly string[], skip: readonly boolean[]): boolean[] {
+	const mask = new Array<boolean>(lines.length).fill(false);
+	let inList = false;
+	let afterBlank = true; // the note's first body line may open a code block
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i] ?? "";
+		if (skip[i]) {
+			afterBlank = false;
+			continue;
+		}
+		if (isBlank(line)) {
+			afterBlank = true;
+			continue;
+		}
+		const indented = CODE_INDENT_RE.test(line);
+		if (indented && !inList && (afterBlank || mask[i - 1] === true)) {
+			mask[i] = true;
+		} else if (LIST_ITEM_RE.test(line)) {
+			inList = true;
+		} else if (!indented && afterBlank) {
+			inList = false;
+		}
+		afterBlank = false;
+	}
+	return mask;
+}
+
 /** Mark each line that belongs to a CommonMark HTML block (types 1–7). */
 function htmlBlockMask(lines: readonly string[], skip: readonly boolean[]): boolean[] {
 	const mask = new Array<boolean>(lines.length).fill(false);
@@ -96,7 +134,10 @@ function htmlBlockMask(lines: readonly string[], skip: readonly boolean[]): bool
 		}
 		const start = htmlBlockStart(line, inParagraph);
 		if (start === null) {
-			inParagraph = !isBlank(line);
+			// A heading is no paragraph: a type-7 block may follow it directly.
+			// A list item or a quote is: its next line continues it (CommonMark
+			// lazy continuation), so no type-7 block starts there.
+			inParagraph = !isBlank(line) && !ATX_HEADING_RE.test(line);
 			continue;
 		}
 		// The block runs to its end condition; the line that meets it belongs to it.
@@ -113,6 +154,52 @@ function htmlBlockMask(lines: readonly string[], skip: readonly boolean[]): bool
 	return mask;
 }
 
+/**
+ * Whether a comment is open at the end of `line`, given whether one was open
+ * at its start. Outside a comment an inline code span is skipped whole: a
+ * `%%` inside it is code, not a comment marker (CommonMark §6.1, a backtick
+ * run closed by a run of the same length). Inside a comment only the next
+ * `%%` counts.
+ */
+function commentOpenAfter(line: string, open: boolean): boolean {
+	let i = 0;
+	while (i < line.length) {
+		if (open) {
+			const close = line.indexOf(OBSIDIAN_COMMENT, i);
+			if (close === -1) return true;
+			open = false;
+			i = close + OBSIDIAN_COMMENT.length;
+			continue;
+		}
+		if (line[i] === "`") {
+			let run = 1;
+			while (line[i + run] === "`") run++;
+			const end = closingRun(line, i + run, run);
+			i = end === -1 ? i + run : end + run;
+			continue;
+		}
+		if (line.startsWith(OBSIDIAN_COMMENT, i)) {
+			open = true;
+			i += OBSIDIAN_COMMENT.length;
+			continue;
+		}
+		i++;
+	}
+	return open;
+}
+
+/** Index of the next run of exactly `length` backticks from `from`, or -1. */
+function closingRun(line: string, from: number, length: number): number {
+	for (let i = from; i < line.length; i++) {
+		if (line[i] !== "`") continue;
+		let run = 1;
+		while (line[i + run] === "`") run++;
+		if (run === length) return i;
+		i += run - 1;
+	}
+	return -1;
+}
+
 /** Mark each line that starts inside an Obsidian `%% … %%` comment. */
 function obsidianCommentMask(lines: readonly string[], skip: readonly boolean[]): boolean[] {
 	const mask = new Array<boolean>(lines.length).fill(false);
@@ -120,8 +207,7 @@ function obsidianCommentMask(lines: readonly string[], skip: readonly boolean[])
 	for (let i = 0; i < lines.length; i++) {
 		if (skip[i]) continue;
 		mask[i] = open;
-		const markers = (lines[i] ?? "").split(OBSIDIAN_COMMENT).length - 1;
-		if (markers % 2 === 1) open = !open;
+		open = commentOpenAfter(lines[i] ?? "", open);
 	}
 	return mask;
 }
@@ -132,7 +218,9 @@ function obsidianCommentMask(lines: readonly string[], skip: readonly boolean[])
  */
 export function hiddenLineMask(lines: readonly string[]): boolean[] {
 	const view = lines.map((line) => line.replace(/\r$/, ""));
-	const skip = nonBodyLineMask(view);
+	const nonBody = nonBodyLineMask(view);
+	const code = indentedCodeMask(view, nonBody);
+	const skip = nonBody.map((s, i) => s || (code[i] ?? false));
 	const comments = obsidianCommentMask(view, skip);
 	// A `<div>` inside a `%%` comment opens no block: comments are read first.
 	const html = htmlBlockMask(view, skip.map((s, i) => s || (comments[i] ?? false)));

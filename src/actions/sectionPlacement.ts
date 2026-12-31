@@ -58,10 +58,13 @@ export function findHeadingSection(lines: readonly string[], text: string): Head
  * list item of the text directly below the heading, else directly under the
  * heading. That text ends at the first sub-heading or callout, so an entry
  * never lands in a footer callout or a sub-section. Indented lines following
- * the last item belong to it and stay with it.
+ * the last item belong to it and stay with it. Lines Obsidian does not show (a
+ * `%% … %%` comment, an HTML block) are passed over like code: an entry never
+ * lands after a hidden list item (#253).
  */
 export function entryIndex(lines: readonly string[], section: HeadingSection): number {
-	const nonBody = nonBodyLineMask(lines);
+	const hidden = hiddenLineMask(lines);
+	const nonBody = nonBodyLineMask(lines).map((n, i) => n || (hidden[i] ?? false));
 	const firstLine = section.headingLine + 1;
 
 	// Sub-headings as `parseHeadings` reads them: the heading rule lives there.

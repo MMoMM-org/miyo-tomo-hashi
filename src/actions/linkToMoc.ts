@@ -40,6 +40,8 @@
  *   - placement=inside on non-callout anchor     → "placement: inside requires callout anchor"
  *   - new_section heading missing, placement=inside → "new_section: heading not found and
  *     placement: inside cannot hold a new heading"
+ *   - new_section heading missing, the anchor in a comment or HTML block →
+ *     "new_section: heading not found and the anchor is in hidden text, …" (#253)
  *   With `new_section` the anchor/placement failures apply only when the
  *   heading is missing; an existing heading makes them irrelevant.
  *
@@ -86,6 +88,9 @@ export async function linkToMoc(
 		sectionText === "" ? insertAtAnchor(current, action) : insertIntoSection(current, action, sectionText),
 	);
 }
+
+const HIDDEN_ANCHOR_REASON =
+	"new_section: heading not found and the anchor is in hidden text, where a new heading could not be found again";
 
 /** The heading text of `new_section`; "" when the action has none. */
 function sectionTextOf(action: LinkToMocAction): string {
@@ -138,7 +143,14 @@ function insertIntoSection(content: string, action: LinkToMocAction, sectionText
 	}
 
 	const sectionLines = [...matchLineEndings(content, [`## ${sectionText}`, ""]), ...entryLines, ...matchLineEndings(content, [""])];
-	return spliceLines(content, action.placement === "before" ? match.anchorLine : match.insertAfter, sectionLines);
+	const written = spliceLines(content, action.placement === "before" ? match.anchorLine : match.insertAfter, sectionLines);
+	// An anchor inside a comment or an HTML block would put the new heading in
+	// hidden text, where the next entry could not find it and would write
+	// another one (#253).
+	if (findHeadingSection(written.split("\n"), sectionText) === null) {
+		return { kind: "failed", reason: HIDDEN_ANCHOR_REASON };
+	}
+	return written;
 }
 
 /** The path without `new_section`: the block goes to `anchor` + `placement`. */

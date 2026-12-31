@@ -1,5 +1,5 @@
 {
- "about": "Hashi #253: link_to_moc with new_section does not join a heading inside an Obsidian comment (%% … %%), an HTML comment or another CommonMark HTML block (types 1 to 7). Produced by running Hashi's linkToMoc.ts on each case, in the form of link-to-moc-applied.json: `moc` before, `expected.text` after all `actions`, `expected.kinds` per action.",
+ "about": "Hashi #253: link_to_moc with new_section does not join a heading inside an Obsidian comment (%% … %%), an HTML comment or another CommonMark HTML block (types 1 to 7). Hidden lines are also passed over when the entry is placed under a visible heading, and a new heading that would land in hidden text fails instead. %% inside inline code or an indented code block opens no comment. Produced by running Hashi's linkToMoc.ts on each case, in the form of link-to-moc-applied.json: `moc` before, `expected.text` after all `actions`, `expected.kinds` per action.",
  "cases": [
   {
    "name": "hidden heading: Obsidian comment on own lines",
@@ -510,6 +510,206 @@
    ],
    "expected": {
     "text": "# N\r\n%%\r\n## Topics\r\n- [[A]]\r\n%%\r\n\r\n## Topics\r\n\r\n- [[One]]\r\n\r\n> [!info] Footer\r\n> up:: [[Home]]\r\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden anchor: a new heading would be hidden, so the action fails",
+   "moc": "# N\n%%\n- anchor line\n%%\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "line",
+      "value": "- anchor line"
+     },
+     "placement": "after",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n%%\n- anchor line\n%%\n",
+    "kinds": [
+     "failed"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: the entry goes after the last visible list item, not a hidden one",
+   "moc": "## Topics\n- [[A]]\n%%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "## Topics\n- [[A]]\n- [[One]]\n%%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: %% inside inline code opens no comment",
+   "moc": "# N\nType `%%` to comment\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\nType `%%` to comment\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: %% inside an indented code block opens no comment",
+   "moc": "# N\n\n    %%\n\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n\n    %%\n\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: an indented %% continuing a list item opens a comment",
+   "moc": "# N\n- item\n\n    %%\n## Topics\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n- item\n\n    %%\n## Topics\n%%\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: complete tag right after a heading (type 7)",
+   "moc": "# N\n<span>\n## Topics\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n<span>\n## Topics\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: complete tag right after a list item is lazy continuation",
+   "moc": "# N\n- a\n<span>\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n- a\n<span>\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: --!> does not end an HTML comment, --> does",
+   "moc": "# N\n<!--\n--!>\n## Hidden\n-->\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n<!--\n--!>\n## Hidden\n-->\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
     "kinds": [
      "applied"
     ]

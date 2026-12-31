@@ -982,3 +982,33 @@ describe("linkToMoc — new_section, heading hidden from the reader (#253)", () 
 		expect(outcome.kind).toBe("applied");
 	});
 });
+
+describe("linkToMoc — new_section never written into hidden text (review of #254)", () => {
+	it("fails instead of writing a heading at an anchor inside a comment", async () => {
+		const vault = new FakeVaultFS();
+		const moc = "# MOC\n%%\n- anchor line\n%%\n";
+		await vault.create(MOC_PATH, moc);
+
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "line", value: "- anchor line" }, placement: "after" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: "new_section: heading not found and the anchor is in hidden text, where a new heading could not be found again",
+		});
+		expect(await vault.read(MOC_PATH)).toBe(moc);
+	});
+
+	it("joins after the last visible list item, not after one inside a comment", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]]\n%%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe(
+			"## Topics\n- [[A]]\n- [[One]]\n%%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n",
+		);
+	});
+});

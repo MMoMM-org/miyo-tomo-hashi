@@ -139,7 +139,7 @@ Append `- [[note]]` to a named section of a MOC. The section is identified by ca
 - The MOC **has** a heading with that text — any level, compared trimmed and without regard to case, first match wins: the entry joins the list directly below that heading. `anchor` and `placement` are not used.
 - The MOC has **no** such heading: Hashi writes `## <new_section>`, a blank line, the entry and a blank line at `anchor` + `placement` (`before` or `after`). The next entry with the same `new_section` finds that heading and joins it, so entries that share a `new_section` share one heading.
 - The heading is never written without an entry. If every entry of a section fails or is withheld, the section does not appear.
-- A heading the reader does not see does not count: one inside an Obsidian comment (`%% … %%`), an HTML comment (`<!-- … -->`) or another HTML block (CommonMark types 1 to 7). Without a visible heading, the section is created at `anchor` + `placement`. A heading `anchor` still finds such a heading ([#253](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/253)).
+- A heading the reader does not see does not count: one inside an Obsidian comment (`%% … %%`), an HTML comment (`<!-- … -->`) or another HTML block (CommonMark types 1 to 7). Without a visible heading, the section is created at `anchor` + `placement`. If that position is itself in hidden text, the action fails with `new_section: heading not found and the anchor is in hidden text, …` and nothing is written, because the next entry could not find that heading. Under a visible heading, a list item in hidden text does not count when Hashi looks for the last item. A `%%` inside inline code or an indented code block opens no comment. A heading `anchor` still finds a hidden heading ([#253](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/253)).
 
 **Outcome:**
 - `applied` — entry inserted.
@@ -147,6 +147,7 @@ Append `- [[note]]` to a named section of a MOC. The section is identified by ca
 - `skipped-dependency` — the `create_moc` of this set that creates the target MOC did not get done (failed, skipped, or dropped), or an action named in `depends_on` did not. The run log names the blocking action.
 - `failed` — `MOC target missing`, `anchor not found (null value)`, `anchor not found: <value>`, or `placement: inside requires callout anchor`. Hashi does not guess a position.
 - `failed` — `new_section: heading not found and placement: inside cannot hold a new heading`. The heading is missing and the fallback position is inside a callout; a heading written into a callout body is not a section a later entry could find. Nothing is written.
+- `failed` — `new_section: heading not found and the anchor is in hidden text, where a new heading could not be found again`. The heading is missing and the fallback position is inside a comment or an HTML block. Nothing is written.
 
 `link_to_moc` only adds lines, so it has no stale-write guard.
 
