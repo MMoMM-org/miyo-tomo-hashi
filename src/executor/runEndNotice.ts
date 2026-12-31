@@ -18,6 +18,8 @@ export interface RunEndNotice {
 	readonly text: string;
 	/** How many changes were refused; the caller keeps a silent run's notice up for them. */
 	readonly refused: number;
+	/** How many sets of the run failed validation and did not run at all; kept up like refusals. */
+	readonly notRun: number;
 }
 
 export function runEndNotice(run: {
@@ -25,6 +27,8 @@ export function runEndNotice(run: {
 	readonly records: readonly ActionRecord[];
 	/** Sets whose clean-up stopped before it was done. */
 	readonly cleanupSkipped: number;
+	/** Sets that failed validation (schema, semantic or path check) and did not run. */
+	readonly notRun?: number;
 }): RunEndNotice {
 	const refusals = run.records.filter((record) => isRefusal(record.outcome));
 	const { failed, refused } = splitFailures(run.counts, run.records);
@@ -32,11 +36,14 @@ export function runEndNotice(run: {
 		run.cleanupSkipped > 0
 			? ` · cleanup skipped for ${run.cleanupSkipped} set(s), see the developer console`
 			: "";
+	const notRun = run.notRun ?? 0;
+	const notRunNote = notRun > 0 ? ` · ${notRun} set(s) not run, see the run log` : "";
 	const text =
 		`Hashi run complete — ${run.counts.applied} applied, ${failed} failed` +
 		refusalNote(refusals) +
+		notRunNote +
 		cleanupNote;
-	return { text, refused };
+	return { text, refused, notRun };
 }
 
 function refusalNote(refusals: readonly ActionRecord[]): string {

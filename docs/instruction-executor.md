@@ -35,7 +35,7 @@ Settings → Execution mode controls what happens after the planner finishes loa
 | **Auto-run with preview** | Modal opens AND execution starts immediately. You can watch progress and **Cancel** mid-run. | Trusted Tomo instructions on routine inbox sweeps |
 | **Silent** | No modal. The run-end notice summarises the result. The run log file records everything. | Background batch runs after you've stabilised the setup |
 
-Every run, in every mode, ends with a notice: `Hashi run complete — 5 applied, 1 failed`. When changes were [refused](#stale-write-guards), it counts them apart from the other failures and says where to decide them: `Hashi run complete — 5 applied, 1 failed, 2 refused — decide in the Instruction Fixer`. A single refusal is named by kind and note: `…, 1 refused: update_tracker in Calendar/2026-12-28.md changed since Tomo read it — decide in the Instruction Fixer`. After a Silent run with refusals the notice stays until you dismiss it, because nothing else on screen would tell you.
+Every run, in every mode, ends with a notice: `Hashi run complete — 5 applied, 1 failed`. When changes were [refused](#stale-write-guards), it counts them apart from the other failures and says where to decide them: `Hashi run complete — 5 applied, 1 failed, 2 refused — decide in the Instruction Fixer`. A single refusal is named by kind and note: `…, 1 refused: update_tracker in Calendar/2026-12-28.md changed since Tomo read it — decide in the Instruction Fixer`. When a set of a batch [failed validation](#3-validation-failed-alternative-to-summary) and did not run, the notice adds `· 1 set(s) not run, see the run log`. After a Silent run with refusals or with a set that did not run, the notice stays until you dismiss it, because nothing else on screen would tell you.
 
 ## Modal stages
 
@@ -85,15 +85,16 @@ The progress view uses a **fast-path renderer** for `running → running` transi
 
 ### 3'. Validation failed (alternative to Summary)
 
-If schema validation fails for one or more files at planner-time, no actions run; the modal jumps to a validation-failed view that lists each rejected file with its error message. Other valid files in a batch still execute.
+If schema validation fails for one or more files at planner-time, no actions run; the modal jumps to a validation-failed view that lists each rejected file with its error message. Other valid files in a batch still execute. In **Silent** mode there is no modal: when no file passes, a notice that stays until you dismiss it names the first rejected file and its message; when some files pass, the [run-end notice](#execution-modes) counts the ones that did not run. A single action run from the Instruction Fixer shows the reason in the Fixer instead.
 
-Three checks refuse a whole set with a message of their own:
+Four checks refuse a whole set with a message of their own:
 
 | Message | Meaning | What to do |
 |---|---|---|
 | `/actions/3: update_tracker lacks expected_value. This set predates the guard update — have Tomo rebuild it` | A `schema_version` 5 set lacks a [guard field](#stale-write-guards) that version requires. Hashi will not run it unguarded | Have Tomo build the set again |
 | `/actions/4: I05 depends on I09, which runs later` | A `depends_on` names an action Hashi runs after the one that waits for it, so it could never be satisfied. Checked in every `schema_version` | Have Tomo build the set again |
 | `/actions/2: I03 is marked both dropped and applied` | The two flags state opposite outcomes, so Hashi trusts neither | Have Tomo build the set again, or remove the wrong flag in the `.json` by hand |
+| `/actions/1: I02 move_note.destination "../Notes/a.md" is outside the vault. Hashi runs nothing from this set` | A path in the set leaves the vault or hides where it goes (a `..` or `.` segment, an absolute path, a drive letter, an empty segment or an empty path) or lies in a protected folder: Obsidian's config folder, `.git/`, `.trash/` or the hooks directory (any letter case). Every path of every action is checked before the first one runs | Have Tomo build the set again. Do not edit the path by hand to get past the check |
 
 ## Symbol legend
 

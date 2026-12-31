@@ -98,6 +98,18 @@ describe("cleanupFullyAppliedSet", () => {
 		expect(await vault.exists(JSON_PATH)).toBe(false);
 	});
 
+	it("skips a source in the vault's config folder when the user renamed it", async () => {
+		const vault = new FakeVaultFS();
+		const inConfig = "inbox/.config-vault/app.json";
+		await vault.create(inConfig, "{}");
+		await seedSet(vault, [{ path: inConfig }]);
+
+		const report = await cleanupFullyAppliedSet(vault, JSON_PATH, clock, HOOKS_DIR, INBOX, NONE, "inbox/.config-vault");
+
+		expect(report.warnings).toEqual([`unsafe source path skipped: ${inConfig}`]);
+		expect(await vault.exists(inConfig)).toBe(true);
+	});
+
 	it("skips unsafe, denied, duplicate and self-referencing source paths", async () => {
 		const vault = new FakeVaultFS();
 		await vault.create(SUGGESTIONS, "s");

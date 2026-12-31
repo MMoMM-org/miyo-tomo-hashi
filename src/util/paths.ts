@@ -4,9 +4,13 @@
  * Single source of truth for the validation pipeline that every
  * vault-mutating action runs before touching the filesystem:
  *   schema → normalize → contain → denyList → payloadGuard → execute
- * (PRD F9). Callers: InstructionExecutor (vault writes), action
- * handlers, FsHookLoader (hooks dir resolution). Each helper is pure
- * and synchronous so the executor can pre-flight without I/O.
+ * (PRD F9). Callers of normalizeAndContain / denyListMatch:
+ * executor/pathPreflight (every action path, before a set runs),
+ * executor/fullApplyCleanup (tomo.sources and delete_source paths) and
+ * ide-bridge/tools/openFile. The action handlers take their paths as the
+ * pre-flight passed them; FsHookLoader and the settings fields validate their
+ * own paths. Each helper is pure and synchronous so the executor can
+ * pre-flight without I/O.
  *
  * Review L15 — file-level "why" header per Constitution L2.
  */
@@ -141,10 +145,12 @@ export const VALIDATION_ORDER: readonly [
 ] = ["schema", "normalize", "contain", "denyList", "payloadGuard", "execute"] as const;
 
 // Fixed deny-list patterns for v0.1 (not user-configurable beyond hooksDir).
+// Case-insensitive: on macOS (Hashi's primary platform) `.Obsidian/app.json`
+// opens the same file as `.obsidian/app.json`.
 const FIXED_DENY_PATTERNS: readonly RegExp[] = [
-	/^\.obsidian(\/|$)/,
-	/^\.git(\/|$)/,
-	/^\.trash(\/|$)/,
+	/^\.obsidian(\/|$)/i,
+	/^\.git(\/|$)/i,
+	/^\.trash(\/|$)/i,
 ];
 
 /**
@@ -153,8 +159,8 @@ const FIXED_DENY_PATTERNS: readonly RegExp[] = [
  * (`verifyRealpathContainment`) — call it before any vault write.
  *
  * Rejects: absolute paths (POSIX `/foo`, backslash `\foo`), Windows drive
- * letters (`C:`, `D:foo`), `..`-traversal segments, double-separator empty
- * segments. All rejections carry `reason: "Path escapes vault root"`.
+ * letters (`C:`, `D:foo`), `..`-traversal and `.` segments, double-separator
+ * empty segments. All rejections carry `reason: "Path escapes vault root"`.
  *
  * Accepts: vault-relative paths after normalization (`a/b/c.md`, `Atlas/foo`).
  * Empty string is accepted as a sentinel for "not configured".
@@ -167,6 +173,13 @@ export function normalizeAndContain(rawPath: string): SafetyResult {
 
 	// Reject Windows drive letters before normalization (e.g. C:\foo, D:foo).
 	if (/^[A-Za-z]:/.test(rawPath)) {
+		return { ok: false, reason: "Path escapes vault root" };
+	}
+
+	// Reject absolute paths on the raw input: Obsidian's real normalizePath
+	// strips a leading `/`, so the check after normalization alone would let
+	// `/etc/hosts` through as `etc/hosts`.
+	if (/^[\\/]/.test(rawPath)) {
 		return { ok: false, reason: "Path escapes vault root" };
 	}
 
@@ -189,8 +202,10 @@ export function normalizeAndContain(rawPath: string): SafetyResult {
 	const segments = normalized.split("/");
 
 	for (const segment of segments) {
-		// Reject traversal segments.
-		if (segment === "..") {
+		// Reject traversal and current-folder segments. A `.` segment is not
+		// collapsed by normalizePath, so `./.obsidian/app.json` would slip past
+		// the `^`-anchored deny list while still naming the config folder.
+		if (segment === ".." || segment === ".") {
 			return { ok: false, reason: "Path escapes vault root" };
 		}
 		// Reject empty segments (occurs from leading / which was already caught,
@@ -226,7 +241,7 @@ export function denyListMatch(
 	const normalizedHooksDir = hooksDir.replace(/^\.\//, "").replace(/\/+$/, "");
 	if (normalizedHooksDir !== "") {
 		const escaped = normalizedHooksDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		const hooksDirPattern = new RegExp(`^${escaped}(\\/|$)`);
+		const hooksDirPattern = new RegExp(`^${escaped}(\\/|$)`, "i");
 		if (hooksDirPattern.test(vaultRelativePath)) return true;
 	}
 

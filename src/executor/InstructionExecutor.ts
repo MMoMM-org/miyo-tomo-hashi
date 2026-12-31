@@ -61,6 +61,7 @@ import {
 	type PermanentDeleteWarningDeps,
 } from "./permanentDeleteWarning.js";
 import { cleanupFullyAppliedSet, withheldDeletionSources } from "./fullApplyCleanup.js";
+import { findUnsafeActionPath } from "./pathPreflight.js";
 import { isHandled, isWithheldByDrop, unsatisfiedDependencies } from "./handled.js";
 import { ExpectationLedger } from "./expectationLedger.js";
 import { HANDLERS, type Handler } from "../actions/index.js";
@@ -115,6 +116,12 @@ export interface InstructionExecutorDeps {
 	 * with the live Obsidian trash preference + persisted flag).
 	 */
 	readonly permanentDeleteWarning?: PermanentDeleteWarningDeps;
+	/**
+	 * The vault's config folder (`Vault#configDir`). Actions may not touch it;
+	 * the fixed deny list only knows its default name. Optional for test
+	 * wiring; main.ts passes the live value.
+	 */
+	readonly configDir?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +139,7 @@ export class InstructionExecutor {
 	private readonly clock: Clock;
 	readonly state: Store<RunState>;
 	private readonly notify: (msg: string, options?: NotifyOptions) => void;
+	private readonly configDir: string;
 	private readonly permanentDeleteWarning: PermanentDeleteWarningDeps | null;
 
 	private running = false;
@@ -149,6 +157,7 @@ export class InstructionExecutor {
 		this.clock = deps.clock;
 		this.state = deps.store ?? executionStore;
 		this.notify = deps.notify ?? (() => { /* no-op in prod when not injected */ });
+		this.configDir = deps.configDir ?? "";
 		this.permanentDeleteWarning = deps.permanentDeleteWarning ?? null;
 	}
 
@@ -299,10 +308,17 @@ export class InstructionExecutor {
 			// Silent mode has no modal to drive close → return to idle for next run.
 			// Confirm/auto-run keep the validation-failed state until the modal's
 			// Close handler signals idle (otherwise the modal blanks).
+			const [message] = perFileFailures.values();
 			if (mode === "silent") {
 				this.state.set({ kind: "idle" });
+				// Silent mode has no modal, so without a notice a refused set
+				// would just not run. Sticky: the user has to act on it. A single
+				// action is run from the Instruction Fixer, which shows the
+				// returned reason itself.
+				if (invocation.kind !== "single-action") {
+					this.notify(silentValidationNotice(perFileFailures), { sticky: true });
+				}
 			}
-			const [message] = perFileFailures.values();
 			return {
 				counts: buildCounts({}, 0),
 				outcome: { kind: "failed", reason: message ?? "Instruction set not valid" },
@@ -732,6 +748,7 @@ export class InstructionExecutor {
 						this.settings.tomoInboxFolder,
 						// Spec 009 F4-AC6: the source of a deletion that is not applied stays.
 						withheldDeletionSources(source.instructionSet.actions, completedIds),
+						this.configDir,
 					);
 					this.debug(
 						`cleanup ${source.sourcePath} — trashed=${report.trashed.length}, warnings=${report.warnings.length}`,
@@ -792,11 +809,18 @@ export class InstructionExecutor {
 		}
 
 		// Step 11: fire run-end Notice
-		const notice = runEndNotice({ counts, records, cleanupSkipped: cleanupIncomplete });
-		// A silent run has no modal: its refusals must not go by with a timed
-		// notice. A single action is run from the Instruction Fixer, which
-		// shows the refusal itself.
-		const sticky = mode === "silent" && invocation.kind !== "single-action" && notice.refused > 0;
+		const notice = runEndNotice({
+			counts,
+			records,
+			cleanupSkipped: cleanupIncomplete,
+			notRun: perFileFailures.size,
+		});
+		// A silent run has no modal: its refusals, and sets of a batch that
+		// failed validation, must not go by with a timed notice. A single
+		// action is run from the Instruction Fixer, which shows the refusal
+		// itself.
+		const needsAttention = notice.refused > 0 || notice.notRun > 0;
+		const sticky = mode === "silent" && invocation.kind !== "single-action" && needsAttention;
 		if (sticky) this.notify(notice.text, { sticky: true });
 		else this.notify(notice.text);
 
@@ -835,7 +859,12 @@ export class InstructionExecutor {
 				continue;
 			}
 			const outcome = this.validator.validate(raw);
-			if (outcome.ok) {
+			// The contain and denyList steps of the path pipeline (paths.ts):
+			// one unsafe path refuses the whole set before anything runs.
+			const unsafePath = outcome.ok ? findUnsafeActionPath(outcome.data, this.settings.hooksDir, this.configDir) : null;
+			if (unsafePath !== null) {
+				perFileFailures.set(sourcePath, unsafePath);
+			} else if (outcome.ok) {
 				validSources.push({
 					fileId: sourcePath,
 					sourcePath,
@@ -868,6 +897,19 @@ export class InstructionExecutor {
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * The notice of a silent run in which no set passed validation: the first
+ * reason, and how many sets were not run.
+ */
+function silentValidationNotice(perFileFailures: ReadonlyMap<string, string>): string {
+	const [first] = perFileFailures.entries();
+	if (first === undefined) return "Hashi: nothing was run";
+	const [fileId, message] = first;
+	const others = perFileFailures.size - 1;
+	const more = others > 0 ? ` (and ${others} more set${others === 1 ? "" : "s"})` : "";
+	return `Hashi: ${fileId} was not run${more}. ${message}`;
+}
 
 function formatHookMessages(
 	phase: "before" | "after",
