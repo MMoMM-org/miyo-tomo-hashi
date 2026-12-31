@@ -155,8 +155,8 @@ const FIXED_DENY_PATTERNS: readonly RegExp[] = [
  * (`verifyRealpathContainment`) — call it before any vault write.
  *
  * Rejects: absolute paths (POSIX `/foo`, backslash `\foo`), Windows drive
- * letters (`C:`, `D:foo`), `..`-traversal segments, double-separator empty
- * segments. All rejections carry `reason: "Path escapes vault root"`.
+ * letters (`C:`, `D:foo`), `..`-traversal and `.` segments, double-separator
+ * empty segments. All rejections carry `reason: "Path escapes vault root"`.
  *
  * Accepts: vault-relative paths after normalization (`a/b/c.md`, `Atlas/foo`).
  * Empty string is accepted as a sentinel for "not configured".
@@ -169,6 +169,13 @@ export function normalizeAndContain(rawPath: string): SafetyResult {
 
 	// Reject Windows drive letters before normalization (e.g. C:\foo, D:foo).
 	if (/^[A-Za-z]:/.test(rawPath)) {
+		return { ok: false, reason: "Path escapes vault root" };
+	}
+
+	// Reject absolute paths on the raw input: Obsidian's real normalizePath
+	// strips a leading `/`, so the check after normalization alone would let
+	// `/etc/hosts` through as `etc/hosts`.
+	if (/^[\\/]/.test(rawPath)) {
 		return { ok: false, reason: "Path escapes vault root" };
 	}
 
@@ -191,8 +198,10 @@ export function normalizeAndContain(rawPath: string): SafetyResult {
 	const segments = normalized.split("/");
 
 	for (const segment of segments) {
-		// Reject traversal segments.
-		if (segment === "..") {
+		// Reject traversal and current-folder segments. A `.` segment is not
+		// collapsed by normalizePath, so `./.obsidian/app.json` would slip past
+		// the `^`-anchored deny list while still naming the config folder.
+		if (segment === ".." || segment === ".") {
 			return { ok: false, reason: "Path escapes vault root" };
 		}
 		// Reject empty segments (occurs from leading / which was already caught,

@@ -22,7 +22,8 @@ export const ACTION_PATH_FIELDS: Readonly<Record<ActionKind, readonly string[]>>
 	create_moc: ["source", "destination"],
 	move_note: ["source", "destination", "source_inbox_item"],
 	move_asset: ["source", "destination"],
-	link_to_moc: ["target_moc_path"],
+	// target_moc is a stem, but the handler uses it as the path when target_moc_path is null.
+	link_to_moc: ["target_moc", "target_moc_path"],
 	insert_under_marker: ["target_path"],
 	replace_section: ["target_path"],
 	replace_between_markers: ["target_path"],
@@ -37,6 +38,13 @@ export const ACTION_PATH_FIELDS: Readonly<Record<ActionKind, readonly string[]>>
 	delete_source: ["source_path"],
 	skip: ["source_path"],
 };
+
+/**
+ * Fields Hashi never hands to the vault (`skip` writes nothing;
+ * `source_inbox_item` is never read). An empty string there is no path and
+ * must not refuse an otherwise sound set; any other value is still checked.
+ */
+const EMPTY_ALLOWED: ReadonlySet<string> = new Set(["skip.source_path", "move_note.source_inbox_item"]);
 
 const OUTSIDE = "is outside the vault";
 const PROTECTED = "is in a protected folder (the Obsidian config folder, .git, .trash or the hooks folder)";
@@ -72,6 +80,7 @@ export function findUnsafeActionPath(raw: unknown, hooksDir: string, configDir =
 		const fields = ACTION_PATH_FIELDS[kind] ?? [];
 		for (const field of fields) {
 			if (!Object.prototype.hasOwnProperty.call(action, field)) continue;
+			if (action[field] === "" && EMPTY_ALLOWED.has(`${kind}.${field}`)) continue;
 			const reason = unsafeReason(action[field], hooksDir, configDir);
 			if (reason !== null) {
 				return `/actions/${i}: ${String(action.id)} ${kind}.${field} "${String(action[field])}" ${reason}. Hashi runs nothing from this set`;
