@@ -1,3 +1,9 @@
+## [0.36.3](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.36.2...0.36.3) (2026-12-31)
+
+### Bug Fixes
+
+* **insert-under-marker:** do not insert a block with headings a second time ([#252](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/252)) ([d5a6a9b](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/d5a6a9b69a272ace80210ea344594260bfb53b88)), closes [#251](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/251)
+
 ## [0.36.2](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.36.1...0.36.2) (2026-12-31)
 
 ### Bug Fixes
