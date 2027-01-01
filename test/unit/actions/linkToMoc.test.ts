@@ -924,3 +924,111 @@ describe("linkToMoc — without new_section", () => {
 		expect(await vault.read(MOC_PATH)).toBe(doc);
 	});
 });
+
+describe("linkToMoc — new_section, heading hidden from the reader (#253)", () => {
+	const cases: ReadonlyArray<readonly [string, string]> = [
+		["an Obsidian comment", "%%\n## Topics\n- [[A]]\n%%\n"],
+		["an HTML comment", "<!--\n## Topics\n- [[A]]\n-->\n"],
+		["an HTML block", "<div>\n## Topics\n- [[A]]\n</div>\n"],
+	];
+
+	for (const [where, hiddenPart] of cases) {
+		it(`does not join a heading inside ${where}: the section is created at the anchor`, async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(MOC_PATH, `# MOC\n${hiddenPart}\n> [!info] Footer\n`);
+
+			const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+			expect(outcome.kind).toBe("applied");
+			expect(await vault.read(MOC_PATH)).toBe(
+				`# MOC\n${hiddenPart}\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n`,
+			);
+		});
+	}
+
+	it("joins the visible heading when a hidden one with the same text comes first", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "%%\n## Topics\n%%\n\n## Topics\n- [[A]]\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe(
+			"%%\n## Topics\n%%\n\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n",
+		);
+	});
+
+	it("a second entry joins the section the first one created, not the hidden heading", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "%%\n## Topics\n%%\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+		const second = await linkToMoc(sectionEntry("I02", "Two"), makeCtx(vault));
+
+		expect(second.kind).toBe("applied");
+		expect(await vault.read(MOC_PATH)).toBe(
+			"%%\n## Topics\n%%\n\n## Topics\n\n- [[One]]\n- [[Two]]\n\n> [!info] Footer\n",
+		);
+	});
+
+	it("a heading anchor inside a comment still resolves: only the join lookup changed", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "%%\n## Hidden\n%%\n");
+
+		const outcome = await linkToMoc(
+			makeAction({ anchor: { type: "heading", value: "Hidden" }, placement: "after", line_to_add: "- [[X]]" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome.kind).toBe("applied");
+	});
+});
+
+describe("linkToMoc — new_section never written into hidden text (review of #254)", () => {
+	it("fails instead of writing a heading at an anchor inside a comment", async () => {
+		const vault = new FakeVaultFS();
+		const moc = "# MOC\n%%\n- anchor line\n%%\n";
+		await vault.create(MOC_PATH, moc);
+
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "line", value: "- anchor line" }, placement: "after" }),
+			makeCtx(vault),
+		);
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: "new_section: heading not found and the anchor is in hidden text, where a new heading could not be found again",
+		});
+		expect(await vault.read(MOC_PATH)).toBe(moc);
+	});
+
+	it("joins after the last visible list item, not after one inside a comment", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]]\n%%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe(
+			"## Topics\n- [[A]]\n- [[One]]\n%%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n",
+		);
+	});
+});
+
+describe("linkToMoc — new_section entry never written into hidden text (review of #254)", () => {
+	for (const [where, moc] of [
+		["a comment opened on the heading line", "## Topics %%\n- [[Hidden]]\n%%\n"],
+		["a comment opened on the last list item", "## Topics\n- [[A]] %%\n- [[Hidden]]\n%%\n"],
+	] as const) {
+		it(`fails instead of writing into ${where}`, async () => {
+			const vault = new FakeVaultFS();
+			await vault.create(MOC_PATH, moc);
+
+			const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+			expect(outcome).toEqual({
+				kind: "failed",
+				reason: "new_section: the place for the entry under the heading is in hidden text",
+			});
+			expect(await vault.read(MOC_PATH)).toBe(moc);
+		});
+	}
+});

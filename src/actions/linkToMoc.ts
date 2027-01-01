@@ -40,6 +40,11 @@
  *   - placement=inside on non-callout anchor     → "placement: inside requires callout anchor"
  *   - new_section heading missing, placement=inside → "new_section: heading not found and
  *     placement: inside cannot hold a new heading"
+ *   - new_section heading missing, the anchor in a comment or HTML block →
+ *     "new_section: heading not found and the anchor is in hidden text, …" (#253)
+ *   - new_section heading found, but a comment opened on the heading line or
+ *     the last list item would hide the entry →
+ *     "new_section: the place for the entry under the heading is in hidden text" (#253)
  *   With `new_section` the anchor/placement failures apply only when the
  *   heading is missing; an existing heading makes them irrelevant.
  *
@@ -61,6 +66,7 @@ import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 import { resolveAnchor } from "./anchorResolver.js";
 import { blockAlreadyPresent, matchLineEndings, spliceLines } from "./blockInsert.js";
+import { hiddenLineMask } from "./hiddenText.js";
 import { entryIndex, findHeadingSection } from "./sectionPlacement.js";
 
 export async function linkToMoc(
@@ -86,6 +92,12 @@ export async function linkToMoc(
 		sectionText === "" ? insertAtAnchor(current, action) : insertIntoSection(current, action, sectionText),
 	);
 }
+
+const HIDDEN_ANCHOR_REASON =
+	"new_section: heading not found and the anchor is in hidden text, where a new heading could not be found again";
+
+const HIDDEN_ENTRY_REASON =
+	"new_section: the place for the entry under the heading is in hidden text";
 
 /** The heading text of `new_section`; "" when the action has none. */
 function sectionTextOf(action: LinkToMocAction): string {
@@ -121,7 +133,14 @@ function insertIntoSection(content: string, action: LinkToMocAction, sectionText
 		if (blockAlreadyPresent(content, entryLines, section.headingLine + 1, section.end)) {
 			return { kind: "skipped-already" };
 		}
-		return spliceLines(content, entryIndex(lines, section), entryLines);
+		const at = entryIndex(lines, section);
+		const written = spliceLines(content, at, entryLines);
+		// A comment opened on the heading line or on the last list item would
+		// swallow the entry: the user would never see it (#253).
+		if (hiddenLineMask(written.split("\n"))[at] === true) {
+			return { kind: "failed", reason: HIDDEN_ENTRY_REASON };
+		}
+		return written;
 	}
 
 	// Heading not found: from here on `anchor` and `placement` decide.
@@ -138,7 +157,14 @@ function insertIntoSection(content: string, action: LinkToMocAction, sectionText
 	}
 
 	const sectionLines = [...matchLineEndings(content, [`## ${sectionText}`, ""]), ...entryLines, ...matchLineEndings(content, [""])];
-	return spliceLines(content, action.placement === "before" ? match.anchorLine : match.insertAfter, sectionLines);
+	const written = spliceLines(content, action.placement === "before" ? match.anchorLine : match.insertAfter, sectionLines);
+	// An anchor inside a comment or an HTML block would put the new heading in
+	// hidden text, where the next entry could not find it and would write
+	// another one (#253).
+	if (findHeadingSection(written.split("\n"), sectionText) === null) {
+		return { kind: "failed", reason: HIDDEN_ANCHOR_REASON };
+	}
+	return written;
 }
 
 /** The path without `new_section`: the block goes to `anchor` + `placement`. */
