@@ -1,3 +1,9 @@
+## [0.37.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.37.0...0.37.1) (2027-01-01)
+
+### Bug Fixes
+
+* **link-to-moc:** do not join a heading hidden in a comment or HTML block ([#254](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/254)) ([06f29c0](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/06f29c0928fff05868e5865f5243b4b7190c44f8)), closes [#253](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/253)
+
 ## [0.37.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.36.3...0.37.0) (2026-12-31)
 
 ### Features
