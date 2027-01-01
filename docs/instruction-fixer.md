@@ -233,7 +233,9 @@ note** shows that text, **Tomo proposes** shows *(delete this note)*. **Apply an
 Changes that depend on it wait for the next run."*, reads the note again and runs that one
 action, which deletes the note only while exactly the text you saw is at its top. It writes
 nothing to the `.json`, and the body fingerprint is still checked. If the text changed
-meanwhile, nothing is deleted and the card shows the new text.
+meanwhile, nothing is deleted and the card shows the new text. If the run refuses on the
+body fingerprint instead, the card switches to that refusal, says *"Refused again by another
+check — review what it shows now."*, and its next Apply anyway answers the fingerprint.
 
 **Drop only.** These refusals have no Apply anyway button:
 

@@ -651,6 +651,34 @@ describe("Instruction Fixer — text between the first two --- lines (#257)", ()
 		expect(paneTexts(h.view, "I06")[0]).toBe("Another paragraph");
 	});
 
+	it("shows the other guard's refusal when the run refuses on the body hash, not the old one again", async () => {
+		const h = await opened([I06]);
+		h.deps.executeAction.mockImplementation(async () => {
+			h.calls.push("execute I06");
+			return {
+				kind: "failed",
+				reason: refusalReason("delete_source", "expected_body_sha256", TOP_NOTE),
+				refusal: { field: "expected_body_sha256", path: TOP_NOTE },
+			};
+		});
+
+		press(h.view, "I06", "Apply anyway");
+		await lastDialog().confirm();
+		await settle();
+
+		expect(h.calls).toEqual(["execute I06"]);
+		expect(card(h.view, "I06").querySelector(".hashi-if-refusal-head")?.textContent).not.toBe(
+			`Text between the first two --- lines — ${TOP_NOTE}`,
+		);
+		expect(status(h.view, "I06")?.textContent).toBe("Refused again by another check — review what it shows now.");
+
+		// A second Apply anyway answers the hash guard: no text-at-top acceptance.
+		press(h.view, "I06", "Apply anyway");
+		await lastDialog().confirm();
+		await settle();
+		expect(h.deps.executeAction).toHaveBeenLastCalledWith(DOC_PATH, "I06");
+	});
+
 	it("drops it like any other refusal", async () => {
 		const h = await opened([I06]);
 

@@ -39,7 +39,7 @@
  */
 
 import type { ExecuteActionOptions } from "../../executor/InstructionExecutor.js";
-import type { ActionOutcome } from "../../executor/state.js";
+import { isRefusal, type ActionOutcome } from "../../executor/state.js";
 import type { Action } from "../../schema/types.js";
 import type { InstructionFixerModel } from "../../vault/InstructionSetDoc.js";
 
@@ -51,6 +51,7 @@ import {
 	readCurrent,
 	refusalDecisionFor,
 	RUN_IN_PROGRESS_TEXT,
+	type ApplicableDecision,
 	type ReadableDecision,
 	type RefusalDecision,
 	type RefusalReading,
@@ -119,6 +120,7 @@ const SET_CHANGED_TEXT =
 	"The instruction set changed on disk — nothing was applied. This is its current state.";
 const RUN_ACTIVE_TEXT = `${RUN_IN_PROGRESS_TEXT} — nothing was applied. Try again when it is done.`;
 const RUN_ACTIVE_DROP_TEXT = `${RUN_IN_PROGRESS_TEXT} — nothing was dropped. Try again when it is done.`;
+const OTHER_CHECK_TEXT = "Refused again by another check — review what it shows now.";
 const NOT_DROPPED_TEXT = "This change could not be dropped. This is its current state.";
 
 function messageOf(err: unknown): string {
@@ -126,7 +128,7 @@ function messageOf(err: unknown): string {
 }
 
 /** What the card says after an Apply anyway that did not apply. */
-function outcomeNote(outcome: ActionOutcome): string | null {
+function outcomeNote(outcome: ActionOutcome, decidedField: string): string | null {
 	switch (outcome.kind) {
 		case "applied":
 		case "skipped-already":
@@ -136,7 +138,8 @@ function outcomeNote(outcome: ActionOutcome): string | null {
 		case "skipped-cancelled":
 			return "The run was cancelled — nothing was changed.";
 		case "failed":
-			return outcome.refusal !== undefined ? CHANGED_AGAIN_TEXT : outcome.reason;
+			if (outcome.refusal === undefined) return outcome.reason;
+			return outcome.refusal.field === decidedField ? CHANGED_AGAIN_TEXT : OTHER_CHECK_TEXT;
 	}
 }
 
@@ -146,8 +149,11 @@ function outcomeNote(outcome: ActionOutcome): string | null {
  * a reopen (`outcomeSource` lays the single-action log over the set's last
  * run) — where the logs are kept: with retention "only after failed" an
  * applied single action leaves no log, and this is the only place that knows.
- * Only an applied action changes its entry; any other answer leaves the
- * refusal standing, with the card's note saying what happened.
+ * An applied action changes its entry to applied, and a new refusal replaces
+ * the old one: `delete_source` has two guards, so the run can refuse on the
+ * other field, and the card has to offer the decision for that one (#257).
+ * Any other answer leaves the refusal standing, with the card's note saying
+ * what happened.
  */
 function carriedOutcomes(
 	base: OutcomeResolution,
@@ -155,6 +161,7 @@ function carriedOutcomes(
 	outcome: ActionOutcome | null,
 ): OutcomeResolution {
 	if (base === NO_TRUSTED_SIGNAL || outcome === null) return base;
+	if (isRefusal(outcome)) return new Map(base).set(actionId, outcome);
 	if (outcome.kind !== "applied" && outcome.kind !== "skipped-already") return base;
 	return new Map(base).set(actionId, { kind: "applied" });
 }
@@ -307,7 +314,7 @@ export class RefusalDecisions {
 					note = `Apply anyway failed: ${messageOf(err)}`;
 				}
 				if (this.stale(session)) return;
-				if (outcome !== null) note = outcomeNote(outcome);
+				if (outcome !== null) note = outcomeNote(outcome, decidedField(decision));
 
 				if (outcome?.kind === "applied" || outcome?.kind === "skipped-already") {
 					// The last open action of a set lets the clean-up trash the set.
@@ -403,6 +410,11 @@ function decisionOf(snap: DecisionSnapshot, action: Action): RefusalDecision | n
 }
 
 /** The action `actionId` and the decision its card offers, or `null`. */
+/** The guard field the card's Apply anyway answered. */
+function decidedField(decision: ApplicableDecision): string {
+	return decision.kind === "text-at-top" ? "text_at_top" : decision.spec.field;
+}
+
 function targetOf(
 	snap: DecisionSnapshot,
 	actionId: string,

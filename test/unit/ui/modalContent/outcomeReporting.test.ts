@@ -251,6 +251,29 @@ describe("progress — refusals", () => {
 		);
 	});
 
+	it("names text at the top for text_at_top refusals, not a change (#257)", () => {
+		const topText = (id: string) =>
+			refusedTracker({
+				id,
+				kind: "delete_source",
+				outcome: {
+					kind: "failed",
+					reason: refusalReason("delete_source", "text_at_top", "inbox/Top.md"),
+					refusal: { field: "text_at_top", path: "inbox/Top.md" },
+				},
+			});
+		const banner = (records: ActionRecord[]) => {
+			const el = host();
+			renderProgressView(el, running(records, records.length), {});
+			return el.querySelector(".hashi-execution-modal-refusal-banner")?.textContent;
+		};
+		expect(banner([topText("I08")])).toBe("1 refused — text between the first two --- lines of the note");
+		expect(banner([topText("I08"), topText("I09")])).toBe(
+			"2 refused — text between the first two --- lines of the notes",
+		);
+		expect(banner([refusedTracker(), topText("I08")])).toBe("2 refused — to protect your text");
+	});
+
 	it("adds banner and row state on an in-place tick, the failure banner first", () => {
 		const el = host();
 		const records = [record({ id: "I07", kind: "update_tracker" }), record({ id: "I09" }), record({ id: "I10" })];

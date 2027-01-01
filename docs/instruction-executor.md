@@ -63,7 +63,7 @@ In Confirm mode the modal stops here until you click Execute. In Auto-run mode i
 
 - Each row's glyph updates ⏺ → ⟳ → (✓ / ✗ / ⊘) as actions complete
 - A sticky error banner accumulates if anything fails (`aria-live="assertive"` so AT users hear it)
-- A second, polite banner counts refused changes: `2 refused — changed since Tomo read them`. Their rows show ⚠, not ✗
+- A second, polite banner counts refused changes: `2 refused — changed since Tomo read them` (for notes with text between their first two `---` lines: `2 refused — text between the first two --- lines of the notes`; for a mix: `2 refused — to protect your text`). Their rows show ⚠, not ✗
 - Progress text: `Running — N of M actions`
 - **Cancel** halts the run *after* the current action commits — never mid-write. Remaining actions are recorded as `skipped-cancelled`.
 
@@ -77,7 +77,7 @@ The progress view uses a **fast-path renderer** for `running → running` transi
 </p>
 
 - Stats line: `✓ <applied> · ⊘ <skipped> · ✗ <failed> (<elapsed>s)`. With refused changes it gains a fourth count, `✓ 5 · ⊘ 0 · ✗ 1 · ⚠ 2 (1.2s)`; ✗ then counts only the failures that are not refusals
-- When changes were refused: the line *"2 changes were refused: the notes changed since Tomo read them. Decide in the Instruction Fixer."* (when one of them is a note with text between its first two `---` lines: *"2 changes were refused to protect your text. …"*) and one entry per refusal with action id, kind, note and guard field, e.g. `I07 update_tracker — Calendar/2026-12-28.md · expected_value`
+- When changes were refused: the line *"2 changes were refused: the notes changed since Tomo read them. Decide in the Instruction Fixer."* (when all are notes with text between their first two `---` lines: *"2 changes were refused: the notes have text between their first two --- lines. …"*; for a mix: *"2 changes were refused to protect your text. …"*) and one entry per refusal with action id, kind, note and guard field, e.g. `I07 update_tracker — Calendar/2026-12-28.md · expected_value`
 - Run log filename + path
 - **View errors** opens the run log in the active leaf and closes the modal. It is shown only when at least one failure is not a refusal: the run log explains a failure, a refusal is decided in the Fixer
 - **Open instruction fixer** — one button per source with ≥1 failed/skipped action, opening the [Instruction Fixer](instruction-fixer.md) on that source with the run's outcomes still fresh. Labelled `Open instruction fixer` when only one source failed, or `Open instruction fixer: <name>` per source when a batch run left more than one behind. A source with refusals says how many: `Open instruction fixer (2 refused)`
