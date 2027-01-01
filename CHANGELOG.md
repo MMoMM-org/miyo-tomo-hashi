@@ -1,3 +1,9 @@
+## [0.38.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.37.1...0.38.0) (2027-01-01)
+
+### Features
+
+* **delete-source:** keep a note with text between its first two --- lines ([#258](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/258)) ([7090347](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/7090347b6748e7c0ccc9492e37ba4c2508049d64)), closes [#257](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/257)
+
 ## [0.37.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.37.0...0.37.1) (2027-01-01)
 
 ### Bug Fixes
