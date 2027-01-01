@@ -42,9 +42,6 @@
  *     placement: inside cannot hold a new heading"
  *   - new_section heading missing, the anchor in a comment or HTML block →
  *     "new_section: heading not found and the anchor is in hidden text, …" (#253)
- *   - new_section heading found, but a comment opened on the heading line or
- *     the last list item would hide the entry →
- *     "new_section: the place for the entry under the heading is in hidden text" (#253)
  *   With `new_section` the anchor/placement failures apply only when the
  *   heading is missing; an existing heading makes them irrelevant.
  *

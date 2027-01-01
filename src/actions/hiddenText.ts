@@ -17,12 +17,15 @@
  *     next `%%`, wherever on a line it stands, or runs to the end of the
  *     note. A `%%` in prose, in a quote or in a heading opens nothing, and a
  *     `%% … %%` on one line hides only inline text;
- *   - lines of a CommonMark HTML block, types 1 to 7 (CommonMark 0.31, §4.6),
- *     `<!-- … -->` being type 2 — except a start line directly followed by a
- *     `---` or `===` line, which Obsidian reads as a setext heading.
- * A line counts as hidden when it starts inside a comment, opens one, or
- * belongs to an HTML block. The frontmatter, fenced code and indented code
- * are not parsed for either.
+ *   - lines of an HTML block, types 1 to 7 (CommonMark 0.31, §4.6, with the
+ *     type-6 tag names of Obsidian's parser), `<!-- … -->` being type 2 —
+ *     except a start line directly followed by a `---` or `===` line, which
+ *     Obsidian reads as a setext heading, and none inside a list item;
+ *   - lines of fenced and indented code, which Obsidian shows as code, not
+ *     as Markdown.
+ * A line counts as hidden when it starts inside a comment, opens one, belongs
+ * to an HTML block or is code. The frontmatter is not parsed, and neither a
+ * comment nor an HTML block opens inside code.
  *
  * Content-only like markdownStructure (#68).
  */
