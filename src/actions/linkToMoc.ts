@@ -42,6 +42,9 @@
  *     placement: inside cannot hold a new heading"
  *   - new_section heading missing, the anchor in a comment or HTML block →
  *     "new_section: heading not found and the anchor is in hidden text, …" (#253)
+ *   - new_section heading found, the entry would change which text is hidden
+ *     (e.g. it turns a following `<div>` into a list continuation) →
+ *     "new_section: an entry here would change which text of the note is hidden …"
  *   With `new_section` the anchor/placement failures apply only when the
  *   heading is missing; an existing heading makes them irrelevant.
  *
@@ -63,6 +66,7 @@ import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 import { resolveAnchor } from "./anchorResolver.js";
 import { blockAlreadyPresent, matchLineEndings, spliceLines } from "./blockInsert.js";
+import { hiddenLineMask } from "./hiddenText.js";
 import { entryIndex, findHeadingSection } from "./sectionPlacement.js";
 
 export async function linkToMoc(
@@ -91,6 +95,23 @@ export async function linkToMoc(
 
 const HIDDEN_ANCHOR_REASON =
 	"new_section: heading not found and the anchor is in hidden text, where a new heading could not be found again";
+
+const CHANGES_HIDDEN_TEXT_REASON =
+	"new_section: an entry here would change which text of the note is hidden";
+
+/**
+ * True when inserting `count` lines at `at` changes what the note hides: the
+ * inserted lines are hidden, or a line around them is read differently. A
+ * `- [[…]]` line directly above `<div>` makes `<div>` a list continuation, so
+ * the HTML block it opened is gone and the text in it shows (#259 review).
+ */
+function changesHiddenText(before: string, after: string, at: number, count: number): boolean {
+	const old = hiddenLineMask(before.split("\n"));
+	const now = hiddenLineMask(after.split("\n"));
+	if (now.slice(at, at + count).some(Boolean)) return true;
+	const rest = [...now.slice(0, at), ...now.slice(at + count)];
+	return rest.some((hidden, i) => hidden !== old[i]);
+}
 
 /** The heading text of `new_section`; "" when the action has none. */
 function sectionTextOf(action: LinkToMocAction): string {
@@ -127,9 +148,14 @@ function insertIntoSection(content: string, action: LinkToMocAction, sectionText
 			return { kind: "skipped-already" };
 		}
 		// The entry goes right after a visible line (the heading or its last
-		// visible item). No comment, HTML block or fence is open there, and a
-		// list line opens none, so the entry is never hidden (#259).
-		return spliceLines(content, entryIndex(lines, section), entryLines);
+		// visible item), but the line below it can still change meaning: an
+		// HTML block start becomes a list continuation. Nothing is written then.
+		const at = entryIndex(lines, section);
+		const written = spliceLines(content, at, entryLines);
+		if (changesHiddenText(content, written, at, entryLines.length)) {
+			return { kind: "failed", reason: CHANGES_HIDDEN_TEXT_REASON };
+		}
+		return written;
 	}
 
 	// Heading not found: from here on `anchor` and `placement` decide.
