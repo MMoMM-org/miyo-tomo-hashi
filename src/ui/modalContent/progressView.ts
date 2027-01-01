@@ -11,7 +11,7 @@
  * [ref: PRD/F3, F7; SDD/ADR-5; spec 009 SDD/User Interface & UX]
  */
 
-import { countRefusals, isRefusal } from "../../executor/state";
+import { countRefusals, isRefusal, refusalCause } from "../../executor/state";
 import type { ActionRecord, RunState } from "../../executor/state";
 
 import type { ModalCallbacks } from "./types";
@@ -211,11 +211,21 @@ function syncBanners(
 	// Count only: the reason of a refusal repeats per note and the summary
 	// lists them; the banner says how many wait for a decision.
 	const refused = countRefusals(state.records);
-	const refusalText =
-		refused === 0
-			? null
-			: `${refused} refused — changed since Tomo read ${refused === 1 ? "it" : "them"}`;
+	const refusalText = refused === 0 ? null : `${refused} refused — ${refusalBannerCause(state.records, refused)}`;
 	syncBanner(contentEl, REFUSAL_BANNER, "polite", refusalText, errorBanner ?? header);
+}
+
+/** Why the refusals were made, in the words of the refusal reason (#257). */
+function refusalBannerCause(records: readonly ActionRecord[], refused: number): string {
+	const one = refused === 1;
+	switch (refusalCause(records)) {
+		case "text-at-top":
+			return `text between the first two --- lines of ${one ? "the note" : "the notes"}`;
+		case "changed":
+			return `changed since Tomo read ${one ? "it" : "them"}`;
+		case "mixed":
+			return "to protect your text";
+	}
 }
 
 /**

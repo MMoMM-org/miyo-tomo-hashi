@@ -24,6 +24,9 @@
  *      expectation taken from a later read would approve a text nobody read;
  *   4. run that one action. The handler's own guard is the authority: a change
  *      after step 2 is refused there, exactly like any other refusal.
+ * A `text_at_top` refusal (#257) has no expectation to write: step 3 writes
+ * nothing, and step 4 hands the SHOWN text to the run, which deletes the note
+ * only while that very text is at its top. The hash check still runs.
  *
  * Drop writes `dropped: true`, without confirmation and without undo (owner,
  * 2026-12-27) — and not while a run is active anywhere: a run that goes on to
@@ -35,7 +38,8 @@
  * (the same reason a re-run reloads — view Decision 5).
  */
 
-import type { ActionOutcome } from "../../executor/state.js";
+import type { ExecuteActionOptions } from "../../executor/InstructionExecutor.js";
+import { isRefusal, type ActionOutcome } from "../../executor/state.js";
 import type { Action } from "../../schema/types.js";
 import type { InstructionFixerModel } from "../../vault/InstructionSetDoc.js";
 
@@ -43,9 +47,11 @@ import { NO_TRUSTED_SIGNAL, type OutcomeResolution } from "./outcomeSource.js";
 import {
 	CHANGED_AGAIN_TEXT,
 	DEPENDENCY_TEXT,
+	offersApplyAnyway,
 	readCurrent,
 	refusalDecisionFor,
 	RUN_IN_PROGRESS_TEXT,
+	type ApplicableDecision,
 	type ReadableDecision,
 	type RefusalDecision,
 	type RefusalReading,
@@ -63,7 +69,7 @@ export interface FixerDecisionDeps {
 	/** `markActionFields`: rejects on an unknown id or a malformed set file. */
 	patchAction(docPath: string, actionId: string, patch: Partial<Action>): Promise<void>;
 	/** `InstructionExecutor.executeAction`: silent, one action, never rejects. */
-	executeAction(docPath: string, actionId: string): Promise<ActionOutcome>;
+	executeAction(docPath: string, actionId: string, options?: ExecuteActionOptions): Promise<ActionOutcome>;
 	/** `markActionDropped`: false when nothing was written. */
 	dropAction(docPath: string, actionId: string): Promise<boolean>;
 	/** Whether the set file is still there (the clean-up may trash it). */
@@ -114,6 +120,7 @@ const SET_CHANGED_TEXT =
 	"The instruction set changed on disk — nothing was applied. This is its current state.";
 const RUN_ACTIVE_TEXT = `${RUN_IN_PROGRESS_TEXT} — nothing was applied. Try again when it is done.`;
 const RUN_ACTIVE_DROP_TEXT = `${RUN_IN_PROGRESS_TEXT} — nothing was dropped. Try again when it is done.`;
+const OTHER_CHECK_TEXT = "Refused again by another check — review what it shows now.";
 const NOT_DROPPED_TEXT = "This change could not be dropped. This is its current state.";
 
 function messageOf(err: unknown): string {
@@ -121,7 +128,7 @@ function messageOf(err: unknown): string {
 }
 
 /** What the card says after an Apply anyway that did not apply. */
-function outcomeNote(outcome: ActionOutcome): string | null {
+function outcomeNote(outcome: ActionOutcome, decidedField: string): string | null {
 	switch (outcome.kind) {
 		case "applied":
 		case "skipped-already":
@@ -131,7 +138,8 @@ function outcomeNote(outcome: ActionOutcome): string | null {
 		case "skipped-cancelled":
 			return "The run was cancelled — nothing was changed.";
 		case "failed":
-			return outcome.refusal !== undefined ? CHANGED_AGAIN_TEXT : outcome.reason;
+			if (outcome.refusal === undefined) return outcome.reason;
+			return outcome.refusal.field === decidedField ? CHANGED_AGAIN_TEXT : OTHER_CHECK_TEXT;
 	}
 }
 
@@ -141,8 +149,11 @@ function outcomeNote(outcome: ActionOutcome): string | null {
  * a reopen (`outcomeSource` lays the single-action log over the set's last
  * run) — where the logs are kept: with retention "only after failed" an
  * applied single action leaves no log, and this is the only place that knows.
- * Only an applied action changes its entry; any other answer leaves the
- * refusal standing, with the card's note saying what happened.
+ * An applied action changes its entry to applied, and a new refusal replaces
+ * the old one: `delete_source` has two guards, so the run can refuse on the
+ * other field, and the card has to offer the decision for that one (#257).
+ * Any other answer leaves the refusal standing, with the card's note saying
+ * what happened.
  */
 function carriedOutcomes(
 	base: OutcomeResolution,
@@ -150,6 +161,7 @@ function carriedOutcomes(
 	outcome: ActionOutcome | null,
 ): OutcomeResolution {
 	if (base === NO_TRUSTED_SIGNAL || outcome === null) return base;
+	if (isRefusal(outcome)) return new Map(base).set(actionId, outcome);
 	if (outcome.kind !== "applied" && outcome.kind !== "skipped-already") return base;
 	return new Map(base).set(actionId, { kind: "applied" });
 }
@@ -229,7 +241,7 @@ export class RefusalDecisions {
 		const snap = this.host.snapshot();
 		if (snap === null || this.host.blocked() !== null) return;
 		const target = targetOf(snap, actionId);
-		if (target === null || target.decision.kind !== "expectation") return;
+		if (target === null || !offersApplyAnyway(target.decision)) return;
 		const reading = this.reading(actionId);
 		if (reading.status !== "ready") return;
 
@@ -239,8 +251,11 @@ export class RefusalDecisions {
 		const { session } = snap;
 		this.host.confirm(
 			CONFIRM_TITLE,
-			`Overwrite the current text in ${target.decision.path} with Tomo's proposal? ` +
-				"Only this change is made. Changes that depend on it wait for the next run.",
+			target.decision.kind === "text-at-top"
+				? `Delete ${target.decision.path} with the text between its first two --- lines? ` +
+						"Only this note is deleted. Changes that depend on it wait for the next run."
+				: `Overwrite the current text in ${target.decision.path} with Tomo's proposal? ` +
+						"Only this change is made. Changes that depend on it wait for the next run.",
 			() => this.confirmApply(session, actionId, shown),
 		);
 	}
@@ -255,7 +270,7 @@ export class RefusalDecisions {
 		const snap = this.host.snapshot();
 		if (snap === null || snap.session !== session || this.host.blocked() !== null) return;
 		const target = targetOf(snap, actionId);
-		if (target === null || target.decision.kind !== "expectation") return;
+		if (target === null || !offersApplyAnyway(target.decision)) return;
 		const { action, decision } = target;
 		const { docPath, outcomes } = snap;
 		if (!this.host.freeze()) return;
@@ -279,7 +294,7 @@ export class RefusalDecisions {
 			// set file to itself.
 			if (this.deps.runActive()) {
 				note = RUN_ACTIVE_TEXT;
-			} else {
+			} else if (decision.kind === "expectation") {
 				try {
 					await this.deps.patchAction(docPath, actionId, decision.spec.patch(shown.observed));
 				} catch {
@@ -291,12 +306,15 @@ export class RefusalDecisions {
 			// Step 4 — the guard inside the run has the last word.
 			if (note === null) {
 				try {
-					outcome = await this.deps.executeAction(docPath, actionId);
+					outcome =
+						decision.kind === "text-at-top"
+							? await this.deps.executeAction(docPath, actionId, { acceptedTextAtTop: shown.observed.value })
+							: await this.deps.executeAction(docPath, actionId);
 				} catch (err) {
 					note = `Apply anyway failed: ${messageOf(err)}`;
 				}
 				if (this.stale(session)) return;
-				if (outcome !== null) note = outcomeNote(outcome);
+				if (outcome !== null) note = outcomeNote(outcome, decidedField(decision));
 
 				if (outcome?.kind === "applied" || outcome?.kind === "skipped-already") {
 					// The last open action of a set lets the clean-up trash the set.
@@ -392,6 +410,11 @@ function decisionOf(snap: DecisionSnapshot, action: Action): RefusalDecision | n
 }
 
 /** The action `actionId` and the decision its card offers, or `null`. */
+/** The guard field the card's Apply anyway answered. */
+function decidedField(decision: ApplicableDecision): string {
+	return decision.kind === "text-at-top" ? "text_at_top" : decision.spec.field;
+}
+
 function targetOf(
 	snap: DecisionSnapshot,
 	actionId: string,

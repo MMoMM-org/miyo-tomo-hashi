@@ -13,6 +13,7 @@
  * [ref: PRD/F6-AC3; SDD/Internal API Changes, ADR-6; Tomo SDD 052 §6]
  */
 
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
@@ -32,7 +33,7 @@ const INBOX = "tomo-inbox";
 const DAILY = "daily/2026-12-29.md";
 const fixedClock: Clock = { now: () => new Date("2026-12-29T10:00:00") };
 
-type Extra = Partial<{ applied: boolean; dropped: true; depends_on: readonly string[] }>;
+type Extra = Partial<{ applied: boolean; dropped: true; depends_on: readonly string[]; expected_body_sha256: string }>;
 
 function move(id: string, source: string, destination: string, extra: Extra = {}): Action {
 	return { action: "move_note", id, source, destination, title: id, ...extra } as Action;
@@ -597,5 +598,58 @@ describe("a drop that lands between the run's read and its flush", () => {
 		expect(await h.vault.read(h.md)).toBe(
 			PEER.replace("### I02\n- [ ] Applied", "### I02\n- [x] Applied"),
 		);
+	});
+});
+
+describe("executeAction — acceptedTextAtTop (#257)", () => {
+	const BODY_SHA = createHash("sha256").update("Body", "utf8").digest("hex");
+	const TOP_TEXT = "---\nA paragraph\n---\nBody\n";
+
+	async function twoDeletions(): Promise<Harness> {
+		const h = await harness([
+			deletion("D01", "inbox/a.md", [], { expected_body_sha256: BODY_SHA }),
+			deletion("D02", "inbox/b.md", [], { expected_body_sha256: BODY_SHA }),
+		]);
+		await h.vault.create("inbox/a.md", TOP_TEXT);
+		await h.vault.create("inbox/b.md", TOP_TEXT);
+		return h;
+	}
+
+	it("without the option, the text_at_top refusal stands", async () => {
+		const h = await twoDeletions();
+
+		const outcome = await h.executor.executeAction(h.json, "D01");
+
+		expect(outcome.kind === "failed" ? outcome.refusal : outcome).toEqual({ field: "text_at_top", path: "inbox/a.md" });
+		expect(await h.vault.exists("inbox/a.md")).toBe(true);
+	});
+
+	it("with the option, the one action deletes its source", async () => {
+		const h = await twoDeletions();
+
+		const outcome = await h.executor.executeAction(h.json, "D01", { acceptedTextAtTop: "A paragraph" });
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await h.vault.exists("inbox/a.md")).toBe(false);
+		expect(await h.vault.exists("inbox/b.md")).toBe(true);
+	});
+
+	it("another text than the accepted one is refused again", async () => {
+		const h = await twoDeletions();
+
+		const outcome = await h.executor.executeAction(h.json, "D01", { acceptedTextAtTop: "What I saw before" });
+
+		expect(outcome.kind === "failed" ? outcome.refusal?.field : outcome.kind).toBe("text_at_top");
+		expect(await h.vault.exists("inbox/a.md")).toBe(true);
+	});
+
+	it("the next run of the set checks again: the other source is refused", async () => {
+		const h = await twoDeletions();
+		await h.executor.executeAction(h.json, "D01", { acceptedTextAtTop: "A paragraph" });
+
+		const outcome = await h.executor.executeAction(h.json, "D02");
+
+		expect(outcome.kind === "failed" ? outcome.refusal?.field : outcome.kind).toBe("text_at_top");
+		expect(await h.vault.exists("inbox/b.md")).toBe(true);
 	});
 });

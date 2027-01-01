@@ -11,12 +11,15 @@ const GUARDED_PAIRS = [
 	["replace_between_markers", "expected_block_sha256"],
 	["replace_section", "expected_section_sha256"],
 	["delete_source", "expected_body_sha256"],
+	["delete_source", "text_at_top"],
 	["insert_under_marker", "expected_absent_marker"],
 	["edit_frontmatter", "expected"],
 	["edit_frontmatter", "expected_absent"],
 ] as const;
 
 const SUFFIX = " changed since Tomo read it — decide in the Instruction Fixer";
+const TEXT_AT_TOP_SUFFIX = " has text between its first two --- lines — decide in the Instruction Fixer";
+const suffixOf = (field: string): string => (field === "text_at_top" ? TEXT_AT_TOP_SUFFIX : SUFFIX);
 
 const PATHS = [
 	"a.md",
@@ -26,6 +29,7 @@ const PATHS = [
 	"it changed since Tomo read it/a in b.md",
 	"update_tracker refused: expected_value in x.md",
 	`nested${SUFFIX}.md`,
+	`nested${TEXT_AT_TOP_SUFFIX}.md`,
 ];
 
 const CASES = GUARDED_PAIRS.flatMap(([kind, field]) => PATHS.map((path) => [kind, field, path] as const));
@@ -38,7 +42,13 @@ describe("refusalReason", () => {
 	});
 
 	it.each(CASES)("is made of kind, field and path only: %s / %s / %s", (kind, field, path) => {
-		expect(refusalReason(kind, field, path)).toBe(`${kind} refused: ${field} in ${path}${SUFFIX}`);
+		expect(refusalReason(kind, field, path)).toBe(`${kind} refused: ${field} in ${path}${suffixOf(field)}`);
+	});
+
+	it("says what it found for text at the top of a note (#257)", () => {
+		expect(refusalReason("delete_source", "text_at_top", "100 Inbox/a.md")).toBe(
+			"delete_source refused: text_at_top in 100 Inbox/a.md has text between its first two --- lines — decide in the Instruction Fixer",
+		);
 	});
 });
 
@@ -50,6 +60,11 @@ describe("parseRefusalReason", () => {
 
 	it.each(CASES)("round trips %s / %s / %s", (kind, field, path) => {
 		expect(parseRefusalReason(refusalReason(kind, field, path))).toEqual({ field, path });
+	});
+
+	it("returns null when the finding does not belong to the field", () => {
+		expect(parseRefusalReason(`delete_source refused: text_at_top in a.md${SUFFIX}`)).toBeNull();
+		expect(parseRefusalReason(`delete_source refused: expected_body_sha256 in a.md${TEXT_AT_TOP_SUFFIX}`)).toBeNull();
 	});
 
 	it.each([

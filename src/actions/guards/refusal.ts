@@ -7,6 +7,10 @@
  * Instruction Fixer uses to offer "Apply anyway" (F6-AC8). The text names the
  * kind, the field and the note path and nothing else: no value, no note text
  * (F6-AC7).
+ *
+ * One refusal is not about a change: a `delete_source` whose note holds text
+ * between its first two `---` lines (`text_at_top`, #257). It names the field
+ * like the others and says what it found instead of "changed".
  */
 
 import type { Refusal } from "../../executor/state.js";
@@ -18,7 +22,7 @@ const GUARDED_FIELDS = {
 	update_tracker: ["expected_value"],
 	replace_between_markers: ["expected_block_sha256"],
 	replace_section: ["expected_section_sha256"],
-	delete_source: ["expected_body_sha256"],
+	delete_source: ["expected_body_sha256", "text_at_top"],
 	insert_under_marker: ["expected_absent_marker"],
 	edit_frontmatter: ["expected", "expected_absent"],
 } as const satisfies Partial<Record<ActionKind, readonly string[]>>;
@@ -26,22 +30,33 @@ const GUARDED_FIELDS = {
 export type GuardedKind = keyof typeof GUARDED_FIELDS;
 export type GuardField<K extends GuardedKind = GuardedKind> = (typeof GUARDED_FIELDS)[K][number];
 
-const SUFFIX = " changed since Tomo read it — decide in the Instruction Fixer";
+const CHANGED = " changed since Tomo read it";
+const TEXT_AT_TOP = " has text between its first two --- lines";
+const DECIDE = " — decide in the Instruction Fixer";
 
-// Kind and field are single tokens, and the suffix is anchored at the end, so
+/**
+ * What a refusal on `field` says the guard found, with its leading blank: a
+ * change, or text at the top of the note. Also the run-end notice's words.
+ */
+export function refusalFinding(field: string): string {
+	return field === "text_at_top" ? TEXT_AT_TOP : CHANGED;
+}
+
+// Kind and field are single tokens, and the finding is anchored at the end, so
 // the path is whatever lies between, even when it repeats the fixed words.
-const REFUSAL = new RegExp(`^([a-z_]+) refused: ([a-z0-9_]+) in ([^\\n]+)${SUFFIX}$`);
+const REFUSAL = new RegExp(`^([a-z_]+) refused: ([a-z0-9_]+) in ([^\\n]+?)(${CHANGED}|${TEXT_AT_TOP})${DECIDE}$`);
 
 export function refusalReason<K extends GuardedKind>(kind: K, field: GuardField<K>, path: string): string {
-	return `${kind} refused: ${field} in ${path}${SUFFIX}`;
+	return `${kind} refused: ${field} in ${path}${refusalFinding(field)}${DECIDE}`;
 }
 
 /** The marker of a refusal reason, or `null` for any other failure text. */
 export function parseRefusalReason(reason: string): Refusal | null {
 	const match = REFUSAL.exec(reason);
 	if (match === null) return null;
-	const [, kind, field, path] = match;
+	const [, kind, field, path, found] = match;
 	if (kind === undefined || field === undefined || path === undefined) return null;
+	if (found !== refusalFinding(field)) return null;
 	if (!Object.prototype.hasOwnProperty.call(GUARDED_FIELDS, kind)) return null;
 	const fields: readonly string[] = GUARDED_FIELDS[kind as GuardedKind];
 	return fields.includes(field) ? { field, path } : null;

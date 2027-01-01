@@ -52,6 +52,26 @@ export function isRefusal(outcome: ActionOutcome | null | undefined): outcome is
 	return outcome?.kind === "failed" && outcome.refusal !== undefined;
 }
 
+/**
+ * What the refusals in `records` protect, for the one-line texts of the
+ * progress banner and the summary hint: a `text_at_top` refusal keeps text
+ * at the top of a note, every other refusal keeps a change made since Tomo
+ * read the note (#257).
+ */
+export type RefusalCause = "text-at-top" | "changed" | "mixed";
+
+export function refusalCause(records: readonly ActionRecord[]): RefusalCause {
+	let textAtTop = 0;
+	let other = 0;
+	for (const record of records) {
+		if (!isRefusal(record.outcome)) continue;
+		if (record.outcome.refusal.field === "text_at_top") textAtTop++;
+		else other++;
+	}
+	if (other === 0 && textAtTop > 0) return "text-at-top";
+	return textAtTop === 0 ? "changed" : "mixed";
+}
+
 /** How many of `records` ended in a refusal. */
 export function countRefusals(records: readonly ActionRecord[]): number {
 	let refused = 0;

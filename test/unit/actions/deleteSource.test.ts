@@ -265,3 +265,87 @@ describe("deleteSource handler — v5 body guard", () => {
 		expect(await vault.exists("Inbox/processed-note.md")).toBe(false);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// Text between the first two `---` lines (#257)
+// ---------------------------------------------------------------------------
+
+describe("deleteSource handler — text at the top of the note (#257)", () => {
+	const CANONICAL_BODY = "Body";
+	const EXPECTED = createHash("sha256").update(CANONICAL_BODY, "utf8").digest("hex");
+	const WITH_TEXT = `---\nA paragraph the user typed\n---\n${CANONICAL_BODY}\n`;
+	const WITH_PROPERTIES = `---\nstatus: inbox\n---\n${CANONICAL_BODY}\n`;
+
+	async function run(content: string, action: DeleteSourceAction, acceptedTextAtTop?: string) {
+		const vault = new FakeVaultFS();
+		await vault.create(action.source_path, content);
+		const trashSpy = vi.spyOn(vault, "trash");
+		const ctx = acceptedTextAtTop === undefined ? makeCtx(vault) : { ...makeCtx(vault), acceptedTextAtTop };
+		const outcome = await deleteSource(action, ctx);
+		return { vault, trashSpy, outcome };
+	}
+
+	it("keeps a guarded source with text at the top: failed with the text_at_top refusal", async () => {
+		const { vault, trashSpy, outcome } = await run(WITH_TEXT, makeAction({ expected_body_sha256: EXPECTED }));
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason:
+				"delete_source refused: text_at_top in Inbox/processed-note.md has text between its first two --- lines — decide in the Instruction Fixer",
+			refusal: { field: "text_at_top", path: "Inbox/processed-note.md" },
+		});
+		expect(trashSpy).not.toHaveBeenCalled();
+		expect(await vault.read("Inbox/processed-note.md")).toBe(WITH_TEXT);
+	});
+
+	it("trashes a guarded source whose top holds properties only", async () => {
+		const { outcome } = await run(WITH_PROPERTIES, makeAction({ expected_body_sha256: EXPECTED }));
+
+		expect(outcome).toEqual({ kind: "applied" });
+	});
+
+	it("trashes the source when Apply anyway accepted exactly the text at its top", async () => {
+		const { vault, outcome } = await run(
+			WITH_TEXT,
+			makeAction({ expected_body_sha256: EXPECTED }),
+			"A paragraph the user typed",
+		);
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.exists("Inbox/processed-note.md")).toBe(false);
+	});
+
+	it("refuses again when the text at the top is not the accepted one", async () => {
+		const { trashSpy, outcome } = await run(
+			WITH_TEXT.replace("typed", "typed later"),
+			makeAction({ expected_body_sha256: EXPECTED }),
+			"A paragraph the user typed",
+		);
+
+		expect(outcome.kind === "failed" ? outcome.refusal?.field : outcome.kind).toBe("text_at_top");
+		expect(trashSpy).not.toHaveBeenCalled();
+	});
+
+	it("accepts a CRLF note against the text as the Fixer shows it", async () => {
+		const crlf = "---\r\nLine one\r\nLine two\r\n---\r\nBody\r\n";
+
+		const { outcome } = await run(crlf, makeAction({ expected_body_sha256: EXPECTED }), "Line one\nLine two");
+
+		expect(outcome).toEqual({ kind: "applied" });
+	});
+
+	it("checks the hash first: a changed body is refused on the hash, also with accepted text", async () => {
+		const changed = WITH_TEXT.replace("Body", "Body, edited");
+		for (const accepted of [undefined, "A paragraph the user typed"]) {
+			const { outcome } = await run(changed, makeAction({ expected_body_sha256: EXPECTED }), accepted);
+
+			expect(outcome.kind === "failed" ? outcome.refusal?.field : outcome.kind).toBe("expected_body_sha256");
+		}
+	});
+
+	it("does not check an unguarded (v3/v4) source: it is trashed as before", async () => {
+		const { outcome } = await run(WITH_TEXT, makeAction());
+
+		expect(outcome).toEqual({ kind: "applied" });
+	});
+});

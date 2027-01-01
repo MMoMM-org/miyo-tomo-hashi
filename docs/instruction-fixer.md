@@ -226,6 +226,17 @@ stays disabled while the note is being read (*Reading the note…*), when the pl
 (*(no longer in the note)*) and when the note cannot be read (*(the note could not be
 read)*). **Drop** stays available in all three, and **Refresh** reads again.
 
+**Text between the first two `---` lines.** A `delete_source` refused on `text_at_top`
+([#257](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/257)) has headline `Text between the first two --- lines — <note>`. **Current in
+note** shows that text, **Tomo proposes** shows *(delete this note)*. **Apply anyway** asks
+*"Delete <note> with the text between its first two --- lines? Only this note is deleted.
+Changes that depend on it wait for the next run."*, reads the note again and runs that one
+action, which deletes the note only while exactly the text you saw is at its top. It writes
+nothing to the `.json`, and the body fingerprint is still checked. If the text changed
+meanwhile, nothing is deleted and the card shows the new text. If the run refuses on the
+body fingerprint instead, the card switches to that refusal, says *"Refused again by another
+check — review what it shows now."*, and its next Apply anyway answers the fingerprint.
+
 **Drop only.** These refusals have no Apply anyway button:
 
 - `insert_under_marker` refused on `expected_absent_marker` — the headline reads

@@ -35,7 +35,7 @@ Settings → Execution mode controls what happens after the planner finishes loa
 | **Auto-run with preview** | Modal opens AND execution starts immediately. You can watch progress and **Cancel** mid-run. | Trusted Tomo instructions on routine inbox sweeps |
 | **Silent** | No modal. The run-end notice summarises the result. The run log file records everything. | Background batch runs after you've stabilised the setup |
 
-Every run, in every mode, ends with a notice: `Hashi run complete — 5 applied, 1 failed`. When changes were [refused](#stale-write-guards), it counts them apart from the other failures and says where to decide them: `Hashi run complete — 5 applied, 1 failed, 2 refused — decide in the Instruction Fixer`. A single refusal is named by kind and note: `…, 1 refused: update_tracker in Calendar/2026-12-28.md changed since Tomo read it — decide in the Instruction Fixer`. When a set of a batch [failed validation](#3-validation-failed-alternative-to-summary) and did not run, the notice adds `· 1 set(s) not run, see the run log`. After a Silent run with refusals or with a set that did not run, the notice stays until you dismiss it, because nothing else on screen would tell you.
+Every run, in every mode, ends with a notice: `Hashi run complete — 5 applied, 1 failed`. When changes were [refused](#stale-write-guards), it counts them apart from the other failures and says where to decide them: `Hashi run complete — 5 applied, 1 failed, 2 refused — decide in the Instruction Fixer`. A single refusal is named by kind and note: `…, 1 refused: update_tracker in Calendar/2026-12-28.md changed since Tomo read it — decide in the Instruction Fixer`; for a note with text at its top it reads `…, 1 refused: delete_source in <note> has text between its first two --- lines — decide in the Instruction Fixer`. When a set of a batch [failed validation](#3-validation-failed-alternative-to-summary) and did not run, the notice adds `· 1 set(s) not run, see the run log`. After a Silent run with refusals or with a set that did not run, the notice stays until you dismiss it, because nothing else on screen would tell you.
 
 ## Modal stages
 
@@ -63,7 +63,7 @@ In Confirm mode the modal stops here until you click Execute. In Auto-run mode i
 
 - Each row's glyph updates ⏺ → ⟳ → (✓ / ✗ / ⊘) as actions complete
 - A sticky error banner accumulates if anything fails (`aria-live="assertive"` so AT users hear it)
-- A second, polite banner counts refused changes: `2 refused — changed since Tomo read them`. Their rows show ⚠, not ✗
+- A second, polite banner counts refused changes: `2 refused — changed since Tomo read them` (for notes with text between their first two `---` lines: `2 refused — text between the first two --- lines of the notes`; for a mix: `2 refused — to protect your text`). Their rows show ⚠, not ✗
 - Progress text: `Running — N of M actions`
 - **Cancel** halts the run *after* the current action commits — never mid-write. Remaining actions are recorded as `skipped-cancelled`.
 
@@ -77,7 +77,7 @@ The progress view uses a **fast-path renderer** for `running → running` transi
 </p>
 
 - Stats line: `✓ <applied> · ⊘ <skipped> · ✗ <failed> (<elapsed>s)`. With refused changes it gains a fourth count, `✓ 5 · ⊘ 0 · ✗ 1 · ⚠ 2 (1.2s)`; ✗ then counts only the failures that are not refusals
-- When changes were refused: the line *"2 changes were refused: the notes changed since Tomo read them. Decide in the Instruction Fixer."* and one entry per refusal with action id, kind, note and guard field, e.g. `I07 update_tracker — Calendar/2026-12-28.md · expected_value`
+- When changes were refused: the line *"2 changes were refused: the notes changed since Tomo read them. Decide in the Instruction Fixer."* (when all are notes with text between their first two `---` lines: *"2 changes were refused: the notes have text between their first two --- lines. …"*; for a mix: *"2 changes were refused to protect your text. …"*) and one entry per refusal with action id, kind, note and guard field, e.g. `I07 update_tracker — Calendar/2026-12-28.md · expected_value`
 - Run log filename + path
 - **View errors** opens the run log in the active leaf and closes the modal. It is shown only when at least one failure is not a refusal: the run log explains a failure, a refusal is decided in the Fixer
 - **Open instruction fixer** — one button per source with ≥1 failed/skipped action, opening the [Instruction Fixer](instruction-fixer.md) on that source with the run's outcomes still fresh. Labelled `Open instruction fixer` when only one source failed, or `Open instruction fixer: <name>` per source when a batch run left more than one behind. A source with refusals says how many: `Open instruction fixer (2 refused)`
@@ -154,7 +154,7 @@ Tomo builds an instruction set from what your notes held when it read them. You 
 | [`update_tracker`](action-reference.md#update_tracker) | `expected_value` | The tracker's current value (not for a checkbox tracker) |
 | [`replace_section`](action-reference.md#replace_section) | `expected_section_sha256` | The body of the section it overwrites |
 | [`replace_between_markers`](action-reference.md#replace_between_markers) | `expected_block_sha256` | The lines between the two markers |
-| [`delete_source`](action-reference.md#delete_source) | `expected_body_sha256` | The body of the Markdown note it trashes |
+| [`delete_source`](action-reference.md#delete_source) | `expected_body_sha256` | The body of the Markdown note it trashes, and that the part between its first two `---` lines holds properties only (refused as `text_at_top`, [#257](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/257)) |
 | [`insert_under_marker`](action-reference.md#insert_under_marker) | `expected_absent_marker` (optional) | The note has no line for that marker yet |
 | [`edit_frontmatter`](action-reference.md#edit_frontmatter) | `expected` / `expected_absent` | The property's value, or its absence (every `schema_version`) |
 

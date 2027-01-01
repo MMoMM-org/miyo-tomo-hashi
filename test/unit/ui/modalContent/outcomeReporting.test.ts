@@ -141,6 +141,29 @@ describe("summary — refusals", () => {
 		);
 	});
 
+	it("says what it found for one text_at_top refusal, not a change (#257)", () => {
+		const el = host();
+		const topText = refusedTracker({
+			id: "I08",
+			kind: "delete_source",
+			outcome: {
+				kind: "failed",
+				reason: refusalReason("delete_source", "text_at_top", "inbox/Top.md"),
+				refusal: { field: "text_at_top", path: "inbox/Top.md" },
+			},
+		});
+		renderSummaryView(el, summary([topText], { failed: 1 }), {});
+		expect(el.querySelector(".hashi-execution-modal-refusal-hint")?.textContent).toBe(
+			"1 change was refused: the note has text between its first two --- lines. Decide in the Instruction Fixer.",
+		);
+
+		const mixed = host();
+		renderSummaryView(mixed, summary([refusedTracker(), topText], { failed: 2 }), {});
+		expect(mixed.querySelector(".hashi-execution-modal-refusal-hint")?.textContent).toBe(
+			"2 changes were refused to protect your text. Decide in the Instruction Fixer.",
+		);
+	});
+
 	it("names id, kind, note and field of every refusal", () => {
 		const el = host();
 		renderSummaryView(el, state, {});
@@ -226,6 +249,29 @@ describe("progress — refusals", () => {
 		expect(el.querySelector(".hashi-execution-modal-refusal-banner")?.textContent).toBe(
 			"1 refused — changed since Tomo read it",
 		);
+	});
+
+	it("names text at the top for text_at_top refusals, not a change (#257)", () => {
+		const topText = (id: string) =>
+			refusedTracker({
+				id,
+				kind: "delete_source",
+				outcome: {
+					kind: "failed",
+					reason: refusalReason("delete_source", "text_at_top", "inbox/Top.md"),
+					refusal: { field: "text_at_top", path: "inbox/Top.md" },
+				},
+			});
+		const banner = (records: ActionRecord[]) => {
+			const el = host();
+			renderProgressView(el, running(records, records.length), {});
+			return el.querySelector(".hashi-execution-modal-refusal-banner")?.textContent;
+		};
+		expect(banner([topText("I08")])).toBe("1 refused — text between the first two --- lines of the note");
+		expect(banner([topText("I08"), topText("I09")])).toBe(
+			"2 refused — text between the first two --- lines of the notes",
+		);
+		expect(banner([refusedTracker(), topText("I08")])).toBe("2 refused — to protect your text");
 	});
 
 	it("adds banner and row state on an in-place tick, the failure banner first", () => {

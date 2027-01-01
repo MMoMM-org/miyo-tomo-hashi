@@ -99,6 +99,16 @@ Tomo, so regenerate or fix it there — and re-run. See the
 Re-triggering a file is safe: [partial-resume](instruction-executor.md#partial-resume)
 re-runs only the unapplied actions.
 
+### "delete_source refused: text_at_top in … has text between its first two --- lines"
+
+**Not a bug: Hashi kept a note that would have lost text.** The note starts with a `---`
+line, and between it and the next `---` line there is something that is not a property,
+for example a paragraph you framed with two `---` rules. Obsidian shows that part as
+properties, and the body fingerprint does not cover it, so it would have gone to the trash
+unseen. Open the set in the Instruction Fixer: **Apply anyway** shows the text and deletes
+the note with it, **Drop** keeps the note. To keep the text, move it below the second `---`
+line, or remove the `---` rules, before you delete the note yourself ([#257](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/257)).
+
 ### "… refused: … changed since Tomo read it — decide in the Instruction Fixer"
 
 **Not a bug: a guard protected your text.** From instructions `schema_version` 5
