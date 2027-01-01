@@ -30,7 +30,7 @@
  * Content-only like markdownStructure (#68).
  */
 
-import { frontmatterLineCount, isCodeFenceLine, nonBodyLineMask } from "./markdownStructure.js";
+import { frontmatterLineCount, isCodeFenceLine, isThematicBreak, nonBodyLineMask } from "./markdownStructure.js";
 
 const OBSIDIAN_COMMENT = "%%";
 
@@ -99,6 +99,8 @@ const isBlank = (line: string): boolean => line.trim() === "";
 const ATX_HEADING_RE = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const LIST_ITEM_RE = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 const CODE_INDENT_RE = /^(?: {4}|\t)/;
+/** A list item line; `* * *` and `- - -` are dividers, not items. */
+const isListItem = (line: string): boolean => LIST_ITEM_RE.test(line) && !isThematicBreak(line);
 
 /**
  * Mark each line of an indented code block: indented by four spaces or a tab,
@@ -123,7 +125,7 @@ function indentedCodeMask(lines: readonly string[], skip: readonly boolean[]): b
 		const indented = CODE_INDENT_RE.test(line);
 		if (indented && !inList && (afterBlank || mask[i - 1] === true)) {
 			mask[i] = true;
-		} else if (LIST_ITEM_RE.test(line)) {
+		} else if (isListItem(line)) {
 			inList = true;
 		} else if (!indented && afterBlank) {
 			inList = false;
@@ -141,7 +143,6 @@ const SETEXT_UNDERLINE_RE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 
 /** A line indented by a space or a tab, with text after the indent. */
 const INDENTED_LINE_RE = /^[ \t]+\S/;
-const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
 /**
  * Whether an unindented line directly below a list item continues its text
@@ -152,7 +153,7 @@ function continuesLazily(line: string): boolean {
 	return !(
 		ATX_HEADING_RE.test(line) ||
 		SETEXT_UNDERLINE_RE.test(line) ||
-		THEMATIC_BREAK_RE.test(line) ||
+		isThematicBreak(line) ||
 		isCodeFenceLine(line) ||
 		/^ {0,3}>/.test(line) ||
 		COMMENT_OPEN_RE.test(line)
@@ -187,9 +188,14 @@ export function hiddenLineMask(lines: readonly string[]): boolean[] {
 		const blank = isBlank(line);
 		const indented = INDENTED_LINE_RE.test(line);
 		const inItem = inList && !blank && (indented || (!afterBlank && continuesLazily(line)));
-		if (LIST_ITEM_RE.test(line)) inList = true;
-		else if (!blank && !inItem) inList = false;
-		afterBlank = blank;
+		// Lines inside a fence, a comment or an HTML block are not Markdown:
+		// they neither start nor end a list.
+		const endsBlock = block !== null && "untilBlank" in block && (blank || code[i] === true);
+		if (!fence && !comment && (block === null || endsBlock)) {
+			if (isListItem(line)) inList = true;
+			else if (!blank && !inItem) inList = false;
+			afterBlank = blank;
+		}
 
 		if (fence) {
 			mask[i] = true;

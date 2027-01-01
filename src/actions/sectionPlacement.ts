@@ -15,7 +15,7 @@
  */
 
 import { hiddenLineMask } from "./hiddenText.js";
-import { nonBodyLineMask, parseHeadings } from "./markdownStructure.js";
+import { isThematicBreak, nonBodyLineMask, parseHeadings } from "./markdownStructure.js";
 
 export interface HeadingSection {
 	readonly headingLine: number; // line index of the heading
@@ -86,7 +86,8 @@ export function entryIndex(lines: readonly string[], section: HeadingSection): n
 
 	let lastItem = -1;
 	for (let i = firstLine; i < textEnd; i++) {
-		if (!nonBody[i] && LIST_ITEM_RE.test(lines[i] ?? "")) lastItem = i;
+		const line = lines[i] ?? "";
+		if (!nonBody[i] && LIST_ITEM_RE.test(line) && !isThematicBreak(line)) lastItem = i;
 	}
 	if (lastItem === -1) return firstLine;
 

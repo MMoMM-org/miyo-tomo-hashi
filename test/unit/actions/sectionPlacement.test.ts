@@ -103,6 +103,10 @@ describe("entryIndex — position of the entry under the heading", () => {
 		expect(at("## Topics\n- a\n\ntext\n\n- b\n\n## Next")).toBe(6);
 	});
 
+	it("a spaced divider after the list is no list item: the entry goes before it", () => {
+		expect(at("## Topics\n- a\n- - -\n* * *\n")).toBe(2);
+	});
+
 	it("before a sub-heading: list items under it do not count", () => {
 		expect(at("## Topics\n- a\n\n### Sub\n- b")).toBe(2);
 	});

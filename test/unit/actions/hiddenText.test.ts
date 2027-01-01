@@ -201,3 +201,22 @@ describe("hiddenLineMask — whichever opens first wins (review of #254)", () =>
 		expect(hidden("<div>\n%%\n</div>\n\n## X")).toEqual([0, 1, 2]);
 	});
 });
+
+describe("hiddenLineMask — what a list is (review 3 of #260)", () => {
+	it("a spaced divider is no list item: an HTML block below it starts", () => {
+		expect(hidden("# N\n* * *\n<div>\n## Hidden\n</div>")).toEqual([2, 3, 4]);
+		expect(hidden("# N\n- - -\n<div>\n## Hidden\n</div>")).toEqual([2, 3, 4]);
+	});
+
+	it("a spaced divider is no list item: an indented %% line below it opens a comment", () => {
+		expect(hidden("# N\n* * *\n %%\n## Hidden\n%%")).toEqual([2, 3, 4]);
+	});
+
+	it("a list item inside a comment starts no list: an HTML block after the comment starts", () => {
+		expect(hidden("# N\n%%\n- a\nb %%\n<div>\n## Hidden\n</div>")).toEqual([1, 2, 3, 4, 5, 6]);
+	});
+
+	it("a list item inside an HTML comment starts no list", () => {
+		expect(hidden("# N\n<!--\n- a\nx -->\n<div>\n## Hidden\n</div>")).toEqual([1, 2, 3, 4, 5, 6]);
+	});
+});

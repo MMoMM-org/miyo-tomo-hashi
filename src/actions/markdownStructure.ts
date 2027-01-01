@@ -39,6 +39,13 @@ const CALLOUT_CONTINUATION_RE = /^>/;
 const HEADING_RE = /^(#{1,6})\s+(.*)$/;
 const FRONTMATTER_DELIMITER = "---";
 
+const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+/** Whether `line` is a divider (`---`, `* * *`, `- - -`, `___`), which is never a list item. */
+export function isThematicBreak(line: string): boolean {
+	return THEMATIC_BREAK_RE.test(line);
+}
+
 /** Whether `line` opens or closes a fenced code block. */
 export function isCodeFenceLine(line: string): boolean {
 	return CODE_FENCE_RE.test(line);

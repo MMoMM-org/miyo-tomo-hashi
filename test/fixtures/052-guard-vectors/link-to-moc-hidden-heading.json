@@ -1,5 +1,5 @@
 {
- "about": "Hashi #253, #259 (release 0.38.1): link_to_moc with new_section does not join a heading inside an Obsidian comment, an HTML comment or another HTML block (types 1 to 7), as Obsidian 1.15.0's own parser reads them. A comment runs across lines only from a line that begins with %% (up to three spaces before it, no further % on that line, not inside a list item) to the next %%, wherever it stands; a %% in prose, a quote or a heading is text, and a %% … %% on one line hides only inline text. An HTML block start line directly over a --- or === line is a setext heading; an HTML block does not start inside a list item; the block tag names are Obsidian's (remark-parse 8), so a lone </pre> opens one. Code fences and HTML blocks inside a comment open nothing, and a %% inside fenced or indented code or an HTML block opens no comment. Hidden lines are passed over when the entry is placed under a visible heading, and a new heading that would land in hidden text fails instead. An entry that would change which lines are hidden, as one directly above a <div> that it turns into a list continuation, fails and writes nothing. A heading is compared by its text without inline %% … %% comments. Produced by running Hashi's linkToMoc.ts on each case, in the form of link-to-moc-applied.json: `moc` before, `expected.text` after all `actions`, `expected.kinds` per action.",
+ "about": "Hashi #253, #259 (release 0.38.1): link_to_moc with new_section does not join a heading inside an Obsidian comment, an HTML comment or another HTML block (types 1 to 7), as Obsidian 1.15.0's own parser reads them. A comment runs across lines only from a line that begins with %% (up to three spaces before it, no further % on that line, not inside a list item) to the next %%, wherever it stands; a %% in prose, a quote or a heading is text, and a %% … %% on one line hides only inline text. An HTML block start line directly over a --- or === line is a setext heading; an HTML block does not start inside a list item (a divider such as * * * or - - - is no list item, and lines inside a comment, fence or HTML block neither start nor end a list); the block tag names are Obsidian's (remark-parse 8), so a lone </pre> opens one. Code fences and HTML blocks inside a comment open nothing, and a %% inside fenced or indented code or an HTML block opens no comment. Hidden lines are passed over when the entry is placed under a visible heading, and a new heading that would land in hidden text fails instead. An entry that would change which lines are hidden, as one directly above a <div> that it turns into a list continuation, fails and writes nothing. A heading is compared by its text without inline %% … %% comments. Produced by running Hashi's linkToMoc.ts on each case, in the form of link-to-moc-applied.json: `moc` before, `expected.text` after all `actions`, `expected.kinds` per action.",
  "cases": [
   {
    "name": "hidden heading: Obsidian comment on own lines",
@@ -1135,6 +1135,56 @@
    ],
    "expected": {
     "text": "## Topics\n- [[A]]\n- [[One]]\n\n<div>\n## Hidden\n</div>\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: a spaced divider (* * *) is no list item, so the <div> below it starts a block",
+   "moc": "# N\n* * *\n<div>\n## Topics\n</div>\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n* * *\n<div>\n## Topics\n</div>\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: a list item inside a comment starts no list, so the <div> after the comment starts a block",
+   "moc": "# N\n%%\n- a\nb %%\n<div>\n## Topics\n</div>\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n%%\n- a\nb %%\n<div>\n## Topics\n</div>\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
     "kinds": [
      "applied"
     ]
