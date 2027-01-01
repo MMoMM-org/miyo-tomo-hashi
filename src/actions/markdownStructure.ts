@@ -39,6 +39,22 @@ const CALLOUT_CONTINUATION_RE = /^>/;
 const HEADING_RE = /^(#{1,6})\s+(.*)$/;
 const FRONTMATTER_DELIMITER = "---";
 
+/** Whether `line` opens or closes a fenced code block. */
+export function isCodeFenceLine(line: string): boolean {
+	return CODE_FENCE_RE.test(line);
+}
+
+/**
+ * How many lines the leading frontmatter block takes, delimiters included: a
+ * `---` first line through the next `---` line. 0 when there is none, also
+ * for a `---` first line with no closing delimiter.
+ */
+export function frontmatterLineCount(lines: readonly string[]): number {
+	if ((lines[0] ?? "").trimEnd() !== FRONTMATTER_DELIMITER) return 0;
+	const close = lines.findIndex((line, i) => i > 0 && line.trimEnd() === FRONTMATTER_DELIMITER);
+	return close + 1;
+}
+
 /**
  * Mark each line that sits inside a fenced code block. Fence delimiter lines
  * themselves are marked too — they are never valid callout/heading anchors.
@@ -64,9 +80,8 @@ export function fencedLineMask(lines: readonly string[]): boolean[] {
  */
 export function nonBodyLineMask(lines: readonly string[]): boolean[] {
 	const mask = fencedLineMask(lines);
-	if ((lines[0] ?? "").trimEnd() !== FRONTMATTER_DELIMITER) return mask;
-	const close = lines.findIndex((line, i) => i > 0 && line.trimEnd() === FRONTMATTER_DELIMITER);
-	for (let i = 0; i <= close; i++) mask[i] = true;
+	const frontmatter = frontmatterLineCount(lines);
+	for (let i = 0; i < frontmatter; i++) mask[i] = true;
 	return mask;
 }
 

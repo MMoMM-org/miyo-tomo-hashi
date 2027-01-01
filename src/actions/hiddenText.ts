@@ -9,32 +9,40 @@
  * markdownStructure stays as it is: anchors and the other kinds keep their
  * behaviour.
  *
- * Hidden here:
- *   - lines inside an Obsidian comment: from a `%%` to the next `%%`, also
- *     inline and across blocks, as Obsidian reads it;
+ * Hidden here, as Obsidian's own parser reads it (measured against the
+ * parser in Obsidian 1.15.0's worker.js, miyo-tomo-hashi#259):
+ *   - lines of an Obsidian comment across lines. It opens only on a line that
+ *     begins with `%%`, after three spaces at most, with no further `%` on
+ *     that line; it may interrupt a paragraph or a list. It closes at the
+ *     next `%%`, wherever on a line it stands, or runs to the end of the
+ *     note. A `%%` in prose, in a quote or in a heading opens nothing, and a
+ *     `%% … %%` on one line hides only inline text;
  *   - lines of a CommonMark HTML block, types 1 to 7 (CommonMark 0.31, §4.6),
- *     `<!-- … -->` being type 2.
- * A line counts as hidden when it starts inside a comment or belongs to an
- * HTML block. The frontmatter, fenced code and indented code are not parsed
- * for either, and a `%%` inside an inline code span opens no comment.
+ *     `<!-- … -->` being type 2 — except a start line directly followed by a
+ *     `---` or `===` line, which Obsidian reads as a setext heading.
+ * A line counts as hidden when it starts inside a comment, opens one, or
+ * belongs to an HTML block. The frontmatter, fenced code and indented code
+ * are not parsed for either.
  *
  * Content-only like markdownStructure (#68).
  */
 
-import { nonBodyLineMask } from "./markdownStructure.js";
+import { frontmatterLineCount, isCodeFenceLine, nonBodyLineMask } from "./markdownStructure.js";
 
 const OBSIDIAN_COMMENT = "%%";
 
 /** Up to three spaces of indent, then the rest of the line. */
 const INDENT_RE = /^ {0,3}(?=\S)/;
 
-// Type 6: the block-level tag names CommonMark lists.
+// Type 6: the block-level tag names of Obsidian's parser (remark-parse 8).
+// Not CommonMark's list: it adds hgroup, meta, pre and source and lacks
+// search, so a lone `</pre>` opens a block as it does in Obsidian (#259).
 const BLOCK_TAGS = new Set(
 	(
 		"address article aside base basefont blockquote body caption center col colgroup dd details dialog dir " +
-		"div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html " +
-		"iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary " +
-		"table tbody td tfoot th thead title tr track ul"
+		"div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr " +
+		"html iframe legend li link main menu menuitem meta nav noframes ol optgroup option p param pre section " +
+		"source title summary table tbody td tfoot th thead tr track ul"
 	).split(" "),
 );
 const RAW_TAGS = /^<(?:script|pre|style|textarea)(?:\s|>|$)/i;
@@ -122,79 +130,80 @@ function indentedCodeMask(lines: readonly string[], skip: readonly boolean[]): b
 	return mask;
 }
 
-/**
- * Whether a comment is open at the end of `line`, given whether one was open
- * at its start. Outside a comment an inline code span is skipped whole: a
- * `%%` inside it is code, not a comment marker (CommonMark §6.1, a backtick
- * run closed by a run of the same length). Inside a comment only the next
- * `%%` counts.
- */
-function commentOpenAfter(line: string, open: boolean): boolean {
-	let i = 0;
-	while (i < line.length) {
-		if (open) {
-			const close = line.indexOf(OBSIDIAN_COMMENT, i);
-			if (close === -1) return true;
-			open = false;
-			i = close + OBSIDIAN_COMMENT.length;
-			continue;
-		}
-		if (line[i] === "`") {
-			let run = 1;
-			while (line[i + run] === "`") run++;
-			const end = closingRun(line, i + run, run);
-			i = end === -1 ? i + run : end + run;
-			continue;
-		}
-		if (line.startsWith(OBSIDIAN_COMMENT, i)) {
-			open = true;
-			i += OBSIDIAN_COMMENT.length;
-			continue;
-		}
-		i++;
-	}
-	return open;
-}
+/** A line that opens an Obsidian comment running across lines. */
+const COMMENT_OPEN_RE = /^ {0,3}%%[^%]*$/;
 
-/** Index of the next run of exactly `length` backticks from `from`, or -1. */
-function closingRun(line: string, from: number, length: number): number {
-	for (let i = from; i < line.length; i++) {
-		if (line[i] !== "`") continue;
-		let run = 1;
-		while (line[i + run] === "`") run++;
-		if (run === length) return i;
-		i += run - 1;
-	}
-	return -1;
+/** A setext underline: under a line that could start a paragraph, a heading. */
+const SETEXT_UNDERLINE_RE = /^ {0,3}(?:=+|-+)[ \t]*$/;
+
+/** A line indented by a space or a tab, with text after the indent. */
+const INDENTED_LINE_RE = /^[ \t]+\S/;
+const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+/**
+ * Whether an unindented line directly below a list item continues its text
+ * (lazy continuation) instead of ending the list: anything but a line that
+ * starts a block of its own.
+ */
+function continuesLazily(line: string): boolean {
+	return !(
+		ATX_HEADING_RE.test(line) ||
+		SETEXT_UNDERLINE_RE.test(line) ||
+		THEMATIC_BREAK_RE.test(line) ||
+		isCodeFenceLine(line) ||
+		/^ {0,3}>/.test(line) ||
+		COMMENT_OPEN_RE.test(line)
+	);
 }
 
 /**
  * Mark each line Obsidian does not show as Markdown: inside a `%% … %%`
- * comment or part of an HTML block. One pass, because whichever opens first
- * hides the other's syntax: a `<div>` inside a comment opens no block, and a
- * `%%` inside an HTML comment or block opens no comment. A line counts as
- * hidden when it starts inside a comment or belongs to an HTML block.
+ * comment, part of an HTML block, or code. One pass, because whichever opens
+ * first hides the others' syntax: a `<div>` or a code fence inside a comment
+ * opens nothing, and a `%%` inside an HTML block or fenced code opens no
+ * comment. Code lines count too, so a fence a comment hides does not leave
+ * the headings after it to a fence count that did not see the comment.
+ * Inside a list item (its indented lines, and the lines that continue its
+ * text) neither a comment nor an HTML block opens across blocks: Obsidian
+ * ends them with the item.
  */
 export function hiddenLineMask(lines: readonly string[]): boolean[] {
 	const view = lines.map((line) => line.replace(/\r$/, ""));
-	const nonBody = nonBodyLineMask(view);
-	const code = indentedCodeMask(view, nonBody);
+	const frontmatter = frontmatterLineCount(view);
+	const code = indentedCodeMask(view, nonBodyLineMask(view));
 	const mask = new Array<boolean>(view.length).fill(false);
 
 	let comment = false;
+	let fence = false;
 	let block: BlockEnd | null = null;
 	let inParagraph = false;
-	for (let i = 0; i < view.length; i++) {
+	let inList = false;
+	let afterBlank = false;
+	for (let i = frontmatter; i < view.length; i++) {
 		const line = view[i] ?? "";
+		const blank = isBlank(line);
+		const indented = INDENTED_LINE_RE.test(line);
+		const inItem = inList && !blank && (indented || (!afterBlank && continuesLazily(line)));
+		if (LIST_ITEM_RE.test(line)) inList = true;
+		else if (!blank && !inItem) inList = false;
+		afterBlank = blank;
+
+		if (fence) {
+			mask[i] = true;
+			fence = !isCodeFenceLine(line);
+			continue;
+		}
 		// A block that runs to a blank line ends before one, and before code.
-		if (block !== null && "untilBlank" in block && (isBlank(line) || nonBody[i] || code[i])) block = null;
-		if (nonBody[i] || code[i]) {
+		if (block !== null && "untilBlank" in block && (isBlank(line) || code[i])) block = null;
+		if (code[i]) {
+			mask[i] = true;
 			inParagraph = false;
 			continue;
 		}
 		if (comment) {
 			mask[i] = true;
-			comment = commentOpenAfter(line, true);
+			// The next `%%` closes it; the rest of that line opens nothing.
+			comment = !line.includes(OBSIDIAN_COMMENT);
 			inParagraph = false;
 			continue;
 		}
@@ -203,7 +212,15 @@ export function hiddenLineMask(lines: readonly string[]): boolean[] {
 			if ("until" in block && block.until(line)) block = null;
 			continue;
 		}
-		const start = htmlBlockStart(line, inParagraph);
+		if (isCodeFenceLine(line)) {
+			mask[i] = true;
+			fence = true;
+			inParagraph = false;
+			continue;
+		}
+		const next = view[i + 1];
+		const setext = next !== undefined && !code[i + 1] && SETEXT_UNDERLINE_RE.test(next);
+		const start = setext || inItem ? null : htmlBlockStart(line, inParagraph);
 		if (start !== null) {
 			// The line that meets the end condition belongs to the block.
 			mask[i] = true;
@@ -211,7 +228,12 @@ export function hiddenLineMask(lines: readonly string[]): boolean[] {
 			inParagraph = false;
 			continue;
 		}
-		comment = commentOpenAfter(line, false);
+		if (COMMENT_OPEN_RE.test(line) && !inItem) {
+			mask[i] = true;
+			comment = true;
+			inParagraph = false;
+			continue;
+		}
 		// A heading is no paragraph: a type-7 block may follow it directly.
 		// A list item or a quote is: its next line continues it (CommonMark
 		// lazy continuation), so no type-7 block starts there.

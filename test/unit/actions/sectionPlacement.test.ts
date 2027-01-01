@@ -151,7 +151,8 @@ describe("findHeadingSection — the visible heading text (review of #254)", () 
 		expect(findHeadingSection(lines("## Topics %%note%%\n- a"), "Topics")?.headingLine).toBe(0);
 	});
 
-	it("compares without a comment the heading line opens", () => {
-		expect(findHeadingSection(lines("## Topics %%\nhidden\n%%"), "Topics")?.headingLine).toBe(0);
+	it("a lone %% is part of the heading text: a heading opens no comment (#259)", () => {
+		expect(findHeadingSection(lines("## Topics %%\nshown\n%%"), "Topics")).toBeNull();
+		expect(findHeadingSection(lines("## Topics %%\nshown\n%%"), "Topics %%")?.headingLine).toBe(0);
 	});
 });

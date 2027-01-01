@@ -136,10 +136,14 @@ Append `- [[note]]` to a named section of a MOC. The section is identified by ca
 
 **`new_section`:** Tomo sends one `link_to_moc` per note and names the heading its entry belongs under.
 
-- The MOC **has** a heading with that text — any level, compared trimmed, without `%%` comments and without regard to case, first match wins: the entry joins the list directly below that heading. `anchor` and `placement` are not used.
+- The MOC **has** a heading with that text — any level, compared trimmed, without inline `%% … %%` comments and without regard to case, first match wins: the entry joins the list directly below that heading. `anchor` and `placement` are not used.
 - The MOC has **no** such heading: Hashi writes `## <new_section>`, a blank line, the entry and a blank line at `anchor` + `placement` (`before` or `after`). The next entry with the same `new_section` finds that heading and joins it, so entries that share a `new_section` share one heading.
 - The heading is never written without an entry. If every entry of a section fails or is withheld, the section does not appear.
-- A heading the reader does not see does not count: one inside an Obsidian comment (`%% … %%`), an HTML comment (`<!-- … -->`) or another HTML block (CommonMark types 1 to 7). Without a visible heading, the section is created at `anchor` + `placement`. If that position is itself in hidden text, the action fails with `new_section: heading not found and the anchor is in hidden text, …` and nothing is written, because the next entry could not find that heading. Under a visible heading, a list item in hidden text does not count when Hashi looks for the last item. If the entry's place itself would be hidden, because a `%%` comment opens on the heading line or on the last list item, the action fails with `new_section: the place for the entry under the heading is in hidden text`, and nothing is written. Headings are compared by the text Obsidian shows, without `%% … %%` comments. A `%%` inside inline code, an indented code block or an HTML block opens no comment. A heading `anchor` still finds a hidden heading ([#253](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/253)).
+- A heading the reader does not see does not count: one inside an Obsidian comment, an HTML comment (`<!-- … -->`) or another HTML block (types 1 to 7). Hashi reads these as Obsidian's own parser does ([#253](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/253), [#259](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/259)):
+  - An Obsidian comment runs across lines only from a line that **begins** with `%%` (up to three spaces before it, no further `%` on that line, not inside a list item) to the next `%%`, wherever on a line that stands. It may interrupt a paragraph or a list. A `%%` in prose, in a quote or in a heading is text, and `%% … %%` on one line hides only what is between.
+  - The HTML block tag names are Obsidian's, so a lone `</pre>` opens a block. A start line directly over a `---` or `===` line is a heading, not a block. No HTML block starts inside a list item.
+  - Inside a comment a `<div>` or a code fence opens nothing; inside fenced or indented code or an HTML block a `%%` opens no comment.
+- Without a visible heading, the section is created at `anchor` + `placement`. If that position is itself in hidden text, the action fails with `new_section: heading not found and the anchor is in hidden text, …` and nothing is written, because the next entry could not find that heading. Under a visible heading, a list item in hidden text does not count when Hashi looks for the last item. Headings are compared without inline `%% … %%` comments; a lone `%%` is part of the heading text. A heading `anchor` still finds a hidden heading.
 
 **Outcome:**
 - `applied` — entry inserted.
@@ -148,7 +152,6 @@ Append `- [[note]]` to a named section of a MOC. The section is identified by ca
 - `failed` — `MOC target missing`, `anchor not found (null value)`, `anchor not found: <value>`, or `placement: inside requires callout anchor`. Hashi does not guess a position.
 - `failed` — `new_section: heading not found and placement: inside cannot hold a new heading`. The heading is missing and the fallback position is inside a callout; a heading written into a callout body is not a section a later entry could find. Nothing is written.
 - `failed` — `new_section: heading not found and the anchor is in hidden text, where a new heading could not be found again`. The heading is missing and the fallback position is inside a comment or an HTML block. Nothing is written.
-- `failed` — `new_section: the place for the entry under the heading is in hidden text`. The heading exists, but a comment opened on its line or on its last list item would hide the entry. Nothing is written.
 
 `link_to_moc` only adds lines, so it has no stale-write guard.
 

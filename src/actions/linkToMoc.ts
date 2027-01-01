@@ -66,7 +66,6 @@ import { type HandlerContext } from "./types.js";
 import { processResolved, type EditOutcome, type ResolvedEdit } from "./processResolved.js";
 import { resolveAnchor } from "./anchorResolver.js";
 import { blockAlreadyPresent, matchLineEndings, spliceLines } from "./blockInsert.js";
-import { hiddenLineMask } from "./hiddenText.js";
 import { entryIndex, findHeadingSection } from "./sectionPlacement.js";
 
 export async function linkToMoc(
@@ -95,9 +94,6 @@ export async function linkToMoc(
 
 const HIDDEN_ANCHOR_REASON =
 	"new_section: heading not found and the anchor is in hidden text, where a new heading could not be found again";
-
-const HIDDEN_ENTRY_REASON =
-	"new_section: the place for the entry under the heading is in hidden text";
 
 /** The heading text of `new_section`; "" when the action has none. */
 function sectionTextOf(action: LinkToMocAction): string {
@@ -133,14 +129,10 @@ function insertIntoSection(content: string, action: LinkToMocAction, sectionText
 		if (blockAlreadyPresent(content, entryLines, section.headingLine + 1, section.end)) {
 			return { kind: "skipped-already" };
 		}
-		const at = entryIndex(lines, section);
-		const written = spliceLines(content, at, entryLines);
-		// A comment opened on the heading line or on the last list item would
-		// swallow the entry: the user would never see it (#253).
-		if (hiddenLineMask(written.split("\n"))[at] === true) {
-			return { kind: "failed", reason: HIDDEN_ENTRY_REASON };
-		}
-		return written;
+		// The entry goes right after a visible line (the heading or its last
+		// visible item). No comment, HTML block or fence is open there, and a
+		// list line opens none, so the entry is never hidden (#259).
+		return spliceLines(content, entryIndex(lines, section), entryLines);
 	}
 
 	// Heading not found: from here on `anchor` and `placement` decide.

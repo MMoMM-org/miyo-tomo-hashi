@@ -1,5 +1,5 @@
 {
- "about": "Hashi #253: link_to_moc with new_section does not join a heading inside an Obsidian comment (%% … %%), an HTML comment or another CommonMark HTML block (types 1 to 7). Hidden lines are also passed over when the entry is placed under a visible heading, and a new heading that would land in hidden text fails instead. %% inside inline code, an indented code block or an HTML block opens no comment. A heading is compared by its visible text, without %% comments. An entry whose place under the heading would be hidden (a comment opened on the heading line or on the last list item) fails instead. Produced by running Hashi's linkToMoc.ts on each case, in the form of link-to-moc-applied.json: `moc` before, `expected.text` after all `actions`, `expected.kinds` per action.",
+ "about": "Hashi #253, #259 (release 0.38.1): link_to_moc with new_section does not join a heading inside an Obsidian comment, an HTML comment or another HTML block (types 1 to 7), as Obsidian 1.15.0's own parser reads them. A comment runs across lines only from a line that begins with %% (up to three spaces before it, no further % on that line, not inside a list item) to the next %%, wherever it stands; a %% in prose, a quote or a heading is text, and a %% … %% on one line hides only inline text. An HTML block start line directly over a --- or === line is a setext heading; an HTML block does not start inside a list item; the block tag names are Obsidian's (remark-parse 8), so a lone </pre> opens one. Code fences and HTML blocks inside a comment open nothing, and a %% inside fenced or indented code or an HTML block opens no comment. Hidden lines are passed over when the entry is placed under a visible heading, and a new heading or entry that would land in hidden text fails instead. A heading is compared by its text without inline %% … %% comments. Produced by running Hashi's linkToMoc.ts on each case, in the form of link-to-moc-applied.json: `moc` before, `expected.text` after all `actions`, `expected.kinds` per action.",
  "cases": [
   {
    "name": "hidden heading: Obsidian comment on own lines",
@@ -27,7 +27,7 @@
    }
   },
   {
-   "name": "hidden heading: Obsidian comment opened mid-line",
+   "name": "visible heading: a %% in prose opens no comment",
    "moc": "# N\ntext %% note\n## Topics\nend %%\n\n> [!info] Footer\n> up:: [[Home]]\n",
    "actions": [
     {
@@ -45,7 +45,282 @@
     }
    ],
    "expected": {
-    "text": "# N\ntext %% note\n## Topics\nend %%\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "text": "# N\ntext %% note\n## Topics\n- [[One]]\nend %%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: a %% in prose opens no comment, the line anchor below it is found (#259)",
+   "moc": "100 %% sure.\n\n## Topics\n\n- [[Old]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "line",
+      "value": "- [[Old]]"
+     },
+     "placement": "after",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "100 %% sure.\n\n## Topics\n\n- [[Old]]\n- [[One]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: the %% in prose is text, the %% line below it opens the comment",
+   "moc": "# N\nx %%\n\n%%\n## Topics\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\nx %%\n\n%%\n## Topics\n%%\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: a %% line after up to three spaces opens a comment",
+   "moc": "# N\n   %% x\n## Topics\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n   %% x\n## Topics\n%%\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: a %% line interrupts a list",
+   "moc": "# N\n- a\n%% x\n## Topics\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n- a\n%% x\n## Topics\n%%\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: a %% in a quote opens no comment",
+   "moc": "# N\n> %% x\n\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n> %% x\n\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: a further % on the %% line opens no comment",
+   "moc": "# N\n%% 5 % x\n\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n%% 5 % x\n\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: the comment closes at a %% mid-line",
+   "moc": "# N\n%% a\nb %% c\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n%% a\nb %% c\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "a code fence inside a comment: Obsidian shows the heading, but Hashi's shared heading parse still counts the fence, so the action fails and writes nothing",
+   "moc": "# N\n%%\n```\n%%\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n%%\n```\n%%\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "failed"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: <div> over --- is a setext heading, so the %% line below opens a comment",
+   "moc": "# N\n<div>\n---\n%%\n## Topics\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n<div>\n---\n%%\n## Topics\n%%\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "hidden heading: a lone </pre> opens a block, as in Obsidian's tag list",
+   "moc": "# N\npara\n</pre>\n## Topics\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\npara\n</pre>\n## Topics\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "kinds": [
+     "applied"
+    ]
+   }
+  },
+  {
+   "name": "visible heading: a <div> directly below a list item continues the item",
+   "moc": "# N\n- a\n<div>\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "actions": [
+    {
+     "id": "I01",
+     "action": "link_to_moc",
+     "target_moc": "Nights",
+     "target_moc_path": "Atlas/Nights.md",
+     "anchor": {
+      "type": "callout",
+      "value": "[!info] Footer"
+     },
+     "placement": "before",
+     "line_to_add": "- [[One]]",
+     "new_section": "Topics"
+    }
+   ],
+   "expected": {
+    "text": "# N\n- a\n<div>\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
     "kinds": [
      "applied"
     ]
@@ -616,8 +891,8 @@
    }
   },
   {
-   "name": "hidden heading: an indented %% continuing a list item opens a comment",
-   "moc": "# N\n- item\n\n    %%\n## Topics\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "name": "visible heading: an indented %% continuing a list item opens no comment",
+   "moc": "# N\n- item\n\n    %%\n## Topics\n- [[A]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
    "actions": [
     {
      "id": "I01",
@@ -634,7 +909,7 @@
     }
    ],
    "expected": {
-    "text": "# N\n- item\n\n    %%\n## Topics\n%%\n\n## Topics\n\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "text": "# N\n- item\n\n    %%\n## Topics\n- [[A]]\n- [[One]]\n\n> [!info] Footer\n> up:: [[Home]]\n",
     "kinds": [
      "applied"
     ]
@@ -716,8 +991,8 @@
    }
   },
   {
-   "name": "visible heading opens a comment: the entry would be hidden, so the action fails",
-   "moc": "## Topics %%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "name": "a lone %% in a heading is text: no heading Topics, and a new one after the %% line would be hidden, so the action fails",
+   "moc": "## Topics %%\n- [[B]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
    "actions": [
     {
      "id": "I01",
@@ -734,15 +1009,15 @@
     }
    ],
    "expected": {
-    "text": "## Topics %%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "text": "## Topics %%\n- [[B]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
     "kinds": [
      "failed"
     ]
    }
   },
   {
-   "name": "last list item opens a comment: the entry would be hidden, so the action fails",
-   "moc": "## Topics\n- [[A]] %%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+   "name": "visible heading: a %% after the last list item's text opens no comment, the entry joins",
+   "moc": "## Topics\n- [[A]] %%\n- [[B]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
    "actions": [
     {
      "id": "I01",
@@ -759,9 +1034,9 @@
     }
    ],
    "expected": {
-    "text": "## Topics\n- [[A]] %%\n- [[Hidden]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
+    "text": "## Topics\n- [[A]] %%\n- [[B]]\n- [[One]]\n%%\n\n> [!info] Footer\n> up:: [[Home]]\n",
     "kinds": [
-     "failed"
+     "applied"
     ]
    }
   },

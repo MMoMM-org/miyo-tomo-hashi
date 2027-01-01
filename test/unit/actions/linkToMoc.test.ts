@@ -1013,22 +1013,26 @@ describe("linkToMoc — new_section never written into hidden text (review of #2
 	});
 });
 
-describe("linkToMoc — new_section entry never written into hidden text (review of #254)", () => {
-	for (const [where, moc] of [
-		["a comment opened on the heading line", "## Topics %%\n- [[Hidden]]\n%%\n"],
-		["a comment opened on the last list item", "## Topics\n- [[A]] %%\n- [[Hidden]]\n%%\n"],
-	] as const) {
-		it(`fails instead of writing into ${where}`, async () => {
-			const vault = new FakeVaultFS();
-			await vault.create(MOC_PATH, moc);
+describe("linkToMoc — a %% in prose hides nothing (#259)", () => {
+	it("joins the list below a %% in prose", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "100 %% sure.\n\n## Topics\n\n- [[Old]]\n");
 
-			const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "line", value: "- [[Old]]" }, placement: "after" }),
+			makeCtx(vault),
+		);
 
-			expect(outcome).toEqual({
-				kind: "failed",
-				reason: "new_section: the place for the entry under the heading is in hidden text",
-			});
-			expect(await vault.read(MOC_PATH)).toBe(moc);
-		});
-	}
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.read(MOC_PATH)).toBe("100 %% sure.\n\n## Topics\n\n- [[Old]]\n- [[One]]\n");
+	});
+
+	it("a %% after the last item's text opens no comment: the entry joins before the %% line", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]] %%\n- [[B]]\n%%\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]] %%\n- [[B]]\n- [[One]]\n%%\n");
+	});
 });
