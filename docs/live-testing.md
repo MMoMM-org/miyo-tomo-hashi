@@ -43,7 +43,7 @@ npm run test:obsidian -- -t "007 7.4"                                 # checks w
 
 The terminal shows a banner (Obsidian binary, plugin build, output folder, review shots on or off), progress and the isolation result. Everything else goes to the [output folder](#where-output-goes).
 
-> The checks are moving to the shared live tests (`npm run live:test`, `test/obsidian/`), one file at a time ([#263](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/263)). Moved so far: `settings-connection.test.ts` (rows 6.1, 6.2), `settings-carryover.test.ts` (4.1, 9.19). See [Development › Shared live tests](development.md#shared-live-tests-testobsidian).
+> The checks are moving to the shared live tests (`npm run live:test`, `test/obsidian/`), one file at a time ([#263](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/263)). Moved so far: `settings-connection.test.ts` (rows 6.1, 6.2), `settings-carryover.test.ts` (4.1, 9.19), `settings-search.test.ts` (8.1–8.26). See [Development › Shared live tests](development.md#shared-live-tests-testobsidian).
 
 The checks cover the 89 automatable rows of spec 007's [manual QA checklist](XDD/specs/007-declarative-settings/plan/manual-qa-checklist.md). Rows 6.3, 6.4, 6.5 (need a real Tomo container) and 10.2 (Obsidian's own installer) stay manual. The checklist's `Automated by` column names the check behind each row. Rows 7.1 and 7.2 check the default bridge port 23027 and skip with "port 23027 in use" when it is taken, for example by your own Hashi or by another local service configured on that port (e.g. a Kado instance); `lsof -nP -iTCP:23027 -sTCP:LISTEN` shows the holder.
 
