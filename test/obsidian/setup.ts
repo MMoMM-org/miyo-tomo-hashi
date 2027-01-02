@@ -9,6 +9,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { expect } from "vitest";
 import type { ObsidianClient } from "obsidian-e2e";
 import { createPluginTest, resolveObsidianEnvOptions } from "obsidian-e2e/vitest";
 
@@ -78,6 +79,16 @@ export const test = pluginTest.extend<{ startedPage: void }>({
 				message: "the console of Obsidian. Did an update of obsidian-e2e change its internals? See test/obsidian/setup.ts",
 			});
 			await use();
+
+			// As the checks of test/obsidian-live/ did: an error in the console while
+			// the test ran fails it, also when the test itself passed. Warnings do not.
+			const messages = await obsidian.dev.consoleMessages();
+			let start = -1;
+			messages.forEach(({ text }, index) => {
+				if (text === firstLine) start = index;
+			});
+			const errors = messages.slice(start + 1).filter(({ level }) => level === "error").map(({ text }) => text);
+			expect(errors, "errors in Obsidian's console while the test ran").toEqual([]);
 		},
 		{ auto: true },
 	],

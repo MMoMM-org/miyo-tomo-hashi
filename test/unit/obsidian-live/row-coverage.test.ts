@@ -23,6 +23,8 @@ import { CHECKLIST_007, loadRegistry, parseRegistry, rowsOf, type RowRegistry } 
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
 const LIVE_DIR = path.join(REPO_ROOT, "test", "obsidian-live");
+/** The shared live tests (npm run live:test, #263): the 007 checks move here one file at a time. */
+const SHARED_LIVE_DIR = path.join(REPO_ROOT, "test", "obsidian");
 const CHECKLIST = path.join(REPO_ROOT, CHECKLIST_007);
 
 describe("titlesOf (static title scan)", () => {
@@ -247,7 +249,7 @@ describe("automatedByProblems (column agrees with the titles)", () => {
 
 describe("the gate on the real checklist and live suite", () => {
 	const reg = loadRegistry(CHECKLIST);
-	const checks = liveChecks(LIVE_DIR);
+	const checks = [...liveChecks(LIVE_DIR), ...liveChecks(SHARED_LIVE_DIR)];
 	const claimed = checks.map((c) => c.title).flatMap(rowsOf);
 
 	it("every automatable 007 row has a live check and no manual row is claimed", () => {
