@@ -46,6 +46,24 @@ npm run obsidian:open                    # open a temporary seeded Obsidian for 
 
 These run on a macOS host with Obsidian installed; in the container and CI they skip and exit 0, and they are never part of `npm test`. Use plain `npm run build` before them, not `HASHI_DEPLOY_VAULT=1`. See [Live testing](live-testing.md) for prerequisites, options, the output folder and how to add a check.
 
+### Shared live tests (`test/obsidian/`)
+
+Hashi is moving to the live tests shared by the MMoMM Obsidian plugins ([#263](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/263)). They replace the harness above one part at a time; until then both exist.
+
+```bash
+npm run live:test                        # the live tests in test/obsidian/, in a real Obsidian
+npm run live:test -- -t "brand header"   # arguments go to vitest
+npm run live:open                        # try the plugin in a copy of the test vault (--empty: an empty vault)
+npm run live:shots                       # documentation images from test/obsidian/shots.mjs (none yet)
+```
+
+- They run in a container session with the image variant `obsidian`, and on macOS (a window opens there and takes the focus).
+- Each command builds the plugin first, with `OBSIDIAN_LIVE_BUILD=1`: `esbuild.config.mjs` then deploys into no vault, even with `HASHI_DEPLOY_VAULT` set.
+- Obsidian gets its own profile and a vault that is deleted at the end. Your vaults and your running Obsidian are not touched.
+- A failed test leaves a folder in `.obsidian-live/failed-tests/` with a picture (`screenshot.png`), the console (`console-messages.json`) and the errors (`runtime-errors.json`). Git ignores it.
+- Exit codes: 0 passed, 1 failed (a test, the build, the start of Obsidian), 2 wrong call, 3 no Obsidian found (nothing was run).
+- `scripts/obsidian-live.mjs` and `scripts/obsidian-live/` are delivered by the MMoMM baseline: never edit them here. The test configuration is `vitest.obsidian.config.ts`, the name the script runs; the spec-008 harness therefore uses `vitest.obsidian-live.config.ts`.
+
 ## Lint
 
 ```bash

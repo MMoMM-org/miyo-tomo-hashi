@@ -19,8 +19,9 @@ export default defineConfig({
 		environment: "jsdom",
 		include: ["test/**/*.test.ts"],
 		// test/live: Docker live suite (npm run test:live); test/obsidian-live: real-Obsidian
-		// live suite (npm run test:obsidian, spec 008). Neither runs in npm test / CI.
-		exclude: ["test/live/**", "test/obsidian-live/**"],
+		// live suite (npm run test:obsidian, spec 008); test/obsidian: the shared live tests
+		// (npm run live:test, #263). None runs in npm test / CI.
+		exclude: ["test/live/**", "test/obsidian-live/**", "test/obsidian/**"],
 		coverage: {
 			provider: "v8",
 			include: ["src/**/*.ts"],

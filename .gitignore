@@ -20,6 +20,9 @@ test/*.zip
 test/obsidian-live/output/
 .obsidian-cache/
 
+# Evidence of failed live tests and images (npm run live:*)
+.obsidian-live/
+
 # Test coverage
 coverage/
 

@@ -26,6 +26,7 @@ npm run lint         # eslint with obsidianmd rules
 npm run dev          # esbuild watch mode (development)
 npm run test:watch   # vitest watch mode
 npm run test:coverage # vitest with v8 coverage
+npm run live:test    # shared live tests in a real Obsidian (test/obsidian/; live:open to try it)
 ```
 
 ## Test Vault — `test/Hashi/`

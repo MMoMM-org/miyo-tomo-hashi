@@ -131,6 +131,10 @@ const copyAssets = {
 				copyFileSync("manifest.json", "build/manifest.json");
 				bundleStylesCss("build");
 
+				// The live commands (npm run live:*) build too, and must not change
+				// a vault, which may be open in Obsidian.
+				if (process.env.OBSIDIAN_LIVE_BUILD === "1") return;
+
 				// Optional deployment to the in-repo test vault for manual QA
 				// (T5.5b). Set `HASHI_DEPLOY_VAULT=1 npm run build` to enable.
 				// Default OFF so CI builds don't trip on a missing vault.

@@ -22,3 +22,9 @@
 
 <!-- 2026-12-11 -->
 - **`nativeMenus` null means native macOS menus, which never reach the DOM.** An `app.json` value overrides `appearance.json`; the live harness writes `{"nativeMenus": false}` into every temp vault (`createTempVault`, seed keys win) so context/file menus can be queried and screenshotted. The docs vault also seeds a fixed bridge port, `DOCS_BRIDGE_PORT` = 23030 (`test/obsidian-live/docsVault.ts`), so the settings screenshot repeats; no docs scene starts the bridge, so it is never bound.
+
+## Shared live tests (#263)
+- `npm run live:*` run `scripts/obsidian-live.mjs` (+ `scripts/obsidian-live/`), delivered by the MMoMM baseline (#264): never edit here.
+- The script hard-codes `vitest.obsidian.config.ts`; the spec-008 harness config was renamed to `vitest.obsidian-live.config.ts` to free the name.
+- `obsidian-e2e` is pinned exactly (0.19.3): `test/obsidian/setup.ts` relies on its internal `__obsidianE2EDiagnostics`.
+- Runs in this container (`OBSIDIAN_APP=/opt/Obsidian/obsidian`), unlike `test:obsidian` which skips here.

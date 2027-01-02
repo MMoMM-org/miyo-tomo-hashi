@@ -5,7 +5,7 @@
 // run-wide isolation gate (T2.4).
 /**
  * Run log and per-row summary of the live Obsidian suite (spec 008 T1.4, SDD ADR-6;
- * PRD F3 AC3, F4 AC2). Registered by path in vitest.obsidian.config.ts.
+ * PRD F3 AC3, F4 AC2). Registered by path in vitest.obsidian-live.config.ts.
  *
  * Why this file exists: a live run must hand back one folder the maintainer can read
  * or send on — `run.log` (every check with its result, error stacks, suite errors and
