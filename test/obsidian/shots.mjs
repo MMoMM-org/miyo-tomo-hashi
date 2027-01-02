@@ -33,7 +33,13 @@ const FROZEN_CLOCK = "2026-03-14T09:30:00.000Z";
 const SHOT_ID = "hashi-shot";
 const SHOT = { selector: `#${SHOT_ID}` };
 
-const code = (value) => JSON.stringify(value);
+/**
+ * A value as a literal in code for the page. Beyond JSON.stringify it escapes <, >, /
+ * and the line separators U+2028 and U+2029, so the literal stays a literal wherever
+ * the code lands (CodeQL js/bad-code-sanitization); its value is the same.
+ */
+const code = (value) =>
+	JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 // ── Settings ─────────────────────────────────────────────────────────
 
@@ -296,7 +302,8 @@ export default {
 			region: SHOT,
 			scene: async ({ run, waitFor }) => {
 				const note = RUNNING_SET.replace(/\.json$/, ".md");
-				const title = `.nav-file-title[data-path=${code(note)}]`;
+				// A CSS selector, so the path goes in as it is: it has no quotes.
+				const title = `.nav-file-title[data-path="${note}"]`;
 				await run(`(() => {
 					const leaf = app.workspace.getLeavesOfType("file-explorer")[0];
 					app.workspace.leftSplit.expand();
