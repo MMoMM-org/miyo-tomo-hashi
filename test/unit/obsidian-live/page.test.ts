@@ -135,6 +135,16 @@ function row(name: string, opts: { desc?: string; control?: string; cls?: string
 const heading = (name: string) => `<div class="setting-item setting-item-heading"><div class="setting-item-info"><div class="setting-item-name">${esc(name)}</div><div class="setting-item-description"></div></div><div class="setting-item-control"></div></div>`;
 const group = (head: string | null, rows: string) => `<div class="setting-group">${head === null ? "" : heading(head)}<div class="setting-items">${rows}</div></div>`;
 const text = (value: string, placeholder = "") => `<input type="text" placeholder="${esc(placeholder)}" value="${esc(value)}">`;
+/** Obsidian 1.16's folder field: a combobox button whose label holds the path in parts (none: empty). */
+function folderCombobox(path: string): string {
+	const parts = path === "" ? [] : path.split("/");
+	const spans = parts.map((part, index) =>
+		index === parts.length - 1
+			? `<span class="file-combobox-name">${esc(part)}</span>`
+			: `<span class="file-combobox-dir${index === 0 ? " mod-first" : ""}">${esc(part)}</span><span class="file-combobox-sep">/</span>`,
+	);
+	return `<div class="combobox-button mod-folder mod-clearable" tabindex="0"><div class="combobox-button-label" placeholder="No folder selected">${spans.join("")}</div></div>`;
+}
 const toggle = (on: boolean) => `<div class="checkbox-container${on ? " is-enabled" : ""}"><input type="checkbox"${on ? " checked" : ""}></div>`;
 const dropdown = (options: Record<string, string>, value: string) =>
 	`<select class="dropdown">${Object.entries(options).map(([v, l]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
@@ -346,6 +356,13 @@ describe.each(MODES)("settingRowSnippet (%s)", (mode) => {
 		expect(r).toMatchObject({ name: "Container component", group: "Tomo chat", control: { kind: "text", value: "tomo", placeholder: "tomo", disabled: false }, buttons: [], error: null, invalid: false, token: null, mainDocument: mode === "modal" });
 		expect(r.desc).toContain("miyo.component=<value>");
 		expect(roundTrip(r)).toEqual(r);
+	});
+
+	it("reads Obsidian 1.16's folder combobox: the chosen folder's whole path, or empty for none", () => {
+		mountSettings(mode, settingsShell(row("Tomo inbox folder", { control: folderCombobox("Inbox") }) + row("Hooks directory", { control: folderCombobox("Scripts/hooks") }) + row("Template folder", { control: folderCombobox("") })));
+		expect(run<SettingRow>(settingRowSnippet("Tomo inbox folder")).control).toEqual({ kind: "folder", value: "Inbox", disabled: false, placeholder: "No folder selected" });
+		expect(run<SettingRow>(settingRowSnippet("Hooks directory")).control.value).toBe("Scripts/hooks");
+		expect(run<SettingRow>(settingRowSnippet("Template folder")).control.value).toBe("");
 	});
 
 	it("reads a status row's description and button (Connection)", () => {

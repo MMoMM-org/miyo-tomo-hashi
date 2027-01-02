@@ -49,6 +49,11 @@ test("[#266] Always enable is kept: after a reload the hook runs without asking 
 	// Two sets: a run marks its actions as applied, so a set runs once.
 	const [first, second] = ["2026-03-14_0930", "2026-03-14_0945"];
 	const setOf = (stem: string) => `${folder}/${stem}_instructions.json`;
+	// The default settings, and the run logs in the test's folder: with no inbox folder they
+	// would land in the vault's root, where a second run in the same minute cannot write its
+	// own (#270). withPatchedData puts data.json and the plugin back afterwards: the harness
+	// restores the file only, and the approval would stay in memory for the next test.
+	await plugin.withPatchedData<Record<string, unknown>>(() => ({ tomoInboxFolder: folder }), async () => {
 	await inObsidian(obsidian, `
 		const adapter = app.vault.adapter;
 		const hooks = app.plugins.plugins[${code(manifest.id)}].settings.hooksDir;
@@ -88,4 +93,5 @@ test("[#266] Always enable is kept: after a reload the hook runs without asking 
 	expect(await runSet(setOf(second))).toBe(false);
 	expect(await inObsidian<number>(obsidian, "return window.__hashiLiveHookRuns;")).toBe(2);
 	expect(await obsidian.dev.runtimeErrors()).toEqual([]);
+	});
 });

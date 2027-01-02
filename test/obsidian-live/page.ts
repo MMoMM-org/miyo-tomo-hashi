@@ -228,8 +228,11 @@ export function closeSettingsSnippet(): string {
 // ── Hashi tab: rows, header, outline, lists ───────────────────────────
 
 export interface ControlState {
-	kind: "toggle" | "dropdown" | "text" | "number" | "none";
-	/** Toggle: boolean; dropdown: option value; text/number: input value; none: null. */
+	kind: "toggle" | "dropdown" | "text" | "number" | "folder" | "none";
+	/**
+	 * Toggle: boolean; dropdown: option value; text/number: input value; folder: the
+	 * chosen folder's path, "" for none (Obsidian 1.16's folder combobox, #263); none: null.
+	 */
 	value: boolean | string | null;
 	disabled: boolean;
 	/** Dropdown: the selected option's label. */
@@ -268,6 +271,7 @@ export function settingRowSnippet(name: string): string {
 	const toggle = ctl.querySelector(".checkbox-container");
 	const select = ctl.querySelector("select");
 	const input = ctl.querySelector("input:not([type=checkbox]), textarea");
+	const combobox = ctl.querySelector(".combobox-button.mod-folder");
 	let control;
 	if (toggle) {
 		const box = toggle.querySelector("input[type=checkbox]");
@@ -278,6 +282,10 @@ export function settingRowSnippet(name: string): string {
 		control = { kind: "dropdown", value: select.value, label: opt ? __text(opt) : "", disabled: select.disabled, options: [...select.options].map((o) => ({ value: o.value, label: __text(o) })) };
 	} else if (input) {
 		control = { kind: input.type === "number" ? "number" : "text", value: input.value, disabled: input.disabled || input.readOnly, placeholder: input.getAttribute("placeholder") || "" };
+	} else if (combobox) {
+		const label = combobox.querySelector(".combobox-button-label");
+		// The label holds the path in parts: .file-combobox-dir, .file-combobox-sep "/", .file-combobox-name.
+		control = { kind: "folder", value: label ? (label.textContent || "").trim() : "", disabled: combobox.classList.contains("is-disabled") || combobox.getAttribute("aria-disabled") === "true", placeholder: label ? label.getAttribute("placeholder") || "" : "" };
 	} else control = { kind: "none", value: null, disabled: false };
 	const isError = (el) => (el.getAttribute("role") === "alert" || __cls(el).some((c) => /error|warning/.test(c))) && __visible(el);
 	const below = [];
