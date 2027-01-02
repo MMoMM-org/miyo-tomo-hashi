@@ -15,7 +15,7 @@
  */
 
 import { hiddenLineMask } from "./hiddenText.js";
-import { nonBodyLineMask, parseHeadings } from "./markdownStructure.js";
+import { isThematicBreak, nonBodyLineMask, parseHeadings } from "./markdownStructure.js";
 
 export interface HeadingSection {
 	readonly headingLine: number; // line index of the heading
@@ -28,14 +28,13 @@ const CLOSING_HASHES_RE = /\s+#+$/;
 const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+[.)])(?:\s|$)/;
 const INDENTED_TEXT_RE = /^\s+\S/;
 
-// What Obsidian shows of a heading: an inline `%% … %%` comment, and a comment
-// the line opens and does not close, are not part of its text (#253).
+// What Obsidian shows of a heading: an inline `%% … %%` comment is not part
+// of its text (#253). A lone `%%` is: a heading opens no comment (#259).
 const INLINE_COMMENT_RE = /%%.*?%%/g;
-const OPEN_COMMENT_RE = /%%.*$/;
 
 /** The text two headings are compared by. `toLowerCase()` on purpose: `ß` stays `ß`. */
 function comparable(text: string): string {
-	const visible = text.replace(INLINE_COMMENT_RE, "").replace(OPEN_COMMENT_RE, "");
+	const visible = text.replace(INLINE_COMMENT_RE, "");
 	return visible.trim().replace(CLOSING_HASHES_RE, "").trim().toLowerCase();
 }
 
@@ -87,7 +86,8 @@ export function entryIndex(lines: readonly string[], section: HeadingSection): n
 
 	let lastItem = -1;
 	for (let i = firstLine; i < textEnd; i++) {
-		if (!nonBody[i] && LIST_ITEM_RE.test(lines[i] ?? "")) lastItem = i;
+		const line = lines[i] ?? "";
+		if (!nonBody[i] && LIST_ITEM_RE.test(line) && !isThematicBreak(line)) lastItem = i;
 	}
 	if (lastItem === -1) return firstLine;
 

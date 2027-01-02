@@ -103,6 +103,10 @@ describe("entryIndex — position of the entry under the heading", () => {
 		expect(at("## Topics\n- a\n\ntext\n\n- b\n\n## Next")).toBe(6);
 	});
 
+	it("a spaced divider after the list is no list item: the entry goes before it", () => {
+		expect(at("## Topics\n- a\n- - -\n* * *\n")).toBe(2);
+	});
+
 	it("before a sub-heading: list items under it do not count", () => {
 		expect(at("## Topics\n- a\n\n### Sub\n- b")).toBe(2);
 	});
@@ -151,7 +155,8 @@ describe("findHeadingSection — the visible heading text (review of #254)", () 
 		expect(findHeadingSection(lines("## Topics %%note%%\n- a"), "Topics")?.headingLine).toBe(0);
 	});
 
-	it("compares without a comment the heading line opens", () => {
-		expect(findHeadingSection(lines("## Topics %%\nhidden\n%%"), "Topics")?.headingLine).toBe(0);
+	it("a lone %% is part of the heading text: a heading opens no comment (#259)", () => {
+		expect(findHeadingSection(lines("## Topics %%\nshown\n%%"), "Topics")).toBeNull();
+		expect(findHeadingSection(lines("## Topics %%\nshown\n%%"), "Topics %%")?.headingLine).toBe(0);
 	});
 });

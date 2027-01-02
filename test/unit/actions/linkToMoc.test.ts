@@ -1013,22 +1013,74 @@ describe("linkToMoc — new_section never written into hidden text (review of #2
 	});
 });
 
-describe("linkToMoc — new_section entry never written into hidden text (review of #254)", () => {
-	for (const [where, moc] of [
-		["a comment opened on the heading line", "## Topics %%\n- [[Hidden]]\n%%\n"],
-		["a comment opened on the last list item", "## Topics\n- [[A]] %%\n- [[Hidden]]\n%%\n"],
-	] as const) {
-		it(`fails instead of writing into ${where}`, async () => {
-			const vault = new FakeVaultFS();
-			await vault.create(MOC_PATH, moc);
+describe("linkToMoc — a %% in prose hides nothing (#259)", () => {
+	it("joins the list below a %% in prose", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "100 %% sure.\n\n## Topics\n\n- [[Old]]\n");
 
-			const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+		const outcome = await linkToMoc(
+			sectionEntry("I01", "One", { anchor: { type: "line", value: "- [[Old]]" }, placement: "after" }),
+			makeCtx(vault),
+		);
 
-			expect(outcome).toEqual({
-				kind: "failed",
-				reason: "new_section: the place for the entry under the heading is in hidden text",
-			});
-			expect(await vault.read(MOC_PATH)).toBe(moc);
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.read(MOC_PATH)).toBe("100 %% sure.\n\n## Topics\n\n- [[Old]]\n- [[One]]\n");
+	});
+
+	it("a %% after the last item's text opens no comment: the entry joins before the %% line", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]] %%\n- [[B]]\n%%\n");
+
+		await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]] %%\n- [[B]]\n- [[One]]\n%%\n");
+	});
+});
+
+describe("linkToMoc — an entry that would change which text is hidden (#259 review)", () => {
+	it("fails and writes nothing when the entry would turn a <div> below it into a list continuation", async () => {
+		const vault = new FakeVaultFS();
+		const moc = "## Topics\n<div>\n## Hidden\n</div>\n";
+		await vault.create(MOC_PATH, moc);
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome).toEqual({
+			kind: "failed",
+			reason: "new_section: an entry here would change which text of the note is hidden",
 		});
-	}
+		expect(await vault.read(MOC_PATH)).toBe(moc);
+	});
+
+	it("a second entry of the set does not land inside the <div> either", async () => {
+		const vault = new FakeVaultFS();
+		const moc = "## Topics\n<div>\n- [[Old]]\n</div>\n";
+		await vault.create(MOC_PATH, moc);
+
+		const first = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+		const second = await linkToMoc(sectionEntry("I02", "Two"), makeCtx(vault));
+
+		expect([first.kind, second.kind]).toEqual(["failed", "failed"]);
+		expect(await vault.read(MOC_PATH)).toBe(moc);
+	});
+
+	it("joins above a %% line: the comment below still opens", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n%%\n## Hidden\n%%\n");
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[One]]\n%%\n## Hidden\n%%\n");
+	});
+
+	it("joins when a blank line keeps the <div> below apart", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create(MOC_PATH, "## Topics\n- [[A]]\n\n<div>\n## Hidden\n</div>\n");
+
+		const outcome = await linkToMoc(sectionEntry("I01", "One"), makeCtx(vault));
+
+		expect(outcome).toEqual({ kind: "applied" });
+		expect(await vault.read(MOC_PATH)).toBe("## Topics\n- [[A]]\n- [[One]]\n\n<div>\n## Hidden\n</div>\n");
+	});
 });
