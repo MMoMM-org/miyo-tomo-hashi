@@ -21,7 +21,7 @@ If no Tomo instance has been chosen yet, the picker modal opens first; once you 
 
 ### Header
 
-> Image to add: the header bar with the state indicator on the left and the zoom buttons and Force reconnect on the right. It needs a real Tomo container, so `npm run docs:screenshots` does not generate it.
+> Image to add: the header bar with the state indicator on the left and the zoom buttons and Force reconnect on the right. It needs a real Tomo container, so `npm run live:shots` does not generate it.
 
 - **Indicator** — text + state class (`is-connected` / `is-reconnecting` / `is-attaching` / `is-disconnected`). The text reads `Connected — <name>`, `Connecting to <name>…`, `Reconnecting (attempt N)…`, or `Disconnected — <reason>`.
 - **Zoom group** — three buttons (0.5× / 1× / 1.5×) that scale xterm's font size relative to a 14 px base. Persisted across reloads. Active zoom is communicated via `aria-pressed=true` for screen readers.

@@ -1,0 +1,38 @@
+{
+	"schema_version": "3",
+	"type": "tomo-instructions",
+	"generated": "2026-03-14T09:15:00Z",
+	"profile": "default",
+	"source_suggestions": "2026-03-14_0945_suggestions",
+	"tomo_version": "0.42.0",
+	"action_count": 1,
+	"md_peer": "2026-03-14_0945_instructions",
+	"tomo": {
+		"doc_type": "instructions",
+		"state": "approved",
+		"run_id": "run-202603140945",
+		"updated_at": "2026-03-14T09:20:00Z",
+		"sources": [
+			{
+				"path": "Inbox/2026-03-14_0945_suggestions.md",
+				"checksum": "d0c5d0c5"
+			}
+		]
+	},
+	"actions": [
+		{
+			"id": "I01",
+			"action": "link_to_moc",
+			"target_moc": "Kitchen herbs (MOC)",
+			"target_moc_path": "Maps/Kitchen herbs (MOC).md",
+			"anchor": {
+				"type": "heading",
+				"value": "Basil"
+			},
+			"placement": "after",
+			"line_to_add": "- [[Pesto]]",
+			"source_note_title": "Pesto",
+			"applied": false
+		}
+	]
+}

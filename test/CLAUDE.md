@@ -24,3 +24,11 @@ Real Obsidian, built plugin, empty throw-away vault (#263). Commands and exit co
 - `inObsidian()` runs code in Obsidian's page, `openSettings()` opens a settings page. Look for what a user sees: Obsidian is in English here.
 - All tests of a run share one Obsidian and one vault, in file order. Set up what a test needs in the test itself, and wait for a condition, never for a time.
 - What a mock can show belongs in a unit test.
+
+## Documentation images (`test/obsidian/shots.mjs`, `npm run live:shots`)
+Rules and gaps: docs/development.md › Documentation images. The two rules above on where to run hold here too.
+
+- Make images to commit in a container session; those from a Mac are only for a first look. While working on one shot: `npm run live:shots -- --only <name>`.
+- Each shot starts on a fresh copy of `test/obsidian/docs-vault/` (invented content only, never notes from `test/Hashi/`). A scene may change it.
+- Write `await` before every `settings()`, `run()` and `waitFor()`. Wait for a condition, never for a time.
+- **Look at every new image** before you commit it, and compare it with the old one. The status-bar shots fail without a CJK font: do not commit images with boxes instead of 橋/友.

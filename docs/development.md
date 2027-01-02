@@ -54,7 +54,8 @@ Hashi is moving to the live tests shared by the MMoMM Obsidian plugins ([#263](h
 npm run live:test                        # the live tests in test/obsidian/, in a real Obsidian
 npm run live:test -- -t "brand header"   # arguments go to vitest
 npm run live:open                        # try the plugin in a copy of the test vault (--empty: an empty vault)
-npm run live:shots                       # documentation images from test/obsidian/shots.mjs (none yet)
+npm run live:shots                       # the documentation images in assets/, from test/obsidian/shots.mjs
+npm run live:shots -- --only run-log     # … or only some: names with commas between
 ```
 
 - They run in a container session with the image variant `obsidian`, and on macOS (a window opens there and takes the focus).
@@ -62,7 +63,17 @@ npm run live:shots                       # documentation images from test/obsidi
 - Obsidian gets its own profile and a vault that is deleted at the end. Your vaults and your running Obsidian are not touched.
 - A failed test leaves a folder in `.obsidian-live/failed-tests/` with a picture (`screenshot.png`), the console (`console-messages.json`) and the errors (`runtime-errors.json`). Git ignores it.
 - Exit codes: 0 passed, 1 failed (a test, the build, the start of Obsidian), 2 wrong call, 3 no Obsidian found (nothing was run).
+- A failed shot keeps its old image; the reason is in `.obsidian-live/failed/<name>.json`, with a picture beside it.
 - `scripts/obsidian-live.mjs` and `scripts/obsidian-live/` are delivered by the MMoMM baseline: never edit them here. The test configuration is `vitest.obsidian.config.ts`, the name the script runs; the spec-008 harness therefore uses `vitest.obsidian-live.config.ts`.
+
+#### Documentation images (`live:shots`)
+
+`test/obsidian/shots.mjs` lists the 12 generated images, the same ones `docs:screenshots` makes. Each shot gets its own Obsidian with a copy of the docs demo vault `test/obsidian/docs-vault/` (invented content only) and the settings in the list's `data`. Make the images to commit in a container session with the image variant `obsidian`: on macOS they go to `.obsidian-live/` and are only for a first look. Two runs give the same bytes.
+
+- **The three status-bar images need a CJK font** for 橋 and 友, which the session image does not have yet. Their shots fail there on purpose and keep the committed images. Until the image has one, make `status-bar-tomo`, `status-bar-tomo-popover` and `status-bar-bridge` with `npm run docs:screenshots -- --only …` on the Mac. That is why `docs:screenshots` still exists.
+- Composed images: the strips of status-bar states and the images of more than one settings group put copies or the groups into an element of their own (`#hashi-shot`), which is the region. A menu with what it belongs to is the box around both.
+- The executor images run the real executor on the vault's copy, with the page clock frozen at 2026-03-14 09:30 UTC. The progress image holds the run at the gate hook `.tomo-hashi/hooks/before-link_to_moc.cjs`.
+- In the container the pending marks of the progress image are drawn by the emoji font, and dialogs show the focus ring of their first button.
 
 ## Lint
 

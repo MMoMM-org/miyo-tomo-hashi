@@ -47,6 +47,8 @@ The checks cover the 89 automatable rows of spec 007's [manual QA checklist](XDD
 
 ### Regenerate the docs screenshots
 
+> `npm run live:shots` makes these images now ([Development › Documentation images](development.md#documentation-images-liveshots)). `docs:screenshots` stays only for the three status-bar images, until the container session image has a CJK font.
+
 ```bash
 npm run build && npm run docs:screenshots
 npm run docs:screenshots -- --only status-bar-tomo,status-bar-bridge   # only these images

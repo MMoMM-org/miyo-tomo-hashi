@@ -21,7 +21,7 @@ Three entry points; the right one depends on what's active in Obsidian:
   <img src="../assets/file-menu-execute.png" alt="Right-click file menu on a peer .md file, with the &quot;Execute instructions…&quot; entry below &quot;Open Tomo chat with @file reference&quot;" width="440" />
 </p>
 
-*The file menu of an instruction-set peer `.md` (`npm run docs:screenshots`, see [Live testing](live-testing.md)).*
+*The file menu of an instruction-set peer `.md` (`npm run live:shots`, see [Development](development.md#documentation-images-liveshots)).*
 
 The `_instructions.json` files themselves never get the file-menu entry — by design, you should interact with the human-readable `.md` peer.
 
