@@ -53,6 +53,7 @@ const defaultSettings: PluginSettings = {
 	runLogRetention: "always",
 	hooksDir: ".tomo-hashi/hooks",
 	hooksPolicy: "enabled",
+	hookApprovals: {},
 	debugLogging: false,
 	permanentDeleteWarningShown: false,
 	cleanupAfterFullApply: false,

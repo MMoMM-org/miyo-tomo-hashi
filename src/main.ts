@@ -104,6 +104,7 @@ import { markActionDropped, markActionFields } from "./executor/jsonAppliedWrite
 import { FsHookLoader } from "./hooks/FsHookLoader";
 import { HookDisclosureModal } from "./hooks/HookDisclosureModal";
 import { HookRunner } from "./hooks/HookRunner";
+import { settingsHookApprovals } from "./hooks/settingsHookApprovals";
 import type { HookLogger } from "./hooks/HookContext";
 import { validate } from "./schema/validator";
 import { ObsidianGardenAuditDoc } from "./garden-audit/ObsidianGardenAuditDoc";
@@ -407,7 +408,7 @@ export default class TomoHashiPlugin extends Plugin {
 		//    + size → HookDisclosureModal.present().
 		const adapter = this.app.vault.adapter as unknown as VaultAdapterShape;
 		const askCallback = async (absolutePath: string): Promise<
-			"enable-session" | "enable-once" | "disable"
+			"enable-always" | "enable-once" | "disable"
 		> => {
 			const vaultRelativePath = toVaultRelative(
 				absolutePath,
@@ -462,7 +463,10 @@ export default class TomoHashiPlugin extends Plugin {
 		const cjsRequire = createRequire(__filename);
 		const hookRunner = new HookRunner(this.app, hookLoader, hookLogger, {
 			askCallback,
-			policy: this.settings.hooksPolicy,
+			// Getters: a changed Hooks setting applies to the next run (#266), and
+			// "Always enable" is kept in the settings across restarts.
+			policy: () => this.settings.hooksPolicy,
+			approvals: settingsHookApprovals(this),
 			requireFn: cjsRequire,
 		});
 

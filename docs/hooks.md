@@ -11,17 +11,17 @@ Settings → MiYo Tomo Hashi → Instruction executor → **Hooks** controls whe
 | Policy | Behaviour |
 |---|---|
 | **Disabled** *(kill switch)* | Hooks never run, regardless of what's in the directory. |
-| **Ask** *(default)* | The first time a hook file is encountered in a session, a disclosure modal appears. You choose Enable / Enable once / Disable. The decision is remembered for the rest of the Obsidian session. |
+| **Ask** *(default)* | Before a hook file runs for the first time, a disclosure modal appears. You choose Disable / Enable once / Always enable. **Always enable** is kept in the plugin's settings, also after a restart, until the hook file changes; **Disable** lasts until Obsidian restarts. |
 | **Enabled** | Hooks run without per-invocation prompts. |
 
-The default is `Ask`: no hook runs until you approve it in the disclosure modal. Choose `Disabled` to turn hooks off completely.
+The default is `Ask`: no hook runs until you approve it in the disclosure modal. Choose `Disabled` to turn hooks off completely. A changed policy applies to the next run, without a restart.
 
-> Screenshot — hook disclosure modal: hook filename, vault-relative path, file size, full-privilege warning, three buttons (Disable / Enable once / Enable).
+> Screenshot — hook disclosure modal: hook filename, vault-relative path, file size, full-privilege warning, three buttons (Disable / Enable once / Always enable).
 <p align="center">
   <img src="../assets/hook-disclosure.png" alt="Hook disclosure modal — filename, path, size, capability disclosure, three decision buttons (Disable focused as safe default)" width="560" />
 </p>
 
-The modal's **Disable** button is the auto-focused primary action so a reflexive Enter or Space cancels rather than enables an untrusted hook for the whole session. Esc resolves to Disable.
+The modal's **Disable** button is the auto-focused primary action so a reflexive Enter or Space cancels rather than enables an untrusted hook for good. Esc resolves to Disable.
 
 ## Naming convention
 
@@ -138,14 +138,16 @@ When **Hooks = Ask** and a hook is encountered for the first time:
 
 1. The modal opens with the hook's vault-relative path + file size in bytes.
 2. The user sees a one-paragraph capability disclosure (vault, FS, network, shell, env).
-3. The three buttons are ordered safe-first: **Disable** (focused), **Enable once**, **Enable**.
+3. The three buttons are ordered safe-first: **Disable** (focused), **Enable once**, **Always enable**.
 4. The modal's title and the buttons are linked via `aria-labelledby` / `aria-describedby` so screen-reader users hear the warning before the action label.
 
 | Button | Effect |
 |---|---|
-| **Disable** | This hook will not run for the remainder of the session. Other hooks are unaffected. |
+| **Disable** | This hook will not run until Obsidian restarts. If it was approved with Always enable before, that approval is removed. Other hooks are unaffected. |
 | **Enable once** | This hook runs for *this* invocation only. The next time it's encountered, the modal opens again. |
-| **Enable** | This hook runs for the remainder of the session without prompting. |
+| **Always enable** | This hook runs without prompting, also after a restart. The approval is kept in the plugin's settings (`hookApprovals` in `data.json`) with the file's size and modification time: when the file changes, the modal opens again. |
+
+To withdraw an approval, set **Hooks** to **Disabled**, or change the hook file, or remove its entry from `hookApprovals` in `.obsidian/plugins/miyo-tomo-hashi/data.json`. An approval made on one device does not carry over to another through Obsidian Sync unless the file there has the same modification time.
 
 Esc, click outside the modal, or click the X chrome → resolves to **Disable**. The modal cannot be dismissed without a decision.
 

@@ -386,17 +386,12 @@ export default {
 			region: SHOT,
 			scene: async (tools) => {
 				const { run, waitFor } = tools;
-				// The dialog asks only with the policy "ask". Hashi reads the policy when it
-				// loads (#266), so it is loaded again.
-				await run(`(async () => {
+				// The dialog asks only with the policy "ask", which applies to the next run.
+				await run(`(() => {
 					const plugin = app.plugins.plugins[${code(PLUGIN)}];
 					plugin.settings.hooksPolicy = "ask";
-					await plugin.saveSettings();
-					await app.plugins.disablePlugin(${code(PLUGIN)});
-					await app.plugins.enablePlugin(${code(PLUGIN)});
-					return true;
+					return plugin.saveSettings().then(() => true);
 				})()`);
-				await waitFor(`app.plugins.plugins[${code(PLUGIN)}]?.executor && app.plugins.plugins[${code(PLUGIN)}].settings.hooksPolicy === "ask"`);
 				await startRun(tools, RUNNING_SET);
 				const disclosure = modalWith(".hashi-hook-disclosure-modal-title");
 				await waitFor(`/^Enable hook: /.test((${disclosure})?.querySelector(".hashi-hook-disclosure-modal-title").textContent ?? "")`);

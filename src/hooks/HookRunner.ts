@@ -4,9 +4,12 @@
  * Design:
  *   - Hooks are loaded fresh per run via cache-evict (ADR-3).
  *   - Policy: enabled | disabled | ask. disabled is the kill-switch.
- *   - ask: in-memory session map; first detection → askCallback; subsequent
- *     calls for the same key use the remembered decision (enable-session) or
- *     re-prompt (enable-once, disable).
+ *   - The policy is read on every call, so a changed setting applies to the
+ *     next run without a reload (issue #266).
+ *   - ask: first detection → askCallback. "enable-always" is kept in the
+ *     injected HookApprovals (the plugin's settings) with the file's
+ *     fingerprint, so it survives a restart until the file changes;
+ *     "disable" is remembered for the session; "enable-once" asks again.
  *   - Timeout: Promise.race with an injected timeoutMs (default 30_000).
  *     NOTE: only protects against ASYNC hangs; synchronous infinite loops
  *     block the event loop and cannot be killed in single-threaded Node.
@@ -30,7 +33,7 @@ import type { HookContext, HookLogger } from "./HookContext.js";
 export type HookPhase = "before" | "after";
 export type HookKey = `${HookPhase}-${ActionKind}`;
 export type HookPolicy = "enabled" | "disabled" | "ask";
-export type AskDecision = "enable-session" | "enable-once" | "disable";
+export type AskDecision = "enable-always" | "enable-once" | "disable";
 
 export type Hook = (ctx: HookContext) =>
 	| undefined
@@ -54,7 +57,23 @@ export type AskCallback = (hookPath: string) => Promise<AskDecision>;
 export interface ResolvedHook {
 	absolutePath: string;
 	duplicates: string[];
-	fingerprint?: { size: number; mtimeMs: number };
+	fingerprint?: HookFingerprint;
+}
+
+/** Identity of a hook file: a new size or modification time is a new file to approve. */
+export interface HookFingerprint {
+	size: number;
+	mtimeMs: number;
+}
+
+/**
+ * Where "Always enable" approvals are kept, by hook key, with the fingerprint of
+ * the file that was approved. The plugin keeps them in its settings.
+ */
+export interface HookApprovals {
+	get(key: HookKey): HookFingerprint | undefined;
+	set(key: HookKey, fingerprint: HookFingerprint): Promise<void>;
+	delete(key: HookKey): Promise<void>;
 }
 
 export interface HookLoader {
@@ -156,7 +175,8 @@ export class HookRunner {
 	private readonly requireFn: RequireFn;
 	private readonly timeoutMs: number;
 	private readonly askCallback: AskCallback;
-	private readonly policy: HookPolicy;
+	private readonly policyOf: () => HookPolicy;
+	private readonly approvals: HookApprovals | undefined;
 
 	constructor(
 		private readonly app: App,
@@ -166,7 +186,9 @@ export class HookRunner {
 			timeoutMs?: number;
 			requireFn: RequireFn;
 			askCallback?: AskCallback;
-			policy: HookPolicy;
+			/** A getter reads the current setting on every run (#266). */
+			policy: HookPolicy | (() => HookPolicy);
+			approvals?: HookApprovals;
 		},
 	) {
 		this.timeoutMs = options.timeoutMs ?? 30_000;
@@ -174,7 +196,13 @@ export class HookRunner {
 		this.askCallback =
 			options.askCallback ??
 			(() => Promise.resolve<AskDecision>("disable"));
-		this.policy = options.policy;
+		const { policy } = options;
+		this.policyOf = typeof policy === "function" ? policy : () => policy;
+		this.approvals = options.approvals;
+	}
+
+	private get policy(): HookPolicy {
+		return this.policyOf();
 	}
 
 	/**
@@ -296,6 +324,10 @@ export class HookRunner {
 		absolutePath: string,
 		fingerprint: { size: number; mtimeMs: number } | undefined,
 	): Promise<AskDecision> {
+		const kept = this.approvals?.get(key);
+		if (kept !== undefined && fingerprint !== undefined && fingerprintsMatch(kept, fingerprint)) {
+			return "enable-always";
+		}
 		const remembered = this.sessionDecisions.get(key);
 		// Re-prompt if (a) no remembered decision, OR (b) the file changed
 		// since approval (review M1). Bounds the trust window to a single
@@ -308,8 +340,14 @@ export class HookRunner {
 		}
 
 		const decision = await this.askCallback(absolutePath);
-		if (decision === "enable-session" || decision === "disable") {
+		if (decision === "enable-always" || decision === "disable") {
 			this.sessionDecisions.set(key, { decision, fingerprint });
+		}
+		// Kept only with a fingerprint: without one a changed file could not be told apart.
+		if (decision === "enable-always" && fingerprint !== undefined) {
+			await this.approvals?.set(key, { size: fingerprint.size, mtimeMs: fingerprint.mtimeMs });
+		} else if (decision === "disable" && kept !== undefined) {
+			await this.approvals?.delete(key);
 		}
 		// enable-once: invoke this time but don't store → next call re-prompts
 		return decision;

@@ -200,6 +200,7 @@ function makeDefaultSettings(): PluginSettings {
 		runLogRetention: "always",
 		hooksDir: ".tomo-hashi/hooks",
 		hooksPolicy: "ask",
+		hookApprovals: {},
 		debugLogging: false,
 		permanentDeleteWarningShown: false,
 		cleanupAfterFullApply: false,

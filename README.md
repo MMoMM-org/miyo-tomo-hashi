@@ -202,7 +202,6 @@ Requires Obsidian 1.14.4 or newer (desktop only).
 
 ## Roadmap
 
-- **Granular hook policy** — per-hook enable/disable persistence (currently session-scoped after the disclosure-modal decision).
 - **Action: copy_note** — explicit copy variant of `move_note`.
 - **Rollback hint** — when a run halts mid-way, surface a `git restore`-style suggestion in the summary.
 - **Mobile compatibility** — currently `isDesktopOnly: true` because of Docker socket and Node `fs` use. Mobile would need a non-Docker transport or drop the Tomo Chat interface. Let me know.

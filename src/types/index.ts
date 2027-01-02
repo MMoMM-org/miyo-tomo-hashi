@@ -90,11 +90,18 @@ export interface PluginSettings {
 	 * Policy for executing hook scripts.
 	 * - "enabled": run all hooks unconditionally.
 	 * - "disabled": kill-switch — no hooks run (equivalent to disableAllHooks).
-	 * - "ask": prompt the user once per hook file per session.
+	 * - "ask": prompt the user for each hook file; "Always enable" is kept in
+	 *   `hookApprovals` until the file changes, "Disable" for the session.
 	 * Spec: PRD F8, F11. Note: no separate `disableAllHooks` field — "disabled"
 	 * IS the kill-switch per SDD decision recorded in plan/README.md.
 	 */
 	hooksPolicy: "enabled" | "disabled" | "ask";
+	/**
+	 * Hooks approved with "Always enable" in the disclosure dialog, by hook key
+	 * (e.g. `before-link_to_moc`), with the size and modification time of the
+	 * approved file: a changed file is asked about again. Issue #266.
+	 */
+	hookApprovals: Partial<Record<string, { size: number; mtimeMs: number }>>;
 	/**
 	 * When true, verbose executor logging is written to the developer console.
 	 * Spec: PRD F11.
@@ -169,6 +176,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	runLogRetention: "always",
 	hooksDir: ".tomo-hashi/hooks",
 	hooksPolicy: "ask",
+	hookApprovals: {},
 	debugLogging: false,
 	permanentDeleteWarningShown: false,
 	cleanupAfterFullApply: false,

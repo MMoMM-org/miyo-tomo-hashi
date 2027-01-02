@@ -10,7 +10,7 @@
  *   - Constructor takes `(app, hookInfo)` where `hookInfo` carries the
  *     vault-relative path and the file size in bytes.
  *   - `present()` returns a Promise<AskDecision> that resolves on:
- *       * Enable button       → "enable-session"
+ *       * Always enable button → "enable-always"
  *       * Enable once button  → "enable-once"
  *       * Disable button      → "disable"
  *       * Esc key             → "disable" (defensive default)
@@ -19,13 +19,12 @@
  *   - The modal carries no state across instances: a fresh `HookDisclosureModal`
  *     has its own Promise that resolves independently.
  *   - The DOM shows the vault-relative path, the file size in bytes, and the
- *     three buttons in the order Enable / Enable once / Disable.
+ *     three buttons in the order Disable / Enable once / Always enable.
  *
- * Decision-name mapping note: PRD F8 button labels are "Enable", "Enable
- * once", "Disable" but the underlying decision values match HookRunner's
- * `AskDecision = "enable-session" | "enable-once" | "disable"` so Phase 6
- * wiring is mechanical (no label translation layer between the modal and the
- * runner). Logged as deviation 2026-04-29 (T5.3).
+ * Decision-name mapping note: the decision values match HookRunner's
+ * `AskDecision = "enable-always" | "enable-once" | "disable"` (no label
+ * translation layer). "Always enable" was "Enable", session-only (PRD F8);
+ * renamed and kept across restarts in issue #266.
  */
 
 import { App, Modal } from "obsidian";
@@ -139,7 +138,7 @@ describe("HookDisclosureModal — DOM rendering", () => {
 
 		const buttons = modal.contentEl.querySelectorAll("button");
 		const labels = Array.from(buttons).map((b) => b.textContent ?? "");
-		expect(labels).toEqual(["Disable", "Enable once", "Enable"]);
+		expect(labels).toEqual(["Disable", "Enable once", "Always enable"]);
 
 		findButton(modal, "Disable")?.click();
 		await decision;
@@ -158,7 +157,7 @@ describe("HookDisclosureModal — safe defaults (C1, C2)", () => {
 		const modal = new HookDisclosureModal(app, fixture());
 		const decision = modal.present();
 		const disable = findButton(modal, "Disable");
-		const enable = findButton(modal, "Enable");
+		const enable = findButton(modal, "Always enable");
 		expect(disable?.classList.contains("mod-cta")).toBe(true);
 		expect(enable?.classList.contains("mod-cta")).toBe(false);
 		findButton(modal, "Disable")?.click();
@@ -232,12 +231,12 @@ describe("HookDisclosureModal — button → decision mapping", () => {
 		app = new App();
 	});
 
-	it("Enable resolves to enable-session", async () => {
+	it("Always enable resolves to enable-always", async () => {
 		const modal = new HookDisclosureModal(app, fixture());
 		const decision = modal.present();
-		findButton(modal, "Enable")?.click();
+		findButton(modal, "Always enable")?.click();
 		const result: AskDecision = await decision;
-		expect(result).toBe("enable-session");
+		expect(result).toBe("enable-always");
 	});
 
 	it("Enable once resolves to enable-once", async () => {
@@ -284,13 +283,13 @@ describe("HookDisclosureModal — single-resolution", () => {
 		const modal = new HookDisclosureModal(app, fixture());
 		const decision = modal.present();
 
-		findButton(modal, "Enable")?.click();
+		findButton(modal, "Always enable")?.click();
 		// Subsequent clicks should not change the resolved value.
 		findButton(modal, "Disable")?.click();
 		findButton(modal, "Enable once")?.click();
 
 		const result: AskDecision = await decision;
-		expect(result).toBe("enable-session");
+		expect(result).toBe("enable-always");
 	});
 
 	it("Esc after a button click does not re-resolve", async () => {
@@ -325,19 +324,19 @@ describe("HookDisclosureModal — no shared state across instances", () => {
 		const pa = a.present();
 		const pb = b.present();
 
-		findButton(a, "Enable")?.click();
+		findButton(a, "Always enable")?.click();
 		findButton(b, "Disable")?.click();
 
 		const [da, db] = await Promise.all([pa, pb]);
-		expect(da).toBe("enable-session");
+		expect(da).toBe("enable-always");
 		expect(db).toBe("disable");
 	});
 
 	it("re-instantiating after a previous resolution starts fresh", async () => {
 		const first = new HookDisclosureModal(app, fixture());
 		const firstDecision = first.present();
-		findButton(first, "Enable")?.click();
-		expect(await firstDecision).toBe("enable-session");
+		findButton(first, "Always enable")?.click();
+		expect(await firstDecision).toBe("enable-always");
 
 		// A new instance must not be pre-resolved by the first instance's state.
 		const second = new HookDisclosureModal(app, fixture());
