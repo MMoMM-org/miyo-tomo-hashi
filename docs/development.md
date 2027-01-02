@@ -61,6 +61,7 @@ npm run live:shots -- --only run-log     # … or only some: names with commas b
 - They run in a container session with the image variant `obsidian`, and on macOS (a window opens there and takes the focus).
 - Each command builds the plugin first, with `OBSIDIAN_LIVE_BUILD=1`: `esbuild.config.mjs` then deploys into no vault, even with `HASHI_DEPLOY_VAULT` set.
 - Obsidian gets its own profile and a vault that is deleted at the end. Your vaults and your running Obsidian are not touched.
+- A test fails when Obsidian's console shows an error while it runs, also if the test itself passed, as the checks of `test/obsidian-live/` do. Warnings do not fail it.
 - A failed test leaves a folder in `.obsidian-live/failed-tests/` with a picture (`screenshot.png`), the console (`console-messages.json`) and the errors (`runtime-errors.json`). Git ignores it.
 - Exit codes: 0 passed, 1 failed (a test, the build, the start of Obsidian), 2 wrong call, 3 no Obsidian found (nothing was run).
 - The spec 007 checks move from `test/obsidian-live/` to `test/obsidian/` one file at a time, with their titles unchanged: the row-coverage gate in `npm test` reads both folders. Moved so far: `settings-connection.test.ts` (rows 6.1, 6.2).
