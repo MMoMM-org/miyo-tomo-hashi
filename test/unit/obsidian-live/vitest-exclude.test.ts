@@ -7,11 +7,13 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import unitConfig from "../../../vitest.config";
-import obsidianConfig from "../../../vitest.obsidian.config";
+import obsidianConfig from "../../../vitest.obsidian-live.config";
+import sharedLiveConfig from "../../../vitest.obsidian.config";
 import { LAUNCH_WAITS_MS, RESTART_TEST_TIMEOUT_MS, RESTART_WAITS_MS, TIMEOUTS } from "../../obsidian-live/lifecycle";
 
 const LIVE_FILE = "test/obsidian-live/selftest.test.ts";
 const HARNESS_UNIT_FILE = "test/unit/obsidian-live/config.test.ts";
+const SHARED_LIVE_FILE = "test/obsidian/plugin.test.ts";
 
 const matchesAny = (file: string, patterns: readonly string[] | undefined): boolean =>
 	(patterns ?? []).some((pattern) => path.matchesGlob(file, pattern));
@@ -31,9 +33,28 @@ describe("vitest.config.ts (npm test)", () => {
 		expect(selected(HARNESS_UNIT_FILE, include, exclude)).toBe(true);
 		expect(selected("test/live/e2e.live.test.ts", include, exclude)).toBe(false);
 	});
+
+	it("excludes the shared live tests (test/obsidian/**, npm run live:test)", () => {
+		expect(exclude).toContain("test/obsidian/**");
+		expect(selected(SHARED_LIVE_FILE, include, exclude)).toBe(false);
+	});
 });
 
-describe("vitest.obsidian.config.ts (npm run test:obsidian)", () => {
+describe("vitest.obsidian.config.ts (npm run live:test, #263)", () => {
+	const test = sharedLiveConfig.test ?? {};
+
+	it("selects only the shared live tests, not the spec-008 harness", () => {
+		expect(selected(SHARED_LIVE_FILE, test.include, test.exclude)).toBe(true);
+		expect(selected(LIVE_FILE, test.include, test.exclude)).toBe(false);
+		expect(selected(HARNESS_UNIT_FILE, test.include, test.exclude)).toBe(false);
+	});
+
+	it("runs its files one after another in one Obsidian", () => {
+		expect(test).toMatchObject({ fileParallelism: false, maxWorkers: 1 });
+	});
+});
+
+describe("vitest.obsidian-live.config.ts (npm run test:obsidian)", () => {
 	const test = obsidianConfig.test ?? {};
 
 	it("selects only the live Obsidian suite", () => {

@@ -29,7 +29,7 @@ export const TIMEOUTS = {
 /**
  * Worst case of the readiness waits one launch runs in sequence (harness `start`): the vault
  * window's CDP target, workspace layout, community plugins on after the reload, layout again
- * (plugin-API fallback), plugin ready. vitest.obsidian.config.ts `hookTimeout` must exceed it,
+ * (plugin-API fallback), plugin ready. vitest.obsidian-live.config.ts `hookTimeout` must exceed it,
  * so a slow launch fails with the harness's diagnose/evidence message, not vitest's hook timeout.
  */
 export const LAUNCH_WAITS_MS = TIMEOUTS.window + 3 * TIMEOUTS.layout + TIMEOUTS.plugin;

@@ -12,7 +12,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import obsidianConfig from "../../../vitest.obsidian.config";
+import obsidianConfig from "../../../vitest.obsidian-live.config";
 
 import { EXPECTATIONS, expectationFor } from "../../../src/actions/guards/expectations";
 import { locateMarkerLine } from "../../../src/actions/guards/locators";
@@ -208,7 +208,7 @@ describe("guard walk seed — the instruction set", () => {
 });
 
 describe("guard walk seed — loading under the live config", () => {
-	it("vitest.obsidian.config.ts resolves `obsidian` to the unit-test mock (the guard registry imports src/util/paths)", () => {
+	it("vitest.obsidian-live.config.ts resolves `obsidian` to the unit-test mock (the guard registry imports src/util/paths)", () => {
 		// Without it the live suite cannot even be collected: "Failed to resolve entry for package obsidian".
 		const alias = (obsidianConfig.resolve?.alias ?? {}) as Record<string, string>;
 		expect(alias["obsidian"]).toMatch(/test\/__mocks__\/obsidian\.ts$/);
