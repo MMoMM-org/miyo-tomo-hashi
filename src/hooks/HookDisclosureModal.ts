@@ -17,12 +17,12 @@
  *   - Each instance owns its own Promise; constructing a fresh modal yields a
  *     fresh, independent resolution.
  *
- * Decision-name mapping note: PRD F8 button labels are "Enable" / "Enable
- * once" / "Disable", but the underlying `AskDecision` values
- * `"enable-session" | "enable-once" | "disable"` come from `HookRunner`. The
- * "Enable" button maps to `"enable-session"` (remembered for the session, per
- * F8 line 171) — no label-translation layer between the modal and the
- * runner. Logged as deviation 2026-04-29 (T5.3).
+ * Decision-name mapping note: the buttons are "Disable" / "Enable once" /
+ * "Always enable", and the `AskDecision` values `"disable" | "enable-once" |
+ * "enable-always"` come from `HookRunner` — no label-translation layer between
+ * the modal and the runner. "Always enable" is kept in the settings until the
+ * hook file changes (issue #266, owner decision 2027-01-02; it was "Enable",
+ * remembered for the session only, PRD F8).
  *
  * [ref: PRD/F8; SDD HookDisclosureModal; phase-5 T5.3]
  */
@@ -130,7 +130,7 @@ export class HookDisclosureModal extends Modal {
 		// SR users hear the warning before the action label.
 		const disableBtn = this.createButton(buttons, "Disable", "disable", true);
 		const enableOnceBtn = this.createButton(buttons, "Enable once", "enable-once", false);
-		const enableBtn = this.createButton(buttons, "Enable", "enable-session", false);
+		const enableBtn = this.createButton(buttons, "Always enable", "enable-always", false);
 		for (const btn of [disableBtn, enableOnceBtn, enableBtn]) {
 			btn.setAttribute("aria-describedby", disclosureId);
 		}

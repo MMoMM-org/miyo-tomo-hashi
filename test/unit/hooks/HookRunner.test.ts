@@ -10,7 +10,7 @@
  *   6. Throw semantics: pre-hook throws → action fails (applied: false); post-hook throws → action committed (applied: true), separate failure entry
  *   7. Timeout: 30s timeout fires (injected as small value); treated as throw
  *   8. Kill-switch: hooksPolicy === "disabled" → no hook loaded or invoked
- *   9. Ask-mode: in-memory map; first call → askCallback; second call (same hook, enable-session) → no re-prompt
+ *   9. Ask-mode: in-memory map; first call → askCallback; second call (same hook, enable-always) → no re-prompt
  *
  * [ref: PRD/F8; ADR-10 v2; T4.4]
  */
@@ -431,12 +431,12 @@ describe("HookRunner — kill-switch (disabled policy)", () => {
 // ---------------------------------------------------------------------------
 
 describe("HookRunner — ask-mode", () => {
-	it("calls askCallback on first use; enable-session means no re-prompt on second call", async () => {
+	it("calls askCallback on first use; enable-always means no re-prompt on second call", async () => {
 		const loader = makeFixtureLoader({
 			"before-create_moc": path.join(fixturesDir, "before-create_moc-returns-errors.cjs"),
 		});
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",
@@ -457,7 +457,7 @@ describe("HookRunner — ask-mode", () => {
 			"after-move_note": path.join(fixturesDir, "after-move_note-returns-info.cjs"),
 		});
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",
@@ -518,7 +518,7 @@ describe("HookRunner — ask-mode", () => {
 			"before-create_moc": path.join(fixturesDir, "after-link_to_moc-async-resolves.cjs"),
 		});
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",
@@ -548,7 +548,7 @@ describe("HookRunner — ask-mode", () => {
 		expect(outcome.kind).toBe("ok");
 	});
 
-	// -- M1: enable-session staleness guard ------------------------------
+	// -- M1: enable-always staleness guard ------------------------------
 
 	it("re-prompts when the hook file fingerprint (size or mtime) changes (M1)", async () => {
 		// Loader returns mutable fingerprint so the test can simulate a
@@ -565,7 +565,7 @@ describe("HookRunner — ask-mode", () => {
 			}),
 		};
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",
@@ -584,7 +584,7 @@ describe("HookRunner — ask-mode", () => {
 		runner.beginRun();
 		await runner.run("before", makeAction("create_moc"));
 
-		// The remembered "enable-session" decision must NOT carry across a
+		// The remembered "enable-always" decision must NOT carry across a
 		// file change — the second run re-prompts for fresh consent.
 		expect(askCallback).toHaveBeenCalledTimes(2);
 	});
@@ -602,7 +602,7 @@ describe("HookRunner — ask-mode", () => {
 			}),
 		};
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",
@@ -628,7 +628,7 @@ describe("HookRunner — preApprove", () => {
 			"after-move_note": path.join(fixturesDir, "after-move_note-returns-info.cjs"),
 		});
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",
@@ -648,7 +648,7 @@ describe("HookRunner — preApprove", () => {
 			"after-move_note": path.join(fixturesDir, "after-move_note-returns-info.cjs"),
 		});
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",
@@ -670,7 +670,7 @@ describe("HookRunner — preApprove", () => {
 			"before-create_moc": path.join(fixturesDir, "before-create_moc-returns-errors.cjs"),
 		});
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "enabled",
@@ -688,7 +688,7 @@ describe("HookRunner — preApprove", () => {
 			"after-move_note": path.join(fixturesDir, "after-move_note-returns-info.cjs"),
 		});
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",
@@ -707,7 +707,7 @@ describe("HookRunner — preApprove", () => {
 			"after-create_moc": path.join(fixturesDir, "after-move_note-returns-info.cjs"),
 		});
 		const logger = makeLogger();
-		const askCallback = vi.fn().mockResolvedValue("enable-session");
+		const askCallback = vi.fn().mockResolvedValue("enable-always");
 
 		const runner = new HookRunner(fakeApp, loader, logger, {
 			policy: "ask",

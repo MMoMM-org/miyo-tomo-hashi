@@ -350,12 +350,17 @@ describe("TomoHashiPlugin — 002 wiring (T6.2)", () => {
 			// HookRunner constructor signature: (app, loader, logger, options).
 			// options.askCallback is the modal-disclosure adapter.
 			const options = call?.[3] as
-				| { askCallback?: (path: string) => Promise<unknown>; policy: string }
+				| { askCallback?: (path: string) => Promise<unknown>; policy: () => string; approvals?: { get(key: string): unknown } }
 				| undefined;
 			expect(options).toBeDefined();
 			expect(typeof options?.askCallback).toBe("function");
-			// Policy comes from settings.hooksPolicy ("ask" by default).
-			expect(options?.policy).toBe("ask");
+			// Policy is a getter on settings.hooksPolicy ("ask" by default), read on every run (#266).
+			expect(options?.policy()).toBe("ask");
+			plugin.settings.hooksPolicy = "disabled";
+			expect(options?.policy()).toBe("disabled");
+			// "Always enable" approvals are kept in the settings.
+			plugin.settings.hookApprovals = { "before-skip": { size: 1, mtimeMs: 2 } };
+			expect(options?.approvals?.get("before-skip")).toEqual({ size: 1, mtimeMs: 2 });
 		});
 
 		it("passes a real FsHookLoader as the loader (not a null-returning stub)", async () => {
