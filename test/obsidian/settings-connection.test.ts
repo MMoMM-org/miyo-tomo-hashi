@@ -22,12 +22,12 @@ test('[007 6.1] with no Tomo container attached the Connection row reads "Discon
 	await openSettings(obsidian);
 
 	const row = await untilRow(obsidian, "Connection", (each) => each.desc === DISCONNECTED, `the Connection row to read "${DISCONNECTED}"`);
-	expect(row.buttons).toEqual([CONNECT]);
+	expect(row.buttons.map((each) => each.label)).toEqual([CONNECT]);
 });
 
 test("[007 6.2] pressing Connect opens the Tomo instance picker (closed with Escape, nothing picked)", async ({ obsidian }) => {
 	await openSettings(obsidian);
-	await untilRow(obsidian, "Connection", (each) => each.buttons.includes(CONNECT), `the "${CONNECT}" button`);
+	await untilRow(obsidian, "Connection", (each) => each.buttons.some((button) => button.label === CONNECT), `the "${CONNECT}" button`);
 
 	await clickRowButton(obsidian, "Connection", CONNECT);
 	try {
