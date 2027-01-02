@@ -96,6 +96,21 @@ describe("resolveCollisionFreePath", () => {
 		const result = await resolveCollisionFreePath(vault, INBOX, "tomo-hashi-run-log_2026-04-29T1432.md");
 		expect(result).toBe("tomo-inbox/tomo-hashi-run-log_2026-04-29T1432_3.md");
 	});
+
+	// #270: no inbox folder set means the vault root. The path had a leading slash, which
+	// exists() never found, so a second run in the same minute wrote over nothing and lost its log.
+	it("puts the log in the vault root without a leading slash when the folder is empty", async () => {
+		const vault = new FakeVaultFS();
+		const result = await resolveCollisionFreePath(vault, "", "tomo-hashi-run-log_2026-04-29T1432.md");
+		expect(result).toBe("tomo-hashi-run-log_2026-04-29T1432.md");
+	});
+
+	it("appends _2 in the vault root when the base path exists there", async () => {
+		const vault = new FakeVaultFS();
+		await vault.create("tomo-hashi-run-log_2026-04-29T1432.md", "first run");
+		const result = await resolveCollisionFreePath(vault, "", "tomo-hashi-run-log_2026-04-29T1432.md");
+		expect(result).toBe("tomo-hashi-run-log_2026-04-29T1432_2.md");
+	});
 });
 
 // ---------------------------------------------------------------------------
