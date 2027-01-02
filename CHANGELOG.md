@@ -1,3 +1,9 @@
+## [0.38.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.38.0...0.38.1) (2027-01-02)
+
+### Bug Fixes
+
+* **link-to-moc:** a %% in prose hides nothing; read comments as Obsidian's parser does ([#260](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/260)) ([641ef5e](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/641ef5e70e16003b1ba9fbb7aae0e5b69319988c)), closes [#259](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/259) [#253](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/253) [#254](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/254), references [miyo-tomo#355](https://github.com/miyo-tomo/issues/355)
+
 ## [0.38.0](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.37.1...0.38.0) (2027-01-01)
 
 ### Features
