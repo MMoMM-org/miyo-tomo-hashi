@@ -66,7 +66,7 @@
 
 - Tomo spec: `docs/XDD/specs/052-v5-stale-write-guards/` on `MMoMM-org/miyo-tomo` `main`.
 - Settled contract: `_inbox/from-tomo/2026-12-27_tomo-to-hashi_spec-052-contract-settled-and-vectors.md`.
-- Shared vectors: `tests/fixtures/052-guard-vectors/` (`texts.json`, `trackers.json`, `lines.json`) on Tomo branch `feature/052-v5-stale-write-guards`.
+- Shared vectors: `tests/fixtures/052-guard-vectors/` (`texts.json`, `trackers.json`, `lines.json`) on Tomo `main`.
 - Hashi's review of the contract: `_outbox/for-tomo/2026-12-27_hashi-to-tomo_spec-052-contract-review.md`.
 - Precondition, not yet merged: exact-line tracker rewrites and central CRLF handling (PR #234). Implementation starts after it lands on main.
 
