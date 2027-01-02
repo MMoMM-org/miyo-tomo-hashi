@@ -22,13 +22,14 @@ import {
 	setSearchQuerySnippet,
 	settingRowSnippet,
 	settingsStateSnippet,
+	type ControlState,
 	type ListState,
 	type ModalState,
 	type SearchHits,
 	type SettingRow,
 	type SettingsState,
 } from "../obsidian-live/page";
-import { searchHitPointSnippet, type ActionPoint } from "../obsidian-live/pageActions";
+import { rowPartPointSnippet, searchHitPointSnippet, type ActionPoint } from "../obsidian-live/pageActions";
 import { sidebarEntryPoint } from "../obsidian-live/sidebar";
 import { inObsidian } from "./setup";
 
@@ -105,6 +106,44 @@ export class SharedDriver {
 
 	row(name: string): Promise<SettingRow | null> {
 		return this.eval<SettingRow | null>(settingRowSnippet(name));
+	}
+
+	/** The controls of these rows, by row name (null where the row or its control is missing). */
+	async controls(names: readonly string[]): Promise<Record<string, ControlState | null>> {
+		const read: Record<string, ControlState | null> = {};
+		for (const name of names) read[name] = (await this.row(name))?.control ?? null;
+		return read;
+	}
+
+	untilRow(name: string, accept: (row: SettingRow) => boolean, what: string, timeoutMs = UI_TIMEOUT_MS): Promise<SettingRow> {
+		return this.until(() => this.row(name), (row): row is SettingRow => row !== null && accept(row), what, timeoutMs) as Promise<SettingRow>;
+	}
+
+	/** Waits until row `name`'s description is `expected` (exact text or pattern). */
+	untilSettingDesc(name: string, expected: string | RegExp, timeoutMs = UI_TIMEOUT_MS): Promise<SettingRow> {
+		const matches = (desc: string) => (typeof expected === "string" ? desc === expected : expected.test(desc));
+		return this.untilRow(name, (row) => matches(row.desc), `the description of "${name}" to be ${String(expected)}`, timeoutMs);
+	}
+
+	/**
+	 * Sets row `name`'s toggle to `on` with a click on it (none when it shows `on`
+	 * already) and returns the row once it shows the new value. A second click covers
+	 * one lost to a re-render, as in the old harness.
+	 */
+	async setToggle(name: string, on: boolean): Promise<SettingRow> {
+		const start = await this.row(name);
+		if (start?.control.kind !== "toggle") throw new Error(`Row "${name}" has no toggle: ${JSON.stringify(start)}`);
+		if (start.control.value === on) return start;
+		for (let click = 1; ; click++) {
+			const point = await this.eval<ActionPoint | null>(rowPartPointSnippet(name, { kind: "toggle" }));
+			if (point === null) throw new Error(`Cannot find the toggle of row "${name}" to click`);
+			await this.clickAt(point, `the toggle of "${name}"`);
+			try {
+				return await this.untilRow(name, (row) => row.control.value === on, `the "${name}" toggle to be ${on ? "on" : "off"}`, 5_000);
+			} catch (error) {
+				if (click >= 2) throw error;
+			}
+		}
 	}
 
 	list(intro: string): Promise<ListState | null> {
