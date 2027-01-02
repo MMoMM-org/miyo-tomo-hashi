@@ -31,7 +31,8 @@ export function buildRunLogFilename(startedAt: Date): string {
  * Resolve a non-colliding path inside `folder` for `baseFilename`.
  *
  * Tries: <folder>/<baseFilename>, then <folder>/<stem>_2.md, _3.md, …
- * until a path that does not yet exist in the vault is found.
+ * until a path that does not yet exist in the vault is found. An empty folder
+ * is the vault root: no leading slash, or exists() never finds the file (#270).
  */
 export async function resolveCollisionFreePath(
 	vault: VaultFS,
@@ -39,7 +40,8 @@ export async function resolveCollisionFreePath(
 	baseFilename: string,
 ): Promise<string> {
 	const stem = baseFilename.replace(/\.md$/, "");
-	const base = `${folder}/${baseFilename}`;
+	const inFolder = (name: string): string => (folder === "" ? name : `${folder}/${name}`);
+	const base = inFolder(baseFilename);
 
 	if (!(await vault.exists(base))) {
 		return base;
@@ -47,7 +49,7 @@ export async function resolveCollisionFreePath(
 
 	let n = 2;
 	while (true) {
-		const candidate = `${folder}/${stem}_${n}.md`;
+		const candidate = inFolder(`${stem}_${n}.md`);
 		if (!(await vault.exists(candidate))) {
 			return candidate;
 		}
