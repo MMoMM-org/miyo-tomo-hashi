@@ -25,12 +25,13 @@
  *     as Markdown.
  * A line counts as hidden when it starts inside a comment, opens one, belongs
  * to an HTML block or is code. The frontmatter is not parsed, and neither a
- * comment nor an HTML block opens inside code.
+ * comment nor an HTML block opens inside code; inside a comment or an HTML
+ * block no line is code, so an indented `%%` or `-->` still closes it.
  *
  * Content-only like markdownStructure (#68).
  */
 
-import { frontmatterLineCount, isCodeFenceLine, isThematicBreak, nonBodyLineMask } from "./markdownStructure.js";
+import { frontmatterLineCount, isCodeFenceLine, isThematicBreak } from "./markdownStructure.js";
 
 const OBSIDIAN_COMMENT = "%%";
 
@@ -102,39 +103,6 @@ const CODE_INDENT_RE = /^(?: {4}|\t)/;
 /** A list item line; `* * *` and `- - -` are dividers, not items. */
 const isListItem = (line: string): boolean => LIST_ITEM_RE.test(line) && !isThematicBreak(line);
 
-/**
- * Mark each line of an indented code block: indented by four spaces or a tab,
- * after a blank line (or another such line), and not inside a list, where the
- * same indent continues a list item. Simplified from CommonMark §4.4: a list
- * ends at the first unindented line after a blank one.
- */
-function indentedCodeMask(lines: readonly string[], skip: readonly boolean[]): boolean[] {
-	const mask = new Array<boolean>(lines.length).fill(false);
-	let inList = false;
-	let afterBlank = true; // the note's first body line may open a code block
-	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i] ?? "";
-		if (skip[i]) {
-			afterBlank = false;
-			continue;
-		}
-		if (isBlank(line)) {
-			afterBlank = true;
-			continue;
-		}
-		const indented = CODE_INDENT_RE.test(line);
-		if (indented && !inList && (afterBlank || mask[i - 1] === true)) {
-			mask[i] = true;
-		} else if (isListItem(line)) {
-			inList = true;
-		} else if (!indented && afterBlank) {
-			inList = false;
-		}
-		afterBlank = false;
-	}
-	return mask;
-}
-
 /** A line that opens an Obsidian comment running across lines. */
 const COMMENT_OPEN_RE = /^ {0,3}%%[^%]*$/;
 
@@ -174,7 +142,6 @@ function continuesLazily(line: string): boolean {
 export function hiddenLineMask(lines: readonly string[]): boolean[] {
 	const view = lines.map((line) => line.replace(/\r$/, ""));
 	const frontmatter = frontmatterLineCount(view);
-	const code = indentedCodeMask(view, nonBodyLineMask(view));
 	const mask = new Array<boolean>(view.length).fill(false);
 
 	let comment = false;
@@ -182,15 +149,20 @@ export function hiddenLineMask(lines: readonly string[]): boolean[] {
 	let block: BlockEnd | null = null;
 	let inParagraph = false;
 	let inList = false;
-	let afterBlank = false;
+	let afterBlank = true; // the note's first body line may open a code block
+	let afterCode = false;
 	for (let i = frontmatter; i < view.length; i++) {
 		const line = view[i] ?? "";
 		const blank = isBlank(line);
 		const indented = INDENTED_LINE_RE.test(line);
 		const inItem = inList && !blank && (indented || (!afterBlank && continuesLazily(line)));
+		// Indented code: four spaces or a tab, after a blank line or more code,
+		// not continuing a list item (simplified from CommonMark §4.4).
+		const codeLine = CODE_INDENT_RE.test(line) && !inItem && (afterBlank || afterCode);
+		afterCode = false;
 		// Lines inside a fence, a comment or an HTML block are not Markdown:
 		// they neither start nor end a list.
-		const endsBlock = block !== null && "untilBlank" in block && (blank || code[i] === true);
+		const endsBlock = block !== null && "untilBlank" in block && blank;
 		if (!fence && !comment && (block === null || endsBlock)) {
 			if (isListItem(line)) inList = true;
 			else if (!blank && !inItem) inList = false;
@@ -202,13 +174,10 @@ export function hiddenLineMask(lines: readonly string[]): boolean[] {
 			fence = !isCodeFenceLine(line);
 			continue;
 		}
-		// A block that runs to a blank line ends before one, and before code.
-		if (block !== null && "untilBlank" in block && (isBlank(line) || code[i])) block = null;
-		if (code[i]) {
-			mask[i] = true;
-			inParagraph = false;
-			continue;
-		}
+		// A block that runs to a blank line ends before one.
+		if (endsBlock) block = null;
+		// A comment or an HTML block hides its lines whatever their indent, so
+		// a closing `%%` or `-->` on an indented line still closes it.
 		if (comment) {
 			mask[i] = true;
 			// The next `%%` closes it; the rest of that line opens nothing.
@@ -221,6 +190,12 @@ export function hiddenLineMask(lines: readonly string[]): boolean[] {
 			if ("until" in block && block.until(line)) block = null;
 			continue;
 		}
+		if (codeLine) {
+			mask[i] = true;
+			afterCode = true;
+			inParagraph = false;
+			continue;
+		}
 		if (isCodeFenceLine(line)) {
 			mask[i] = true;
 			fence = true;
@@ -228,7 +203,7 @@ export function hiddenLineMask(lines: readonly string[]): boolean[] {
 			continue;
 		}
 		const next = view[i + 1];
-		const setext = next !== undefined && !code[i + 1] && SETEXT_UNDERLINE_RE.test(next);
+		const setext = next !== undefined && SETEXT_UNDERLINE_RE.test(next);
 		const start = setext || inItem ? null : htmlBlockStart(line, inParagraph);
 		if (start !== null) {
 			// The line that meets the end condition belongs to the block.

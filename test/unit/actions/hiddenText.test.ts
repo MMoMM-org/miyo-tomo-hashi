@@ -220,3 +220,21 @@ describe("hiddenLineMask — what a list is (review 3 of #260)", () => {
 		expect(hidden("# N\n<!--\n- a\nx -->\n<div>\n## Hidden\n</div>")).toEqual([1, 2, 3, 4, 5, 6]);
 	});
 });
+
+describe("hiddenLineMask — a closer on an indented line (review 4 of #260)", () => {
+	it("a %% on a four-space line after a blank line closes the comment", () => {
+		expect(hidden("# N\n%%\n## Hidden\n\n    %%\n## Shown")).toEqual([1, 2, 3, 4]);
+	});
+
+	it("a --> on a four-space line after a blank line closes the HTML comment", () => {
+		expect(hidden("# N\n<!--\n## Hidden\n\n    -->\n## Shown")).toEqual([1, 2, 3, 4]);
+	});
+
+	it("a </pre> on a four-space line after a blank line closes the block", () => {
+		expect(hidden("# N\n<pre>\n## Hidden\n\n    </pre>\n## Shown")).toEqual([1, 2, 3, 4]);
+	});
+
+	it("after the comment closes, a four-space line after a blank line is code again", () => {
+		expect(hidden("# N\n%%\nx\n%%\n\n    code\n## Shown")).toEqual([1, 2, 3, 5]);
+	});
+});
