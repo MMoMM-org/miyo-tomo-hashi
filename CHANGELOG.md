@@ -1,3 +1,9 @@
+## [0.38.2](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.38.1...0.38.2) (2027-01-02)
+
+### Bug Fixes
+
+* **hooks:** keep "Always enable" across restarts and read the policy per run ([#269](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/269)) ([461b2fc](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/461b2fcebd2b48b0c3d0a4afa405a15eb2ed6b5a)), references [#266](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/266)
+
 ## [0.38.1](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.38.0...0.38.1) (2027-01-02)
 
 ### Bug Fixes
