@@ -43,7 +43,7 @@ npm run test:obsidian -- -t "007 7.4"                                 # checks w
 
 The terminal shows a banner (Obsidian binary, plugin build, output folder, review shots on or off), progress and the isolation result. Everything else goes to the [output folder](#where-output-goes).
 
-> The checks are moving to the shared live tests (`npm run live:test`, `test/obsidian/`), one file at a time ([#263](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/263)). Moved so far: `settings-connection.test.ts` (rows 6.1, 6.2), `settings-carryover.test.ts` (4.1, 9.19), `settings-search.test.ts` (8.1–8.26). See [Development › Shared live tests](development.md#shared-live-tests-testobsidian).
+> The checks are moving to the shared live tests (`npm run live:test`, `test/obsidian/`), one file at a time ([#263](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/263)). Moved so far: `settings-connection.test.ts` (rows 6.1, 6.2), `settings-carryover.test.ts` (4.1, 9.19), `settings-search.test.ts` (8.1–8.26), `settings-fresh.test.ts` (4.2, 4.3, 4.5, 7.1, 7.2). See [Development › Shared live tests](development.md#shared-live-tests-testobsidian).
 
 The checks cover the 89 automatable rows of spec 007's [manual QA checklist](XDD/specs/007-declarative-settings/plan/manual-qa-checklist.md). Rows 6.3, 6.4, 6.5 (need a real Tomo container) and 10.2 (Obsidian's own installer) stay manual. The checklist's `Automated by` column names the check behind each row. Rows 7.1 and 7.2 check the default bridge port 23027 and skip with "port 23027 in use" when it is taken, for example by your own Hashi or by another local service configured on that port (e.g. a Kado instance); `lsof -nP -iTCP:23027 -sTCP:LISTEN` shows the holder.
 
@@ -219,7 +219,7 @@ After a hard crash, quit any stray Obsidian started with `--user-data-dir=…has
 
 ## How to add a check
 
-1. **Pick the suite file** in `test/obsidian-live/` that owns the area (`settings-layout`, `settings-values`, `settings-bridge`, `settings-search`, `settings-lists`, …) or add a new `*.test.ts` file following the same shape: `describe.skipIf(!liveConfig.available)(…)`, `launch(…)` with a seed from `fixtures.ts` in `beforeAll`, `s.close()` in `afterAll`, and `installCheckHooks(() => s)`. Start the file with a comment saying why it exists.
+1. **Pick the suite file** in `test/obsidian-live/` that owns the area (`settings-layout`, `settings-values`, `settings-bridge`, `settings-lists`, …; the files already moved to `test/obsidian/` are listed at the top of this section) or add a new `*.test.ts` file following the same shape: `describe.skipIf(!liveConfig.available)(…)`, `launch(…)` with a seed from `fixtures.ts` in `beforeAll`, `s.close()` in `afterAll`, and `installCheckHooks(() => s)`. Start the file with a comment saying why it exists.
 2. **Name the check after its checklist rows.** The title must start with `[007 x.y]` or `[007 x.y, x.z]` and be a plain string literal, for example `it('[007 7.4] with the tab open, Status counts a connected client live …', …)`. The per-row summary is built from these ids.
 3. **Update the checklist.** Put the check into the row's `Automated by` cell of `docs/XDD/specs/007-declarative-settings/plan/manual-qa-checklist.md` as `` `file.test.ts` › `check title` `` (several separated by `<br>`).
 4. **Run `npm test`.** The row-coverage gate (`test/unit/obsidian-live/row-coverage.test.ts`, logic in `coverage.ts`) reads the titles from source, without Obsidian, and fails when:

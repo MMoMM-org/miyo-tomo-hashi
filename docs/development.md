@@ -66,7 +66,7 @@ npm run live:shots -- --only run-log     # … or only some: names with commas b
 - A test fails when Obsidian's console shows an error while it runs, also if the test itself passed, as the checks of `test/obsidian-live/` do. Warnings do not fail it.
 - A failed test leaves a folder in `.obsidian-live/failed-tests/` with a picture (`screenshot.png`), the console (`console-messages.json`) and the errors (`runtime-errors.json`). Git ignores it.
 - Exit codes: 0 passed, 1 failed (a test, the build, the start of Obsidian), 2 wrong call, 3 no Obsidian found (nothing was run).
-- The spec 007 checks move from `test/obsidian-live/` to `test/obsidian/` one file at a time, with their titles unchanged: the row-coverage gate in `npm test` reads both folders. Moved so far: `settings-connection.test.ts` (rows 6.1, 6.2), `settings-carryover.test.ts` (4.1, 9.19), `settings-search.test.ts` (8.1–8.26).
+- The spec 007 checks move from `test/obsidian-live/` to `test/obsidian/` one file at a time, with their titles unchanged: the row-coverage gate in `npm test` reads both folders. Moved so far: `settings-connection.test.ts` (rows 6.1, 6.2), `settings-carryover.test.ts` (4.1, 9.19), `settings-search.test.ts` (8.1–8.26), `settings-fresh.test.ts` (4.2, 4.3, 4.5, 7.1, 7.2).
 - A failed shot keeps its old image; the reason is in `.obsidian-live/failed/<name>.json`, with a picture beside it.
 - `scripts/obsidian-live.mjs` and `scripts/obsidian-live/` are delivered by the MMoMM baseline: never edit them here. The test configuration is `vitest.obsidian.config.ts`, the name the script runs; the spec-008 harness therefore uses `vitest.obsidian-live.config.ts`.
 
