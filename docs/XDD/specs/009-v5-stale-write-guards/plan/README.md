@@ -70,7 +70,7 @@ When implementation requires changes from the specification:
 
 - `docs/XDD/specs/009-v5-stale-write-guards/requirements.md` - Product Requirements (46 criteria)
 - `docs/XDD/specs/009-v5-stale-write-guards/solution.md` - Solution Design (ADR-1 to ADR-9)
-- Tomo `docs/XDD/specs/052-v5-stale-write-guards/solution.md` v1.2, branch `feature/052-v5-stale-write-guards` - "Consumer contract (Hashi)" and "Canonical texts" (fetch with `gh api repos/MMoMM-org/miyo-tomo/contents/...?ref=feature/052-v5-stale-write-guards`)
+- Tomo `docs/XDD/specs/052-v5-stale-write-guards/solution.md` v1.2, on Tomo `main` (now v1.3) - "Consumer contract (Hashi)" and "Canonical texts" (fetch with `gh api repos/MMoMM-org/miyo-tomo/contents/...`)
 - Tomo `tests/fixtures/052-guard-vectors/{texts,trackers,lines}.json`, same branch - the shared vectors; they decide
 - `_inbox/from-tomo/2026-12-27_tomo-to-hashi_spec-052-contract-settled-and-vectors.md` - settled answers
 

@@ -52,7 +52,7 @@ version: "1.0"
   relevance: CRITICAL
   why: "Approved PRD; every acceptance criterion traces to a component below"
 
-- doc: Tomo docs/XDD/specs/052-v5-stale-write-guards/solution.md v1.2 (branch feature/052-v5-stale-write-guards)
+- doc: Tomo docs/XDD/specs/052-v5-stale-write-guards/solution.md v1.2 (on Tomo `main` since spec 052 merged; `main` now carries v1.3)
   relevance: CRITICAL
   why: "Wire additions, canonical texts, consumer contract §1-8, ADR-3/4/6"
 
