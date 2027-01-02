@@ -28,3 +28,6 @@
 - The script hard-codes `vitest.obsidian.config.ts`; the spec-008 harness config was renamed to `vitest.obsidian-live.config.ts` to free the name.
 - `obsidian-e2e` is pinned exactly (0.19.3): `test/obsidian/setup.ts` relies on its internal `__obsidianE2EDiagnostics`.
 - Runs in this container (`OBSIDIAN_APP=/opt/Obsidian/obsidian`), unlike `test:obsidian` which skips here.
+- `live:shots` (`test/obsidian/shots.mjs`) makes the docs images from the committed vault `test/obsidian/docs-vault/` (dumped once from `test/obsidian-live/docsVault.ts`); `data.json` is gitignored, so the settings are the list's `data`.
+- The session image has no CJK font: 橋/友 render as boxes. The three status-bar shots fail on purpose (`NEEDS_CJK_FONT`) and keep the committed images; handoff to Kouzou 2027-01-02. `docs:screenshots` stays until then.
+- A scene cannot move the mouse: a transparent full-window layer takes a stray `:hover`; a menu opens at the event's coordinates, so dispatch a MouseEvent with clientX/Y, not `.click()`.

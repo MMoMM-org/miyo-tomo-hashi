@@ -1,0 +1,54 @@
+{
+	"schema_version": "3",
+	"type": "tomo-instructions",
+	"generated": "2026-03-14T09:15:00Z",
+	"profile": "default",
+	"source_suggestions": "2026-03-14_0930_suggestions",
+	"tomo_version": "0.42.0",
+	"action_count": 3,
+	"md_peer": "2026-03-14_0930_instructions",
+	"tomo": {
+		"doc_type": "instructions",
+		"state": "approved",
+		"run_id": "run-202603140930",
+		"updated_at": "2026-03-14T09:20:00Z",
+		"sources": [
+			{
+				"path": "Inbox/2026-03-14_0930_suggestions.md",
+				"checksum": "d0c5d0c5"
+			}
+		]
+	},
+	"actions": [
+		{
+			"id": "I01",
+			"action": "link_to_moc",
+			"target_moc": "Birdwatching (MOC)",
+			"target_moc_path": "Maps/Birdwatching (MOC).md",
+			"anchor": {
+				"type": "heading",
+				"value": "Field notes"
+			},
+			"placement": "after",
+			"line_to_add": "- [[Spring migration]]",
+			"source_note_title": "Spring migration",
+			"applied": false
+		},
+		{
+			"id": "I02",
+			"action": "edit_note_text",
+			"path": "Notes/Spring migration.md",
+			"match": "[[Swalow sightings]]",
+			"replace": "[[Swallow sightings]]",
+			"occurrence": "first",
+			"applied": false
+		},
+		{
+			"id": "I03",
+			"action": "skip",
+			"source_path": "Inbox/Blurry heron photo.md",
+			"reason": "photo too blurry to identify",
+			"applied": false
+		}
+	]
+}

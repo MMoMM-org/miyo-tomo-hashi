@@ -4,7 +4,7 @@ How Hashi finds, attaches to, and reconnects to a Tomo Docker container.
 
 ## Picking a Tomo instance
 
-> Image to add: the instance picker listing running Tomo containers (`<name> — started <uptime>` rows). It needs a real Tomo container, so `npm run docs:screenshots` does not generate it.
+> Image to add: the instance picker listing running Tomo containers (`<name> — started <uptime>` rows). It needs a real Tomo container, so `npm run live:shots` does not generate it.
 
 The picker (`InstancePickerModal`) opens on demand:
 
