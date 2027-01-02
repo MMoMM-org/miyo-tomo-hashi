@@ -1,3 +1,9 @@
+## [0.38.3](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.38.2...0.38.3) (2027-01-02)
+
+### Bug Fixes
+
+* **run-log:** keep the run log of a second run when no inbox folder is set ([#272](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/272)) ([22bc54e](https://github.com/MMoMM-org/miyo-tomo-hashi/commit/22bc54e0eca9f4a60e56b49c958c11b68c733853)), closes [#270](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/270), references [#263](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/263) [#270](https://github.com/MMoMM-org/miyo-tomo-hashi/issues/270)
+
 ## [0.38.2](https://github.com/MMoMM-org/miyo-tomo-hashi/compare/0.38.1...0.38.2) (2027-01-02)
 
 ### Bug Fixes
